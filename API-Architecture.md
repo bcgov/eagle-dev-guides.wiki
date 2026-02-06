@@ -1,0 +1,306 @@
+# EPIC/Eagle Platform Architecture
+
+## Overview
+
+The EPIC (Environmental Assessment Information Catalogue) platform is a microservices-based application deployed on OpenShift that provides public access to environmental assessment projects in British Columbia. The platform consists of multiple services working together through a combination of direct routing and reverse proxy patterns.
+
+## Service Map
+
+```mermaid
+graph TB
+    Route["OpenShift Routes<br/>eagle-{env}.apps.silver.devops.gov.bc.ca"]
+    
+    Route -->|/api direct| API["eagle-api<br/>Node.js/Express<br/>Port 3000"]
+    Route -->|/ root| RProxy["rproxy<br/>nginx<br/>Port 8080"]
+    
+    API --> MongoDB[(MongoDB)]
+    
+    RProxy --> Public["eagle-public<br/>Angular<br/>Port 8080"]
+    RProxy --> Admin["eagle-admin<br/>Angular<br/>Port 8080"]
+    RProxy --> Analytics["penguin-analytics<br/>Node.js<br/>Port 3001"]
+    RProxy --> Guidance["eao-internal-guidance<br/>Port 4000"]
+    
+    Analytics --> TimescaleDB[("TimescaleDB<br/>PostgreSQL")]
+    
+    style Route fill:#e1f5ff
+    style API fill:#fff4e6
+    style RProxy fill:#f3e5f5
+    style MongoDB fill:#e8f5e9
+    style TimescaleDB fill:#e8f5e9
+```
+
+## Core Services
+
+### eagle-api (Backend API)
+
+**Technology**: Node.js/Express, MongoDB, Mongoose ODM  
+**Port**: 3000  
+**Repository**: [bcgov/eagle-api](https://github.com/bcgov/eagle-api)
+
+The main backend API service providing RESTful endpoints for:
+- Public project information (`/api/public/*`)
+- Protected admin operations (`/api/*` - requires Keycloak authentication)
+- Runtime configuration for frontends (`/api/config`)
+- Document management and search
+- User management and authorization
+
+**Key Features**:
+- Keycloak JWT authentication for admin endpoints
+- MongoDB for data persistence
+- S3/Minio integration for document storage
+- Comprehensive search capabilities
+- RESTful API design following OpenAPI specification
+
+### eagle-public (Public Frontend)
+
+**Technology**: Angular 21 (standalone components), TypeScript  
+**Port**: 8080 (nginx)  
+**Repository**: [bcgov/eagle-public](https://github.com/bcgov/eagle-public)
+
+Public-facing Angular application providing:
+- Browse environmental assessment projects
+- View project details, documents, and milestones
+- Search functionality
+- Responsive design for mobile/desktop
+- Anonymous analytics tracking
+
+**Deployment**: 2-stage Docker build
+1. Build stage: Node compiles Angular app
+2. Runtime stage: nginx serves static files
+
+### eagle-admin (Admin Frontend)
+
+**Technology**: Angular (standalone components), TypeScript  
+**Port**: 8080 (nginx)  
+**Repository**: [bcgov/eagle-admin](https://github.com/bcgov/eagle-admin)
+
+Administrative interface for authorized users:
+- Keycloak SSO integration
+- Project management (CRUD operations)
+- Document upload and management
+- User and role management
+- Authenticated analytics tracking
+
+**Authentication Flow**:
+1. User redirects to Keycloak login
+2. Keycloak returns JWT token
+3. Frontend includes JWT in Authorization header
+4. eagle-api validates JWT for protected endpoints
+
+### penguin-analytics-api (Analytics Service)
+
+**Technology**: Node.js/Express, TimescaleDB (PostgreSQL + time-series)  
+**Port**: 3001  
+**Repository**: [bcgov/penguin-analytics](https://github.com/bcgov/penguin-analytics)
+
+Dedicated analytics service for tracking user interactions:
+- Anonymous event ingestion
+- Time-series data storage
+- Event schema validation
+- Metabase dashboard integration
+- Batch and single-event endpoints
+
+**See**: [[Analytics Architecture|Analytics-Architecture]] for detailed analytics documentation.
+
+### rproxy/eao-nginx (Reverse Proxy)
+
+**Technology**: nginx (OpenShift S2I build)  
+**Port**: 8080  
+**Repository**: [bcgov/eao-nginx](https://github.com/bcgov/eao-nginx)
+
+Central reverse proxy providing:
+- Path-based routing to backend services
+- HTTP caching layer
+- Security headers
+- Optional HTTP Basic Auth per location
+- Single entry point for multiple services
+
+## Request Routing Architecture
+
+The platform uses **two distinct routing patterns** that work together:
+
+### Pattern 1: Direct Route to eagle-api
+
+**OpenShift Route Configuration**:
+- Host: `eagle-{env}.apps.silver.devops.gov.bc.ca`
+- Path: `/api`
+- Target: `eagle-api:3000`
+- TLS: Edge termination
+
+**Request Flow**:
+```mermaid
+sequenceDiagram
+    participant Browser as User Browser
+    participant Route as OpenShift Route
+    participant API as eagle-api:3000
+    
+    Browser->>Route: GET /api/projects
+    Note over Route: Direct match on /api path
+    Route->>API: Forward request
+    API-->>Route: Response
+    Route-->>Browser: Response
+```
+
+### Pattern 2: Centralized rproxy Route
+
+**OpenShift Route Configuration**:
+- Host: `eagle-{env}.apps.silver.devops.gov.bc.ca`
+- Path: `/` (root - catches all non-/api paths)
+- Target: `rproxy:8080`
+- TLS: Edge termination
+
+**rproxy nginx Routing Rules**:
+
+| Path | Target Service | Purpose |
+|------|----------------|---------|
+| `/` | `eagle-public:8080` | Public frontend |
+| `/public` | `eagle-public:8080` | Alternative public access |
+| `/admin/` | `eagle-admin:8080` | Admin frontend |
+| `/analytics` | `penguin-analytics-api:3001` | Analytics events |
+| `/eguide` | `eao-internal-guidance:4000` | Internal guidance |
+
+**Request Flow Example** (accessing admin):
+```mermaid
+sequenceDiagram
+    participant Browser as User Browser
+    participant Route as OpenShift Route
+    participant RProxy as rproxy:8080
+    participant Admin as eagle-admin:8080
+    
+    Browser->>Route: GET /admin/
+    Note over Route: Root / path matches
+    Route->>RProxy: Forward to rproxy
+    Note over RProxy: location /admin/ rule
+    RProxy->>Admin: proxy_pass to :8080
+    Admin-->>RProxy: Angular app
+    RProxy-->>Route: Response
+    Route-->>Browser: Angular app
+```
+
+## Why /api Bypasses rproxy
+
+The `/api` path has **both** routing configurations:
+1. **Direct OpenShift route** to eagle-api (explicit `/api` path)
+2. **rproxy location block** that could also proxy `/api`
+
+**The direct route takes precedence** at the OpenShift ingress level.
+
+### Rationale for Direct Routing
+
+**Performance**:
+- Eliminates extra nginx hop for frequent API calls
+- Reduces latency for data-heavy operations
+- Direct TLS termination at OpenShift edge
+
+**Simplicity**:
+- Cleaner authentication header passing (Keycloak JWT)
+- No nginx proxy_pass header manipulation needed
+- Easier to debug connection issues
+
+**Independence**:
+- API can scale independently from rproxy
+- API restarts don't affect rproxy
+- Separate resource allocation and monitoring
+
+**Backend Communication**:
+- API handles sensitive operations (auth, authorization, data modification)
+- Direct path provides better security audit trail
+- Reduces complexity in request chain
+
+### When rproxy is Used
+
+rproxy is used for:
+- **Frontend applications** (eagle-public, eagle-admin) - static file serving with caching
+- **Analytics** - separate microservice integration
+- **Path-based routing** - multiple services on same domain
+- **Caching layer** - reduce load on backend services
+- **Security headers** - centralized CSP, HSTS, etc.
+
+## Service Communication Patterns
+
+### Frontend → Backend API
+
+**eagle-public**:
+```typescript
+// Via ConfigService
+API_LOCATION: 'https://eagle-dev.apps.silver.devops.gov.bc.ca'
+API_PATH: '/api/public'
+
+// HTTP calls
+this.http.get(`${API_LOCATION}${API_PATH}/projects`)
+    ↓
+https://eagle-dev.apps.silver.devops.gov.bc.ca/api/public/projects
+    ↓
+OpenShift Route (direct /api)
+    ↓
+eagle-api:3000/api/public/projects
+```
+
+**eagle-admin**:
+```typescript
+// Authenticated calls include JWT
+this.http.get(`${API_LOCATION}${API_PATH}/projects`, {
+  headers: { Authorization: `Bearer ${jwt}` }
+})
+    ↓
+https://eagle-dev.apps.silver.devops.gov.bc.ca/api/projects
+    ↓
+eagle-api:3000/api/projects
+    ↓
+JWT validation via Keycloak
+```
+
+### Frontend → Analytics
+
+```typescript
+// Via AnalyticsService
+ANALYTICS_API_URL: '/analytics'
+
+// Event tracking
+this.http.post(`${ANALYTICS_API_URL}`, eventData)
+    ↓
+https://eagle-dev.apps.silver.devops.gov.bc.ca/analytics
+    ↓
+OpenShift Route (root /)
+    ↓
+rproxy:8080
+    ↓
+location /analytics { proxy_pass penguin-analytics-api:3001/analytics; }
+    ↓
+penguin-analytics-api:3001/analytics
+    ↓
+TimescaleDB storage
+```
+
+### Frontend → Configuration
+
+Both frontends use the **ConfigService pattern** for runtime configuration:
+
+```typescript
+// At application bootstrap
+ConfigService.init()
+    ↓
+HTTP GET /api/config
+    ↓
+eagle-api:3000/api/config
+    ↓
+Returns: {
+  ENVIRONMENT: 'dev',
+  API_LOCATION: 'https://eagle-dev.apps.silver.devops.gov.bc.ca',
+  API_PATH: '/api',
+  ANALYTICS_API_URL: '/analytics',
+  KEYCLOAK_URL: '...',
+  // ... other config
+}
+    ↓
+Frontend initializes services with runtime config
+```
+
+**See**: [[Configuration Management|Configuration-Management]] for detailed configuration documentation.
+
+## Related Pages
+
+- [[Configuration Management|Configuration-Management]] - ConfigService pattern and environment variables
+- [[Analytics Architecture|Analytics-Architecture]] - Penguin Analytics integration
+- [[API Deployment|API-Deployment]] - Deployment workflows for eagle-api
+- [[Helm Charts]] - Helm chart configuration

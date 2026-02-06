@@ -7,8 +7,8 @@ This document describes the Eagle system architecture, component interactions, a
 ```mermaid
 flowchart TB
     subgraph Internet["Internet"]
-        User[👤 Public User]
-        Staff[👤 EAO Staff]
+        User[Public User]
+        Staff[EAO Staff]
     end
     
     subgraph OpenShift["OpenShift 4.x Cluster"]
@@ -33,9 +33,11 @@ flowchart TB
             
             subgraph Data["Data Services"]
                 MongoDB[(MongoDB<br/>Document Store)]
-                Analytics[penguin-analytics<br/>Event Collector]
+                TimescaleDB[(TimescaleDB<br/>PostgreSQL)]
                 Metabase[Metabase<br/>Dashboards]
             end
+            
+            Analytics[penguin-analytics<br/>Event Collector]
         end
     end
     
@@ -46,6 +48,7 @@ flowchart TB
     RProxy -->|"/"| Public
     RProxy -->|"/admin/"| Admin
     RProxy -->|"/api/"| API
+    RProxy -->|"/analytics"| Analytics
     
     Public -.->|"Runtime Config"| API
     Admin -.->|"Runtime Config"| API
@@ -53,8 +56,8 @@ flowchart TB
     API --> MongoDB
     Public -.->|"Analytics Events"| Analytics
     Admin -.->|"Analytics Events"| Analytics
-    Analytics --> MongoDB
-    Analytics --> Metabase
+    Analytics --> TimescaleDB
+    Metabase --> TimescaleDB
     
     Registry -.->|"Pull Images"| Public
     Registry -.->|"Pull Images"| Admin

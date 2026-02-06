@@ -1,6 +1,6 @@
 **Eagle Documentation**
 
-🏠 [[Home]]
+[[Home]]
 
 ---
 
@@ -13,6 +13,9 @@
 
 **Architecture**
 * [[Architecture Overview|Architecture-Overview]]
+* [[API Architecture|API-Architecture]]
+* [[Configuration Management|Configuration-Management]]
+* [[Analytics Architecture|Analytics-Architecture]]
 * [[Local Development|Local-Development]]
 
 ---
@@ -26,7 +29,6 @@
 * [eagle-public](https://github.com/bcgov/eagle-public)
 * [eagle-admin](https://github.com/bcgov/eagle-admin)
 * [eagle-api](https://github.com/bcgov/eagle-api)
-* [eagle-helper-pods](https://github.com/bcgov/eagle-helper-pods)
 * [eao-nginx](https://github.com/bcgov/eao-nginx)
 
 ---

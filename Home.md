@@ -2,11 +2,11 @@
 
 Welcome to the Eagle (EPIC) documentation wiki. This is the central documentation hub for all Eagle repositories.
 
-## 🦅 What is Eagle?
+## What is Eagle?
 
 Eagle is the Environmental Assessment Office's (EAO) **EPIC** system - a public-facing application for managing and publishing environmental assessment information in British Columbia.
 
-## 📦 Repositories
+## Repositories
 
 | Repository | Description | Links |
 |------------|-------------|-------|
@@ -17,12 +17,12 @@ Eagle is the Environmental Assessment Office's (EAO) **EPIC** system - a public-
 | [eao-nginx](https://github.com/bcgov/eao-nginx) | Reverse proxy (rproxy) configuration | - |
 | [penguin-analytics](https://github.com/bcgov/penguin-analytics) | Analytics service with Metabase | - |
 
-## 🏗️ System Architecture
+## System Architecture
 
 ```mermaid
 flowchart TB
     subgraph Internet
-        User[👤 User]
+        User[User]
     end
     
     subgraph OpenShift["OpenShift Cluster"]
@@ -39,9 +39,11 @@ flowchart TB
         
         subgraph Data["Data Layer"]
             MongoDB[(MongoDB)]
-            Analytics[penguin-analytics]
+            TimescaleDB[(TimescaleDB<br/>PostgreSQL)]
             Metabase[Metabase]
         end
+        
+        Analytics[penguin-analytics<br/>Event Collector]
     end
     
     User --> Route
@@ -49,14 +51,15 @@ flowchart TB
     RProxy -->|"/"| Public
     RProxy -->|"/admin/"| Admin
     RProxy -->|"/api/"| API
+    RProxy -->|"/analytics"| Analytics
     Public -.->|"GET /api/public/config"| API
     Admin -.->|"GET /api/config"| API
     API --> MongoDB
-    Analytics --> MongoDB
-    Analytics --> Metabase
+    Analytics --> TimescaleDB
+    Metabase --> TimescaleDB
 ```
 
-## 📚 Documentation
+## Documentation
 
 ### Operations & Deployment
 - [[Deployment Pipeline|Deployment-Pipeline]] - CI/CD workflow, triggers, and promotion process
@@ -70,22 +73,8 @@ flowchart TB
 ### Troubleshooting
 - [[Troubleshooting]] - Common issues and solutions
 
-## 🔧 Quick Links
+## Quick Links
 
 - **OpenShift Console**: [console.apps.silver.devops.gov.bc.ca](https://console.apps.silver.devops.gov.bc.ca)
 - **Namespace**: `6cdc9e-dev` / `6cdc9e-test` / `6cdc9e-prod` / `6cdc9e-tools`
 - **Image Registry**: `image-registry.apps.silver.devops.gov.bc.ca`
-
-## 🤝 Contributing
-
-1. Fork the repository you want to contribute to
-2. Create a feature branch from `develop`
-3. Make your changes and ensure tests pass
-4. Submit a pull request
-
-For documentation updates, edit this wiki directly or submit changes to the [eagle-dev-guides](https://github.com/bcgov/eagle-dev-guides) repository.
-
-## 📞 Support
-
-- **Team Channel**: Rocket.Chat `#falcon-general`
-- **Code Owners**: @tom0827, @Ckoelewyn, @tolkamps1, @danieltruong

@@ -1,0 +1,255 @@
+# Troubleshooting
+
+Common issues and solutions for Eagle deployments.
+
+## Deployment Issues
+
+### Trivy Scan Blocking Deployment
+
+**Symptom**: Deploy to Dev fails at Security Scan step with vulnerabilities found.
+
+**Cause**: Container image has CRITICAL or HIGH severity vulnerabilities.
+
+**Solution**:
+1. Review the scan output to identify vulnerable packages
+2. Update base image or add security patches:
+   ```dockerfile
+   FROM nginx:1.27-alpine
+   
+   # Add this line to get latest security patches
+   RUN apk upgrade --no-cache
+   ```
+3. Commit and push to trigger new build
+
+### Deployment Not Found
+
+**Symptom**: 
+```
+Error from server (NotFound): deployments.apps "eagle-admin" not found
+```
+
+**Cause**: Environment has legacy DeploymentConfig but workflow expects Deployment.
+
+**Solution**:
+1. Install Helm chart to create Deployment (see [[Helm Charts|Helm-Charts]])
+2. Adopt existing Service/Route with Helm labels
+3. Delete legacy DeploymentConfig after verifying new deployment works
+
+### Helm Cannot Import Existing Resources
+
+**Symptom**:
+```
+Error: Unable to continue with install: Service "eagle-admin" exists and 
+cannot be imported into the current release: invalid ownership metadata
+```
+
+**Cause**: Existing Service/Route not labeled for Helm management.
+
+**Solution**: Add Helm annotations and labels to existing resources:
+```bash
+# Service
+oc annotate service eagle-admin -n 6cdc9e-dev \
+  meta.helm.sh/release-name=eagle-admin \
+  meta.helm.sh/release-namespace=6cdc9e-dev --overwrite
+oc label service eagle-admin -n 6cdc9e-dev \
+  app.kubernetes.io/managed-by=Helm \
+  app.kubernetes.io/name=eagle-admin \
+  app.kubernetes.io/instance=eagle-admin --overwrite
+
+# Route
+oc annotate route eagle-admin -n 6cdc9e-dev \
+  meta.helm.sh/release-name=eagle-admin \
+  meta.helm.sh/release-namespace=6cdc9e-dev --overwrite
+oc label route eagle-admin -n 6cdc9e-dev \
+  app.kubernetes.io/managed-by=Helm \
+  app.kubernetes.io/name=eagle-admin \
+  app.kubernetes.io/instance=eagle-admin --overwrite
+```
+
+### Image Pull Error
+
+**Symptom**: Pods stuck in `ImagePullBackOff` or `ErrImagePull`.
+
+**Causes & Solutions**:
+
+1. **Image tag doesn't exist**:
+   ```bash
+   # Verify tag exists
+   oc get imagestreamtag eagle-public:v1.2.3 -n 6cdc9e-tools
+   ```
+
+2. **Wrong image repository**:
+   ```bash
+   # Check deployed image
+   oc get deployment eagle-public -n 6cdc9e-dev -o jsonpath='{.spec.template.spec.containers[0].image}'
+   ```
+
+3. **Registry authentication**:
+   ```bash
+   # Check pull secret exists
+   oc get secret -n 6cdc9e-dev | grep pull
+   ```
+
+### Pods CrashLoopBackOff
+
+**Symptom**: Pods repeatedly crashing and restarting.
+
+**Diagnosis**:
+```bash
+# Check pod logs
+oc logs -n 6cdc9e-dev deployment/eagle-public --previous
+
+# Check pod events
+oc describe pod -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-public
+```
+
+**Common causes**:
+- **Missing environment variables**: Check ConfigMap/Secret references
+- **Health check failures**: Adjust probe timing or paths
+- **Resource limits**: Increase memory if OOMKilled
+
+## Workflow Issues
+
+### Version Format Error
+
+**Symptom**:
+```
+Error: Version must be in format v1.2.3
+```
+
+**Cause**: Entered version without `v` prefix or wrong format.
+
+**Solution**: Use semantic versioning with `v` prefix: `v1.2.3`, `v2.0.0`, etc.
+
+### Git Tag Already Exists (Not an Error)
+
+**Symptom**: Release job skipped, shows "Tag already exists".
+
+**Explanation**: This is expected behavior for rollbacks. The workflow detects an existing version and enters rollback mode instead of creating a new release.
+
+### GitHub Release Creation Failed
+
+**Symptom**: Git tag created but GitHub Release failed.
+
+**Cause**: Usually permissions or API rate limiting.
+
+**Solution**: Manually create release:
+```bash
+gh release create v1.2.3 --title "Release v1.2.3" --generate-notes
+```
+
+### Deprecated Action Warnings
+
+**Symptom**:
+```
+Warning: The `set-output` command is deprecated
+```
+
+**Cause**: Using outdated GitHub Action versions.
+
+**Solution**: Update action versions in workflow YAML, use `gh` CLI instead of deprecated actions.
+
+## Application Issues
+
+### App Shows Blank Page
+
+**Symptom**: Browser loads but shows blank page.
+
+**Diagnosis**:
+1. Check browser console for errors (F12)
+2. Check if `/api/public/config` returns data
+3. Verify nginx is serving files correctly
+
+**Common causes**:
+- **Config endpoint failing**: API not running or misconfigured
+- **Base href mismatch**: Angular base href doesn't match route path
+- **JavaScript errors**: Check browser console
+
+### API Connection Refused
+
+**Symptom**: 
+```
+GET /api/public/config net::ERR_CONNECTION_REFUSED
+```
+
+**Causes**:
+1. **eagle-api not running**: Check API pods
+2. **Service misconfigured**: Verify service endpoints
+3. **rproxy not routing**: Check nginx configuration
+
+**Diagnosis**:
+```bash
+# Check API pods
+oc get pods -n 6cdc9e-dev | grep eagle-api
+
+# Test API directly
+oc exec -n 6cdc9e-dev deployment/eagle-public -- curl -s http://eagle-api:3000/api/
+```
+
+### Configuration Not Loading
+
+**Symptom**: App starts but configuration is wrong/missing.
+
+**Check**:
+1. Verify `configEndpoint = true` in built image:
+   ```bash
+   oc exec -n 6cdc9e-dev deployment/eagle-public -- cat /tmp/app/dist/eagle-public/browser/env.js | head -5
+   ```
+
+2. Test config endpoint:
+   ```bash
+   curl -s https://eagle-dev.apps.silver.devops.gov.bc.ca/api/public/config | jq
+   ```
+
+## OpenShift CLI Reference
+
+### Useful Commands
+
+```bash
+# Get all resources for an app
+oc get all -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-public
+
+# Watch pod status
+oc get pods -n 6cdc9e-dev -w
+
+# Stream logs
+oc logs -f -n 6cdc9e-dev deployment/eagle-public
+
+# Execute command in pod
+oc exec -n 6cdc9e-dev deployment/eagle-public -- ls -la /tmp/app/
+
+# Port forward for local testing
+oc port-forward -n 6cdc9e-dev svc/eagle-public 8080:8080
+
+# Check resource usage
+oc adm top pods -n 6cdc9e-dev
+
+# Get events (sorted by time)
+oc get events -n 6cdc9e-dev --sort-by='.lastTimestamp'
+```
+
+### Check Image Stream Tags
+
+```bash
+# List all tags for an image
+oc get imagestreamtag -n 6cdc9e-tools | grep eagle-public
+
+# Get details of specific tag
+oc describe imagestreamtag eagle-public:v1.2.3 -n 6cdc9e-tools
+```
+
+## Getting Help
+
+If you can't resolve an issue:
+
+1. **Check logs thoroughly** - Pod logs, workflow logs, events
+2. **Search existing issues** - Someone may have encountered it before
+3. **Ask in Rocket.Chat** - `#falcon-general` channel
+4. **Open a GitHub issue** - Include logs, steps to reproduce, and expected vs actual behavior
+
+## Related Documentation
+
+- [[Deployment Pipeline|Deployment-Pipeline]] - How deployments work
+- [[Helm Charts|Helm-Charts]] - Helm configuration
+- [[Rollback Procedures|Rollback-Procedures]] - How to rollback
+- [[Architecture Overview|Architecture-Overview]] - System components

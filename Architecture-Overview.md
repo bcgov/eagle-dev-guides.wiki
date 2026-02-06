@@ -1,0 +1,196 @@
+# Architecture Overview
+
+This document describes the Eagle system architecture, component interactions, and request flow.
+
+## System Components
+
+```mermaid
+flowchart TB
+    subgraph Internet["Internet"]
+        User[👤 Public User]
+        Staff[👤 EAO Staff]
+    end
+    
+    subgraph OpenShift["OpenShift 4.x Cluster"]
+        subgraph Tools["Tools Namespace (6cdc9e-tools)"]
+            Registry[(Image Registry)]
+        end
+        
+        subgraph Env["Environment Namespace"]
+            subgraph Ingress["Ingress Layer"]
+                Route[OpenShift Route<br/>TLS Termination]
+                RProxy[eao-nginx<br/>Reverse Proxy]
+            end
+            
+            subgraph Frontend["Frontend Services"]
+                Public[eagle-public<br/>Angular 21 SPA<br/>nginx container]
+                Admin[eagle-admin<br/>Angular 21 SPA<br/>nginx container]
+            end
+            
+            subgraph Backend["Backend Services"]
+                API[eagle-api<br/>Node.js Express<br/>REST API]
+            end
+            
+            subgraph Data["Data Services"]
+                MongoDB[(MongoDB<br/>Document Store)]
+                Analytics[penguin-analytics<br/>Event Collector]
+                Metabase[Metabase<br/>Dashboards]
+            end
+        end
+    end
+    
+    User --> Route
+    Staff --> Route
+    Route --> RProxy
+    
+    RProxy -->|"/"| Public
+    RProxy -->|"/admin/"| Admin
+    RProxy -->|"/api/"| API
+    
+    Public -.->|"Runtime Config"| API
+    Admin -.->|"Runtime Config"| API
+    
+    API --> MongoDB
+    Public -.->|"Analytics Events"| Analytics
+    Admin -.->|"Analytics Events"| Analytics
+    Analytics --> MongoDB
+    Analytics --> Metabase
+    
+    Registry -.->|"Pull Images"| Public
+    Registry -.->|"Pull Images"| Admin
+    Registry -.->|"Pull Images"| API
+```
+
+## Component Details
+
+### eao-nginx (Reverse Proxy)
+
+The reverse proxy routes requests to appropriate services based on URL path:
+
+| Path | Service | Description |
+|------|---------|-------------|
+| `/` | eagle-public | Public-facing website |
+| `/admin/` | eagle-admin | Staff administration portal |
+| `/api/` | eagle-api | REST API endpoints |
+
+### eagle-public
+
+- **Technology**: Angular 21 with nginx
+- **Purpose**: Public-facing interface for viewing environmental assessments
+- **Config Pattern**: Fetches runtime configuration from `/api/public/config`
+- **Features**: Project search, document viewing, comment submission
+
+### eagle-admin
+
+- **Technology**: Angular 21 with nginx
+- **Purpose**: Staff portal for managing projects and documents
+- **Config Pattern**: Fetches runtime configuration from `/api/config`
+- **Features**: Project management, document uploads, user administration
+
+### eagle-api
+
+- **Technology**: Node.js with Express
+- **Purpose**: REST API backend for all data operations
+- **Database**: MongoDB for document storage
+- **Key Endpoints**:
+  - `GET /api/public/config` - Public app configuration
+  - `GET /api/config` - Admin app configuration
+  - `GET /api/project` - Project data
+  - `GET /api/document` - Document management
+
+## Request Flow
+
+### Public User Accessing a Project
+
+```mermaid
+sequenceDiagram
+    participant User
+    participant Route as OpenShift Route
+    participant RProxy as eao-nginx
+    participant Public as eagle-public
+    participant API as eagle-api
+    participant DB as MongoDB
+    
+    User->>Route: GET projects.eao.gov.bc.ca/p/project-123
+    Route->>RProxy: Forward (TLS terminated)
+    RProxy->>Public: GET /p/project-123
+    Public->>User: Return Angular SPA
+    
+    Note over User,Public: Browser loads Angular app
+    
+    User->>Route: GET /api/public/config
+    Route->>RProxy: Forward
+    RProxy->>API: GET /api/public/config
+    API->>User: Return app configuration
+    
+    User->>Route: GET /api/public/project/project-123
+    Route->>RProxy: Forward
+    RProxy->>API: GET /api/public/project/project-123
+    API->>DB: Query project
+    DB->>API: Project data
+    API->>User: Return project JSON
+```
+
+## Configuration Architecture
+
+Both Angular applications use a **runtime configuration pattern** to avoid rebuilding containers for configuration changes:
+
+```mermaid
+flowchart LR
+    subgraph Build["Build Time"]
+        Code[Source Code] --> Build1[yarn build]
+        Build1 --> Artifact[Static Files]
+        Artifact --> Image[Container Image]
+    end
+    
+    subgraph Runtime["Runtime"]
+        Image --> Container[Running Container]
+        Container --> Nginx[nginx serves SPA]
+        Nginx --> Browser[Browser loads app]
+        Browser --> Config[Fetch /api/config]
+        Config --> API[eagle-api]
+        API --> App[App configured]
+    end
+```
+
+### Configuration Flow
+
+1. **Dockerfile** sets `configEndpoint = true` in `env.js`
+2. **Browser** loads Angular application
+3. **App** fetches configuration from API endpoint
+4. **API** returns environment-specific configuration (URLs, feature flags, etc.)
+5. **App** applies configuration and renders
+
+## Namespaces
+
+| Namespace | Purpose | Contains |
+|-----------|---------|----------|
+| `6cdc9e-tools` | Shared tooling | Image registry, build artifacts |
+| `6cdc9e-dev` | Development | All services (dev tag) |
+| `6cdc9e-test` | Testing/UAT | All services (test tag) |
+| `6cdc9e-prod` | Production | All services (prod tag) |
+
+## Image Tagging Strategy
+
+| Tag | Purpose | Mutable |
+|-----|---------|---------|
+| `dev` | Latest development build | Yes |
+| `ci-latest` | Latest CI-verified build | Yes |
+| `test` | Currently deployed to test | Yes |
+| `prod` | Currently deployed to prod | Yes |
+| `v1.2.3` | Specific release version | No |
+| `abc1234` | Git commit SHA | No |
+
+## Security Considerations
+
+- **TLS Termination**: Handled at OpenShift Route level
+- **Authentication**: Keycloak/IDIR for admin users
+- **API Security**: JWT tokens for authenticated endpoints
+- **Container Scanning**: Trivy scans for CRITICAL/HIGH vulnerabilities
+- **Network Policies**: Namespace isolation (if configured)
+
+## Related Documentation
+
+- [[Deployment Pipeline|Deployment-Pipeline]] - How code gets deployed
+- [[Helm Charts|Helm-Charts]] - Kubernetes configuration details
+- [[Local Development|Local-Development]] - Setting up locally

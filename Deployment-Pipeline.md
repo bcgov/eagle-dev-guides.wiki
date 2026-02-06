@@ -1,0 +1,251 @@
+# Deployment Pipeline
+
+This document describes the CI/CD pipeline used by eagle-public and eagle-admin for building, testing, and deploying to OpenShift.
+
+## Pipeline Overview
+
+```mermaid
+flowchart TD
+    subgraph PR["Pull Request Phase"]
+        A[Push to feature branch] --> B[PR Checks Workflow]
+        B --> C{Lint}
+        B --> D{Test}
+        B --> E{Build}
+        C & D & E -->|All Pass| F[Ready for Review]
+    end
+    
+    subgraph Dev["Deploy to Dev"]
+        G[Merge to develop] --> H[Install Dependencies]
+        H --> I[Lint + Test + Build]
+        I --> J[🔒 Trivy Security Scan]
+        J -->|CRITICAL/HIGH found| X[❌ Deployment Blocked]
+        J -->|Clean| K[Push to Registry]
+        K --> L[Helm Deploy to Dev]
+        L --> M[Tag: dev, ci-latest, SHA]
+    end
+    
+    subgraph Test["Deploy to Test"]
+        N[Manual Trigger] --> O[Input Version: v1.2.3]
+        O --> P{Git Tag Exists?}
+        P -->|No| Q[Create Git Tag]
+        Q --> R[Create GitHub Release]
+        R --> S[Tag ci-latest → v1.2.3]
+        P -->|Yes| T[Verify Image Exists]
+        S --> U[Tag v1.2.3 → test]
+        T --> U
+        U --> V[Rollout Restart]
+    end
+    
+    subgraph Prod["Deploy to Prod"]
+        W[Manual Trigger] --> Y[Input Version: v1.2.3]
+        Y --> Z[Verify Git Tag Exists]
+        Z --> AA[Verify Image Tag Exists]
+        AA --> AB[Tag v1.2.3 → prod]
+        AB --> AC[Rollout Restart]
+    end
+    
+    F -.->|Merge| G
+    M -.->|Manual| N
+    V -.->|Manual| W
+```
+
+## Workflow Details
+
+### 1. PR Checks (`pr.yaml`)
+
+**Trigger**: Pull request to `develop` branch
+
+| Job | Purpose | Node Version |
+|-----|---------|--------------|
+| Install | Cache dependencies | 24.x |
+| Lint | ESLint code quality | 24.x |
+| Test | Unit tests (Vitest/Karma) | 24.x |
+| Build | Production build | 24.x |
+
+All jobs must pass before merge is allowed.
+
+### 2. Deploy to Dev (`deploy-to-dev.yaml`)
+
+**Trigger**: Push to `develop` branch (or manual dispatch)
+
+```mermaid
+flowchart LR
+    subgraph Jobs
+        Install --> Lint & Test & Build
+        Lint & Test & Build --> Scan
+        Scan --> Push
+        Push --> Deploy
+        Push --> Promotion
+    end
+```
+
+| Job | Description |
+|-----|-------------|
+| **Install** | Install and cache yarn dependencies |
+| **Lint** | Run ESLint |
+| **Test** | Run unit tests |
+| **Build** | Build production bundle |
+| **Scan** | 🔒 Trivy vulnerability scan (blocks on CRITICAL/HIGH) |
+| **Push** | Push image with tags: `dev`, `ci-latest`, `{SHA}` |
+| **Deploy** | Helm upgrade to dev namespace |
+| **Promotion** | Create promotion PR (optional) |
+
+#### Security Scanning
+
+The Trivy scan step blocks deployment if CRITICAL or HIGH severity vulnerabilities are found:
+
+```yaml
+- name: Run Trivy vulnerability scanner
+  uses: aquasecurity/trivy-action@master
+  with:
+    image-ref: ${{ env.IMAGE_NAME }}:${{ steps.short-sha.outputs.SHA }}
+    exit-code: '1'
+    ignore-unfixed: true
+    severity: 'CRITICAL,HIGH'
+```
+
+### 3. Deploy to Test (`deploy-to-test.yaml`)
+
+**Trigger**: Manual workflow dispatch with version input
+
+**Input Required**:
+- `version`: Semantic version tag (e.g., `v1.2.3`)
+
+#### Workflow Logic
+
+```mermaid
+flowchart TD
+    A[Input: v1.2.3] --> B{Validate Format}
+    B -->|Invalid| X[❌ Error: Must be v#.#.#]
+    B -->|Valid| C{Check if Tag Exists}
+    C -->|New Version| D[Create Git Tag]
+    D --> E[Create GitHub Release]
+    E --> F[Tag ci-latest → v1.2.3]
+    C -->|Existing Version| G[Verify Image Exists]
+    G -->|Not Found| Y[❌ Error: Image missing]
+    G -->|Found| H[Rollback Mode]
+    F --> I[Tag v1.2.3 → test]
+    H --> I
+    I --> J[Rollout Restart]
+```
+
+**New Deployment Flow**:
+1. Validates version format (`v1.2.3`)
+2. Creates Git tag on current `develop` HEAD
+3. Creates GitHub Release with auto-generated notes
+4. Tags `ci-latest` image as `v1.2.3`
+5. Tags `v1.2.3` as `test`
+6. Restarts deployment to pull new image
+
+**Rollback Flow** (existing version):
+1. Validates version format
+2. Detects tag already exists
+3. Verifies image tag exists in registry
+4. Tags existing `v1.2.3` as `test`
+5. Restarts deployment to pull image
+
+### 4. Deploy to Prod (`deploy-to-prod.yaml`)
+
+**Trigger**: Manual workflow dispatch with version input
+
+**Input Required**:
+- `version`: Semantic version tag (e.g., `v1.2.3`)
+
+#### Requirements
+- Git tag must exist (created during test deployment)
+- Image tag must exist in registry
+
+```mermaid
+flowchart TD
+    A[Input: v1.2.3] --> B{Validate Format}
+    B -->|Invalid| X[❌ Error]
+    B -->|Valid| C{Git Tag Exists?}
+    C -->|No| Y[❌ Error: Deploy to test first]
+    C -->|Yes| D{Image Tag Exists?}
+    D -->|No| Z[❌ Error: Image not found]
+    D -->|Yes| E[Tag v1.2.3 → prod]
+    E --> F[Rollout Restart]
+```
+
+## Image Tagging Strategy
+
+```mermaid
+flowchart LR
+    subgraph "Dev Deploy"
+        A[Build] --> B[dev]
+        A --> C[ci-latest]
+        A --> D[abc1234]
+    end
+    
+    subgraph "Test Deploy"
+        C --> E[v1.2.3]
+        E --> F[test]
+    end
+    
+    subgraph "Prod Deploy"
+        E --> G[prod]
+    end
+```
+
+| Tag | When Created | Mutable | Purpose |
+|-----|--------------|---------|---------|
+| `dev` | Every dev deploy | Yes | Latest dev build |
+| `ci-latest` | Every dev deploy | Yes | Promotion candidate |
+| `{SHA}` | Every dev deploy | No | Audit trail |
+| `v1.2.3` | Test deploy (new) | No | Release version |
+| `test` | Every test deploy | Yes | Current test image |
+| `prod` | Every prod deploy | Yes | Current prod image |
+
+## Environment URLs
+
+| Environment | Public | Admin | API |
+|-------------|--------|-------|-----|
+| **Dev** | [eagle-dev.apps.silver...](https://eagle-dev.apps.silver.devops.gov.bc.ca) | [/admin/](https://eagle-dev.apps.silver.devops.gov.bc.ca/admin/) | [/api/](https://eagle-dev.apps.silver.devops.gov.bc.ca/api/) |
+| **Test** | [eagle-test.apps.silver...](https://eagle-test.apps.silver.devops.gov.bc.ca) | [/admin/](https://eagle-test.apps.silver.devops.gov.bc.ca/admin/) | [/api/](https://eagle-test.apps.silver.devops.gov.bc.ca/api/) |
+| **Prod** | [projects.eao.gov.bc.ca](https://projects.eao.gov.bc.ca) | [/admin/](https://projects.eao.gov.bc.ca/admin/) | [/api/](https://projects.eao.gov.bc.ca/api/) |
+
+## Running Workflows
+
+### Deploy to Dev
+Automatic on merge to `develop`, or manual:
+1. Go to **Actions** → **Deploy to Dev**
+2. Click **Run workflow**
+3. Select branch (usually `develop`)
+
+### Deploy to Test
+1. Go to **Actions** → **Deploy to Test**
+2. Click **Run workflow**
+3. Enter version (e.g., `v1.2.3`)
+4. Click **Run workflow**
+
+### Deploy to Prod
+1. Go to **Actions** → **Deploy to Prod**
+2. Click **Run workflow**
+3. Enter same version deployed to test (e.g., `v1.2.3`)
+4. Click **Run workflow**
+
+## Troubleshooting
+
+### Trivy Scan Failing
+The build is blocked due to security vulnerabilities. Options:
+1. Update base image or dependencies to patch vulnerabilities
+2. Add `apk upgrade --no-cache` in Dockerfile to get latest patches
+3. Review vulnerabilities - if false positives, update `.trivyignore`
+
+### Deploy Failing - Deployment Not Found
+First Helm deployment to an environment requires manual setup:
+1. See [[Helm Charts|Helm-Charts]] for adoption instructions
+2. Label existing Service/Route for Helm management
+3. Delete legacy DeploymentConfig after Helm deploy succeeds
+
+### Version Tag Already Exists
+This is normal for rollbacks. The workflow will:
+1. Skip release creation
+2. Verify the image tag exists
+3. Deploy the existing version
+
+## Related Documentation
+
+- [[Helm Charts|Helm-Charts]] - Kubernetes deployment configuration
+- [[Rollback Procedures|Rollback-Procedures]] - Step-by-step rollback guide
+- [[Architecture Overview|Architecture-Overview]] - System architecture

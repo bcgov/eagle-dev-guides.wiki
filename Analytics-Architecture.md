@@ -81,6 +81,7 @@ graph TB
 | **Authentication** | Keycloak JWT required (except `/api/public`) | No authentication |
 | **Service** | eagle-api (Node.js) | penguin-analytics-api (Node.js) |
 | **Database** | MongoDB | TimescaleDB (PostgreSQL) |
+| **Port** | 3000 | 3000 |
 | **Request Pattern** | Read/write CRUD operations | Write-heavy event ingestion |
 | **Response Time** | 100-500ms (database queries) | < 50ms (fire-and-forget) |
 | **Caching** | Minimal (dynamic data) | None (write endpoint) |
@@ -89,7 +90,7 @@ graph TB
 ## Penguin Analytics API
 
 **Repository**: [bcgov/penguin-analytics](https://github.com/bcgov/penguin-analytics)  
-**Port**: 3001  
+**Port**: 3000  
 **Database**: TimescaleDB (PostgreSQL 14 + time-series extension)
 
 ### Endpoints

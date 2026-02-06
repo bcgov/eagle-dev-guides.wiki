@@ -1,8 +1,20 @@
 # Deployment Pipeline
 
-This document describes the CI/CD pipeline used by eagle-public and eagle-admin for building, testing, and deploying to OpenShift.
+This document describes the CI/CD pipeline used by Eagle applications for building, testing, and deploying to OpenShift.
 
-## Pipeline Overview
+## Repository Deployment Differences
+
+The Eagle platform uses two different deployment patterns:
+
+| Repository | Deployment Type | Managed By | Workflow Pattern |
+|------------|----------------|------------|------------------|
+| **eagle-public** | Deployment | Helm | Build → Push → Helm upgrade |
+| **eagle-admin** | Deployment | Helm | Build → Push → Helm upgrade |
+| **eagle-api** | DeploymentConfig | Direct `oc` commands | S2I Build → Image tagging → Auto-rollout |
+
+**Important**: eagle-api uses the legacy DeploymentConfig pattern with S2I builds and does not use Helm charts. Commands like `helm rollback` will not work for eagle-api. See [[API Deployment|API-Deployment]] for eagle-api specific deployment documentation.
+
+## Pipeline Overview (eagle-public / eagle-admin)
 
 ```mermaid
 flowchart TD

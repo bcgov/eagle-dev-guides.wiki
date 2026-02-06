@@ -17,8 +17,7 @@ graph TB
     
     RProxy --> Public["eagle-public<br/>Angular<br/>Port 8080"]
     RProxy --> Admin["eagle-admin<br/>Angular<br/>Port 8080"]
-    RProxy --> Analytics["penguin-analytics<br/>Node.js<br/>Port 3001"]
-    RProxy --> Guidance["eao-internal-guidance<br/>Port 4000"]
+    RProxy --> Analytics["penguin-analytics<br/>Node.js<br/>Port 3000"]
     
     Analytics --> TimescaleDB[("TimescaleDB<br/>PostgreSQL")]
     
@@ -90,7 +89,7 @@ Administrative interface for authorized users:
 ### penguin-analytics-api (Analytics Service)
 
 **Technology**: Node.js/Express, TimescaleDB (PostgreSQL + time-series)  
-**Port**: 3001  
+**Port**: 3000  
 **Repository**: [bcgov/penguin-analytics](https://github.com/bcgov/penguin-analytics)
 
 Dedicated analytics service for tracking user interactions:
@@ -156,8 +155,7 @@ sequenceDiagram
 | `/` | `eagle-public:8080` | Public frontend |
 | `/public` | `eagle-public:8080` | Alternative public access |
 | `/admin/` | `eagle-admin:8080` | Admin frontend |
-| `/analytics` | `penguin-analytics-api:3001` | Analytics events |
-| `/eguide` | `eao-internal-guidance:4000` | Internal guidance |
+| `/analytics` | `penguin-analytics-api:3000` | Analytics events |
 
 **Request Flow Example** (accessing admin):
 ```mermaid

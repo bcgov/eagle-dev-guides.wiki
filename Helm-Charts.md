@@ -38,7 +38,7 @@ fullnameOverride: ""
 
 # Container image configuration
 image:
-  repository: image-registry.apps.silver.devops.gov.bc.ca/6cdc9e-tools/eagle-public
+  repository: image-registry.openshift-image-registry.svc:5000/6cdc9e-tools/eagle-public
   tag: dev
   pullPolicy: Always
 
@@ -71,11 +71,11 @@ route:
 # Liveness and readiness probes
 probes:
   liveness:
-    path: /
+    path: /health
     initialDelaySeconds: 10
     periodSeconds: 10
   readiness:
-    path: /
+    path: /health
     initialDelaySeconds: 5
     periodSeconds: 5
 ```
@@ -91,7 +91,7 @@ replicaCount: 2
 
 resources:
   limits:
-    cpu: 200m
+    cpu: 250m
     memory: 256Mi
   requests:
     cpu: 50m
@@ -110,7 +110,7 @@ replicaCount: 2
 
 resources:
   limits:
-    cpu: 200m
+    cpu: 250m
     memory: 256Mi
   requests:
     cpu: 50m
@@ -129,11 +129,17 @@ replicaCount: 3
 
 resources:
   limits:
-    cpu: 500m
-    memory: 512Mi
+    cpu: 1000m
+    memory: 1Gi
   requests:
-    cpu: 100m
-    memory: 256Mi
+    cpu: 250m
+    memory: 512Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 6
+  targetCPUUtilizationPercentage: 70
 
 route:
   host: projects.eao.gov.bc.ca

@@ -35,6 +35,63 @@ Error from server (NotFound): deployments.apps "eagle-admin" not found
 2. Adopt existing Service/Route with Helm labels
 3. Delete legacy DeploymentConfig after verifying new deployment works
 
+### eagle-api DeploymentConfig Commands
+
+The `eagle-api` repository uses a DeploymentConfig instead of a standard Deployment, requiring different OpenShift commands.
+
+**Check rollout status**:
+```bash
+# eagle-api uses DeploymentConfig
+oc rollout status dc/eagle-api -n 6cdc9e-dev
+
+# Other apps use Deployment
+oc rollout status deployment/eagle-public -n 6cdc9e-dev
+```
+
+**View pods**:
+```bash
+# eagle-api
+oc get pods -n 6cdc9e-dev -l deploymentconfig=eagle-api
+
+# Other apps
+oc get pods -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-public
+```
+
+**View logs**:
+```bash
+# eagle-api
+oc logs -n 6cdc9e-dev dc/eagle-api
+
+# Other apps
+oc logs -n 6cdc9e-dev deployment/eagle-public
+```
+
+**Restart deployment**:
+```bash
+# eagle-api
+oc rollout latest dc/eagle-api -n 6cdc9e-dev
+
+# Other apps
+oc rollout restart deployment/eagle-public -n 6cdc9e-dev
+```
+
+**Troubleshoot S2I builds** (eagle-api only):
+```bash
+# Check build status
+oc get builds -n 6cdc9e-tools | grep eagle-api
+
+# View build logs
+oc logs -f bc/eagle-api -n 6cdc9e-tools
+
+# Trigger manual build
+oc start-build eagle-api -n 6cdc9e-tools
+
+# Describe failed build
+oc describe build eagle-api-123 -n 6cdc9e-tools
+```
+
+See [[Deployment Pipeline|Deployment-Pipeline#repository-deployment-differences]] for why eagle-api uses a different deployment pattern.
+
 ### Helm Cannot Import Existing Resources
 
 **Symptom**:

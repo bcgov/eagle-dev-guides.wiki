@@ -189,7 +189,7 @@ bootstrapApplication(AppComponent, appConfig)
   window.__env.ENVIRONMENT = 'local';
   window.__env.API_LOCATION = 'http://localhost:3000';
   window.__env.API_PATH = '/api/public';
-  window.__env.ANALYTICS_API_URL = 'http://localhost:3001/analytics';
+  window.__env.ANALYTICS_API_URL = '/analytics';
   
   // Default banner (helps identify local vs deployed)
   window.__env.BANNER_COLOUR = 'local';

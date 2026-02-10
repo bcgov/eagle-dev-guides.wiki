@@ -4,17 +4,24 @@ This document describes the CI/CD pipeline used by Eagle applications for buildi
 
 ## Repository Deployment Differences
 
-The Eagle platform uses two different deployment patterns:
+All Eagle repositories now use a consistent deployment pattern:
 
 | Repository | Deployment Type | Managed By | Workflow Pattern |
 |------------|----------------|------------|------------------|
-| **eagle-public** | Deployment | Helm | Build → Push → Helm upgrade |
-| **eagle-admin** | Deployment | Helm | Build → Push → Helm upgrade |
-| **eagle-api** | DeploymentConfig | Direct `oc` commands | S2I Build → Image tagging → Auto-rollout |
+| **eagle-public** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
+| **eagle-admin** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
+| **eagle-api** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
 
-**Important**: eagle-api uses the legacy DeploymentConfig pattern with S2I builds and does not use Helm charts. Commands like `helm rollback` will not work for eagle-api. See [[API Deployment|API-Deployment]] for eagle-api specific deployment documentation.
+**Note**: eagle-api was migrated from DeploymentConfig + S2I builds to the modern Helm + Dockerfile pattern in February 2026.
 
-## Pipeline Overview (eagle-public / eagle-admin)
+### Eagle-API Specific Details
+
+While all repos now use the same deployment pipeline, eagle-api has some differences:
+- **Node Version**: Uses Node 16 (eagle-public/admin use Node 24)
+- **Lint Job**: Stubbed with placeholder (no linting configured)
+- **Test Framework**: Mocha (eagle-public/admin use Vitest)
+
+## Pipeline Overview (eagle-public / eagle-admin / eagle-api)
 
 ```mermaid
 flowchart TD
@@ -87,7 +94,6 @@ flowchart LR
         Lint & Test & Build --> Scan
         Scan --> Push
         Push --> Deploy
-        Push --> Promotion
     end
 ```
 
@@ -99,8 +105,7 @@ flowchart LR
 | **Build** | Build production bundle |
 | **Scan** | 🔒 Trivy vulnerability scan (blocks on CRITICAL/HIGH) |
 | **Push** | Push image with tags: `dev`, `ci-latest`, `{SHA}` |
-| **Deploy** | Helm upgrade to dev namespace |
-| **Promotion** | Create promotion PR (optional) |
+| **Deploy** | Helm upgrade to dev namespace + tag images in ImageStream |
 
 #### Security Scanning
 

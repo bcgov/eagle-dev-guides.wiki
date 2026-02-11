@@ -232,6 +232,41 @@ oc get pods -n 6cdc9e-dev | grep eagle-api
 oc exec -n 6cdc9e-dev deployment/eagle-public -- curl -s http://eagle-api:3000/api/
 ```
 
+### API Returns 502 Bad Gateway
+
+**Symptom**: 
+```
+GET /api/config 502 (Bad Gateway)
+```
+Frontend loads but API requests fail with 502 errors.
+
+**Cause**: rproxy has cached an old Service IP for eagle-api. This happens when:
+- eagle-api Service was deleted/recreated (e.g., after Helm uninstall)
+- New Helm deployment created Service with different ClusterIP
+
+**Diagnosis**:
+```bash
+# Check current eagle-api Service IP
+oc get svc eagle-api -n 6cdc9e-test -o jsonpath='{.spec.clusterIP}'
+
+# Check what IP rproxy is using
+oc exec -n 6cdc9e-test $(oc get pod -n 6cdc9e-test -l deploymentconfig=rproxy -o name | head -1) -- env | grep EAGLE_API_SERVICE_HOST
+```
+
+If the IPs don't match, rproxy needs to be restarted.
+
+**Solution**:
+```bash
+# Restart rproxy to pick up new Service IP
+oc rollout latest dc/rproxy -n 6cdc9e-test
+oc rollout status dc/rproxy -n 6cdc9e-test
+
+# Verify API is now accessible
+curl -k https://test.projects.eao.gov.bc.ca/api/docs
+```
+
+**Prevention**: After deleting/recreating eagle-api Helm releases, always restart rproxy.
+
 ### Configuration Not Loading
 
 **Symptom**: App starts but configuration is wrong/missing.

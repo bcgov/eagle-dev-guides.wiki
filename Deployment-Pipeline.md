@@ -53,7 +53,7 @@ flowchart TD
         P -->|Yes| T[Verify Image Exists]
         S --> U[Tag v1.2.3 → test]
         T --> U
-        U --> V[Rollout Restart]
+        U --> V[Helm Upgrade]
     end
     
     subgraph Prod["Deploy to Prod"]
@@ -144,7 +144,7 @@ flowchart TD
     G -->|Found| H[Rollback Mode]
     F --> I[Tag v1.2.3 → test]
     H --> I
-    I --> J[Rollout Restart]
+    I --> J[Helm Upgrade to Test]
 ```
 
 **New Deployment Flow**:
@@ -153,14 +153,27 @@ flowchart TD
 3. Creates GitHub Release with auto-generated notes
 4. Tags `ci-latest` image as `v1.2.3`
 5. Tags `v1.2.3` as `test`
-6. Restarts deployment to pull new image
+6. Installs Helm
+7. Runs `helm upgrade --install` with `values-test.yaml`
+8. Updates deployment configuration and pulls new image
 
 **Rollback Flow** (existing version):
 1. Validates version format
 2. Detects tag already exists
 3. Verifies image tag exists in registry
 4. Tags existing `v1.2.3` as `test`
-5. Restarts deployment to pull image
+5. Installs Helm
+6. Runs `helm upgrade --install` to ensure correct configuration
+7. Deploys existing version
+
+**Why Helm in Test Workflow?**
+
+Unlike dev (which runs Helm on every merge), test deployments are infrequent. Using Helm ensures:
+- **Reproducibility**: Deployment can be fully recreated if deleted
+- **Configuration Consistency**: Environment-specific values always applied
+- **Self-healing**: Corrects any manual configuration drift
+
+This is especially important for eagle-api which has complex secret references that differ between environments.
 
 ### 4. Deploy to Prod (`deploy-to-prod.yaml`)
 
@@ -251,10 +264,12 @@ The build is blocked due to security vulnerabilities. Options:
 3. Review vulnerabilities - if false positives, update `.trivyignore`
 
 ### Deploy Failing - Deployment Not Found
-First Helm deployment to an environment requires manual setup:
-1. See [[Helm Charts|Helm-Charts]] for adoption instructions
-2. Label existing Service/Route for Helm management
-3. Delete legacy DeploymentConfig after Helm deploy succeeds
+Test workflows now use `helm upgrade --install` which will automatically create the deployment if it doesn't exist. This ensures reproducibility - if the deployment is accidentally deleted, the next workflow run will recreate it with the correct configuration.
+
+For first-time setup:
+1. Ensure required secrets exist in the namespace (see [[Helm Charts|Helm-Charts]])
+2. Run the deploy-to-test workflow with a version tag
+3. Helm will create all resources (Deployment, Service, Route, ConfigMap, PVC)
 
 ### Version Tag Already Exists
 This is normal for rollbacks. The workflow will:

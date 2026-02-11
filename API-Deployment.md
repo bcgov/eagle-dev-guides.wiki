@@ -1,8 +1,16 @@
 # eagle-api Deployment Guide
 
-## Overview
+> ⚠️ **Note**: This document describes the legacy deployment approach. As of February 2026, eagle-api uses the modern Helm-based deployment workflow documented in [[Deployment Pipeline|Deployment-Pipeline]].
+> 
+> **For current deployment procedures**, see:
+> - [[Deployment Pipeline|Deployment-Pipeline]] - Current CI/CD workflows
+> - [[Helm Charts|Helm-Charts]] - Helm configuration and management
 
-The eagle-api uses **GitHub Actions** for CI/CD with **OpenShift image tagging** deployments. Deployments to test/prod are manual via `workflow_dispatch`.
+---
+
+## Overview (Legacy)
+
+The eagle-api previously used **GitHub Actions** for CI/CD with **OpenShift image tagging** deployments and DeploymentConfig resources. This has been replaced by the Helm-based approach.
 
 ## OpenShift Infrastructure
 

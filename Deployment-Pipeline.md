@@ -17,9 +17,10 @@ All Eagle repositories now use a consistent deployment pattern:
 ### Eagle-API Specific Details
 
 While all repos now use the same deployment pipeline, eagle-api has some differences:
-- **Node Version**: Uses Node 16 (eagle-public/admin use Node 24)
+- **Node Version**: Uses Node 22 LTS (eagle-public/admin use Node 24)
 - **Lint Job**: Stubbed with placeholder (no linting configured)
 - **Test Framework**: Mocha (eagle-public/admin use Vitest)
+- **Dependencies**: Uses axios for HTTP streaming, sharp 0.33.5 for image processing
 
 ## Pipeline Overview (eagle-public / eagle-admin / eagle-api)
 

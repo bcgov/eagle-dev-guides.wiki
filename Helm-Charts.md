@@ -1,14 +1,16 @@
 # Helm Charts
 
-This document describes the Helm chart implementation for eagle-public and eagle-admin deployments on OpenShift.
+This document describes the Helm chart implementation for eagle-public, eagle-admin, and eagle-api deployments on OpenShift.
 
 ## Overview
 
-Both eagle-public and eagle-admin use Helm charts for Kubernetes deployment management. Helm provides:
+All Eagle applications (eagle-public, eagle-admin, and eagle-api) use Helm charts for Kubernetes deployment management. Helm provides:
 - **Version-controlled infrastructure** - Chart changes tracked in Git
 - **Environment-specific configuration** - Values files for dev/test/prod
 - **Declarative deployments** - Desired state defined in YAML
 - **Easy rollbacks** - `helm rollback` to previous revisions
+
+**Note**: eagle-api was migrated from DeploymentConfig to Helm in February 2026 as part of Node.js 22 upgrade and security hardening.
 
 ## Chart Structure
 
@@ -327,12 +329,39 @@ spec:
 
 ## Differences Between Repos
 
-| Aspect | eagle-public | eagle-admin |
-|--------|--------------|-------------|
-| Route path | `/` | `/admin/` |
-| Route host service | `rproxy` (via nginx) | `rproxy` (via nginx) |
-| Direct route | Yes (for dev testing) | Yes (for dev testing) |
-| HPA | Yes (in prod) | Optional |
+| Aspect | eagle-public | eagle-admin | eagle-api |
+|--------|--------------|-------------|------------|
+| Port | 8080 (nginx) | 8080 (nginx) | 3000 (Node.js) |
+| Route path | `/` | `/admin/` | `/api` |
+| Route service | `rproxy` (via nginx) | `rproxy` (via nginx) | Direct to `eagle-api` |
+| HPA | Yes (in prod) | Optional | Optional |
+| Node Version | 24.x | 24.x | 22.x |
+| Secrets | None (runtime config) | None (runtime config) | MongoDB, Minio, CHES, GETOK |
+
+### eagle-api Specific Configuration
+
+**Secret Management**: eagle-api requires multiple secrets for database and external services:
+```yaml
+env:
+  - name: MONGODB_USERNAME
+    valueFrom:
+      secretKeyRef:
+        name: eagle-api-mongodb
+        key: MONGODB_USERNAME
+  - name: MINIO_ACCESS_KEY
+    valueFrom:
+      secretKeyRef:
+        name: eagle-api-minio
+        key: MINIO_ACCESS_KEY
+  # ... additional secrets
+```
+
+**Key Dependencies**:
+- **axios**: ^1.8.2 - HTTP client for document streaming
+- **sharp**: ~0.33.5 - Image processing (thumbnail generation)
+- **jwks-rsa**: ^3.2.2 - Keycloak JWT validation
+- **mongodb**: ^4.17.2 - Database driver
+- **mongoose**: ~6.13.3 - MongoDB ODM
 
 ## Troubleshooting
 

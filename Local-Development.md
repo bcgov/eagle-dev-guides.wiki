@@ -57,6 +57,39 @@ Application available at: http://localhost:4200
 
 > **Note**: You can only run one Angular dev server on port 4200 at a time. To run both, configure different ports.
 
+### eagle-api
+
+```bash
+# Clone repository
+git clone https://github.com/bcgov/eagle-api.git
+cd eagle-api
+
+# Install dependencies (uses npm, not yarn)
+npm install
+
+# Configure environment variables
+cp .env.example .env
+# Edit .env with your MongoDB connection string and secrets
+
+# Start development server
+npm start
+```
+
+Application available at: http://localhost:3000/api
+
+**Prerequisites for eagle-api**:
+- **Node.js 22.x** (LTS) - Different from frontend's Node 24
+- **MongoDB** - Local instance or connection to dev database
+- **Minio/S3** - For document storage (optional for basic dev)
+
+**Environment Variables** (see `.env.example`):
+- `MONGODB_DATABASE` - Database name
+- `DATABASE_SERVICE_NAME` - MongoDB host
+- `MONGODB_USERNAME` - DB username
+- `MONGODB_PASSWORD` - DB password  
+- `MINIO_HOST` - S3-compatible storage endpoint
+- `KEYCLOAK_ENABLED` - Set to `false` for local dev without auth
+
 ## Development Commands
 
 | Command | Description |
@@ -95,15 +128,7 @@ ng serve --proxy-config proxy.conf.json
 
 ### Option 2: Run Local API
 
-If you need to test API changes locally:
-
-```bash
-# Clone and start eagle-api
-git clone https://github.com/bcgov/eagle-api.git
-cd eagle-api
-npm install
-npm start
-```
+If you need to test API changes locally, see the [[#eagle-api]] section above for setup instructions.
 
 Update your frontend `proxy.conf.json` to point to localhost:3000.
 

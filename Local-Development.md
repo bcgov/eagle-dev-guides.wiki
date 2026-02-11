@@ -56,6 +56,8 @@ yarn start
 Application available at: http://localhost:4200
 
 > **Note**: You can only run one Angular dev server on port 4200 at a time. To run both, configure different ports.
+>
+> **Node Version**: eagle-admin uses Node.js 22.x (same as eagle-api), not Node 24.x.
 
 ### eagle-api
 
@@ -64,21 +66,23 @@ Application available at: http://localhost:4200
 git clone https://github.com/bcgov/eagle-api.git
 cd eagle-api
 
-# Install dependencies (uses npm, not yarn)
-npm install
+# Install dependencies
+corepack enable
+yarn install
 
 # Configure environment variables
 cp .env.example .env
 # Edit .env with your MongoDB connection string and secrets
 
 # Start development server
-npm start
+yarn start
 ```
 
 Application available at: http://localhost:3000/api
 
 **Prerequisites for eagle-api**:
-- **Node.js 22.x** (LTS) - Different from frontend's Node 24
+- **Node.js 22.x** (LTS)
+- **Yarn** (via Corepack) - Package manager
 - **MongoDB** - Local instance or connection to dev database
 - **Minio/S3** - For document storage (optional for basic dev)
 

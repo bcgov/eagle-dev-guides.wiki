@@ -14,7 +14,7 @@ graph TB
     
     Route["OpenShift Route (/)<br/>→ rproxy (nginx)"]
     
-    API["penguin-analytics-api<br/>Node.js/Express<br/>Port 3001"]
+    API["penguin-analytics-api<br/>Node.js/Express<br/>Port 3000"]
     
     DB[("TimescaleDB<br/>PostgreSQL + time-series<br/>Hypertables for events")]
     

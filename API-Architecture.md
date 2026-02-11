@@ -263,9 +263,9 @@ OpenShift Route (root /)
     ↓
 rproxy:8080
     ↓
-location /analytics { proxy_pass penguin-analytics-api:3001/analytics; }
+location /analytics { proxy_pass penguin-analytics-api:3000/analytics; }
     ↓
-penguin-analytics-api:3001/analytics
+penguin-analytics-api:3000/analytics
     ↓
 TimescaleDB storage
 ```

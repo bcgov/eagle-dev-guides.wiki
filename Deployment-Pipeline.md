@@ -17,9 +17,9 @@ All Eagle repositories now use a consistent deployment pattern:
 ### Eagle-API Specific Details
 
 While all repos now use the same deployment pipeline, eagle-api has some differences:
-- **Node Version**: Uses Node 22 LTS (same major as eagle-public/admin on Node 24)
+- **Node Version**: Uses Node 22 LTS (eagle-public uses Node 24, eagle-admin uses Node 22)
 - **Lint Job**: Stubbed with placeholder (no linting configured)
-- **Test Framework**: Mocha (eagle-public/admin use Vitest)
+- **Test Framework**: Mocha (eagle-public uses Vitest, eagle-admin uses Karma)
 - **Dependencies**: Modern packages - axios ^1.8.2, bcryptjs, jwks-rsa ^3.2.2, sharp ~0.33.5
 
 ## Pipeline Overview (eagle-public / eagle-admin / eagle-api)
@@ -77,10 +77,10 @@ flowchart TD
 
 | Job | Purpose | Node Version |
 |-----|---------|--------------|
-| Install | Cache dependencies | 24.x |
-| Lint | ESLint code quality | 24.x |
-| Test | Unit tests (Vitest/Karma) | 24.x |
-| Build | Production build | 24.x |
+| Install | Cache dependencies | 24.x (eagle-public), 22.x (eagle-admin/api) |
+| Lint | ESLint code quality | 24.x (eagle-public), 22.x (eagle-admin/api) |
+| Test | Unit tests: Vitest (eagle-public), Karma (eagle-admin), Mocha (eagle-api) | 24.x (eagle-public), 22.x (eagle-admin/api) |
+| Build | Production build | 24.x (eagle-public), 22.x (eagle-admin/api) |
 
 All jobs must pass before merge is allowed.
 

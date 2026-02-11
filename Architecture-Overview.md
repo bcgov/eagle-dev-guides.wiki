@@ -79,6 +79,7 @@ The reverse proxy routes requests to appropriate services based on URL path:
 ### eagle-public
 
 - **Technology**: Angular 21 with nginx
+- **Node Version**: Node.js 24.x
 - **Purpose**: Public-facing interface for viewing environmental assessments
 - **Config Pattern**: Fetches runtime configuration from `/api/public/config`
 - **Features**: Project search, document viewing, comment submission
@@ -86,6 +87,7 @@ The reverse proxy routes requests to appropriate services based on URL path:
 ### eagle-admin
 
 - **Technology**: Angular 21 with nginx
+- **Node Version**: Node.js 22.x
 - **Purpose**: Staff portal for managing projects and documents
 - **Config Pattern**: Fetches runtime configuration from `/api/config`
 - **Features**: Project management, document uploads, user administration
@@ -93,6 +95,7 @@ The reverse proxy routes requests to appropriate services based on URL path:
 ### eagle-api
 
 - **Technology**: Node.js with Express
+- **Node Version**: Node.js 22.x
 - **Purpose**: REST API backend for all data operations
 - **Database**: MongoDB for document storage
 - **Key Endpoints**:

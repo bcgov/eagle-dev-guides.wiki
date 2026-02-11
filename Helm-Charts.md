@@ -356,39 +356,50 @@ env:
   # ... additional secrets
 ```
 
-**Database Migrations**: eagle-api includes a Helm pre-upgrade hook that runs MongoDB migrations before each deployment. This is defined in `templates/migration-job.yaml`:
+**Database Migrations**: eagle-api includes a Helm pre-upgrade hook for MongoDB migrations. This is **disabled by default** because all existing migrations (from 2019-2020) have already been applied in production.
 
 ```yaml
-# Migration Job runs automatically before Helm upgrade
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: eagle-api-migration-{revision}
-  annotations:
-    "helm.sh/hook": pre-upgrade
-    "helm.sh/hook-weight": "-5"
-    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
-spec:
-  template:
-    spec:
-      containers:
-        - name: migration
-          command: ["node", "./node_modules/db-migrate/bin/db-migrate", "up"]
+# values.yaml - disabled by default
+migrations:
+  enabled: false  # Only enable when adding NEW migrations
 ```
 
-The migration job:
-- Runs `db-migrate up` using the same MongoDB credentials as the main application
-- Blocks the deployment until migrations complete successfully
-- Automatically cleans up after successful completion
-- Can be disabled by setting `migrations.enabled: false` in values
+**When to enable migrations**:
+- Only when you add a NEW migration file to the `migrations/` directory
+- One-time operation after adding a migration
+- Not needed for routine deployments
 
-To manually run migrations:
+**How to run migrations**:
 ```bash
-# Check migration job status
+# Enable migrations for a single deployment
+helm upgrade eagle-api ./helm/eagle-api \
+  --namespace 6cdc9e-dev \
+  --values ./helm/eagle-api/values-dev.yaml \
+  --set migrations.enabled=true
+
+# Or edit values-{env}.yaml to enable temporarily
+```
+
+**Migration job details** (when enabled):
+- Runs as Helm pre-upgrade hook with weight `-5`
+- Executes `db-migrate up` with MongoDB credentials from secrets
+- Blocks deployment until migrations complete successfully
+- Auto-deletes after successful completion
+
+**Troubleshooting migrations**:
+```bash
+# Check if migration job exists
 oc get jobs -n 6cdc9e-dev -l app.kubernetes.io/component=migration
 
 # View migration logs
 oc logs -n 6cdc9e-dev job/eagle-api-migration-{revision}
+
+# List applied migrations in MongoDB
+oc exec -n 6cdc9e-dev deployment/eagle-api -- node -e "
+  require('mongodb').MongoClient.connect(process.env.MONGODB_URI)
+  .then(c => c.db().collection('migrations').find().toArray())
+  .then(console.log)
+"
 ```
 
 **Key Dependencies**:

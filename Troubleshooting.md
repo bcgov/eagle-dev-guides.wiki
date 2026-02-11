@@ -37,13 +37,15 @@ Error from server (NotFound): deployments.apps "eagle-admin" not found
 
 ### Database Migration Job Failures (eagle-api)
 
-**Symptom**: Helm upgrade hangs or fails with migration job error.
+**Note**: Migrations are **disabled by default** for eagle-api since all existing migrations (2019-2020) have been applied. Only enable when adding new migrations.
+
+**Symptom**: Helm upgrade hangs or fails with migration job error (when `migrations.enabled=true`).
 
 **Cause**: The pre-upgrade migration job failed or timed out.
 
 **Diagnosis**:
 ```bash
-# Check migration job status
+# Check if migration job ran
 oc get jobs -n 6cdc9e-dev -l app.kubernetes.io/component=migration
 
 # View migration logs
@@ -55,26 +57,28 @@ oc describe job -n 6cdc9e-dev -l app.kubernetes.io/component=migration
 
 **Common causes**:
 - **MongoDB connection failed**: Check MONGODB_SERVICE_HOST is correct, MongoDB pod is running
-- **Migration script error**: Review logs for JavaScript errors
-- **Timeout**: Migration taking too long, may need to increase job timeout
+- **Migration script error**: Review logs for JavaScript errors in the new migration file
+- **Duplicate migration**: Migration with same timestamp already exists
 
 **Solution**:
 ```bash
 # Delete failed job to allow retry
 oc delete job -n 6cdc9e-dev -l app.kubernetes.io/component=migration
 
-# Re-run deployment
-# (GitHub Actions will recreate the migration job)
-```
-
-**Skip migrations** (emergency only):
-```bash
-# Deploy without migrations by setting migrations.enabled=false
-helm upgrade --install eagle-api ./helm/eagle-api \
+# Re-run deployment with migrations enabled
+helm upgrade eagle-api ./helm/eagle-api \
   --namespace 6cdc9e-dev \
   --values ./helm/eagle-api/values-dev.yaml \
-  --set migrations.enabled=false \
-  --wait --timeout=5m
+  --set migrations.enabled=true
+```
+
+**Disable migrations** (go back to normal deployments):
+```bash
+# After migration succeeds, disable for future deployments
+helm upgrade eagle-api ./helm/eagle-api \
+  --namespace 6cdc9e-dev \
+  --values ./helm/eagle-api/values-dev.yaml \
+  --set migrations.enabled=false
 ```
 
 ### Helm Cannot Import Existing Resources

@@ -35,62 +35,47 @@ Error from server (NotFound): deployments.apps "eagle-admin" not found
 2. Adopt existing Service/Route with Helm labels
 3. Delete legacy DeploymentConfig after verifying new deployment works
 
-### eagle-api DeploymentConfig Commands
+### Database Migration Job Failures (eagle-api)
 
-The `eagle-api` repository uses a DeploymentConfig instead of a standard Deployment, requiring different OpenShift commands.
+**Symptom**: Helm upgrade hangs or fails with migration job error.
 
-**Check rollout status**:
+**Cause**: The pre-upgrade migration job failed or timed out.
+
+**Diagnosis**:
 ```bash
-# eagle-api uses DeploymentConfig
-oc rollout status dc/eagle-api -n 6cdc9e-dev
+# Check migration job status
+oc get jobs -n 6cdc9e-dev -l app.kubernetes.io/component=migration
 
-# Other apps use Deployment
-oc rollout status deployment/eagle-public -n 6cdc9e-dev
+# View migration logs
+oc logs -n 6cdc9e-dev -l app.kubernetes.io/component=migration
+
+# Describe job for events
+oc describe job -n 6cdc9e-dev -l app.kubernetes.io/component=migration
 ```
 
-**View pods**:
-```bash
-# eagle-api
-oc get pods -n 6cdc9e-dev -l deploymentconfig=eagle-api
+**Common causes**:
+- **MongoDB connection failed**: Check MONGODB_SERVICE_HOST is correct, MongoDB pod is running
+- **Migration script error**: Review logs for JavaScript errors
+- **Timeout**: Migration taking too long, may need to increase job timeout
 
-# Other apps
-oc get pods -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-public
+**Solution**:
+```bash
+# Delete failed job to allow retry
+oc delete job -n 6cdc9e-dev -l app.kubernetes.io/component=migration
+
+# Re-run deployment
+# (GitHub Actions will recreate the migration job)
 ```
 
-**View logs**:
+**Skip migrations** (emergency only):
 ```bash
-# eagle-api
-oc logs -n 6cdc9e-dev dc/eagle-api
-
-# Other apps
-oc logs -n 6cdc9e-dev deployment/eagle-public
+# Deploy without migrations by setting migrations.enabled=false
+helm upgrade --install eagle-api ./helm/eagle-api \
+  --namespace 6cdc9e-dev \
+  --values ./helm/eagle-api/values-dev.yaml \
+  --set migrations.enabled=false \
+  --wait --timeout=5m
 ```
-
-**Restart deployment**:
-```bash
-# eagle-api
-oc rollout latest dc/eagle-api -n 6cdc9e-dev
-
-# Other apps
-oc rollout restart deployment/eagle-public -n 6cdc9e-dev
-```
-
-**Troubleshoot S2I builds** (eagle-api only):
-```bash
-# Check build status
-oc get builds -n 6cdc9e-tools | grep eagle-api
-
-# View build logs
-oc logs -f bc/eagle-api -n 6cdc9e-tools
-
-# Trigger manual build
-oc start-build eagle-api -n 6cdc9e-tools
-
-# Describe failed build
-oc describe build eagle-api-123 -n 6cdc9e-tools
-```
-
-See [[Deployment Pipeline|Deployment-Pipeline#repository-deployment-differences]] for why eagle-api uses a different deployment pattern.
 
 ### Helm Cannot Import Existing Resources
 

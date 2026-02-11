@@ -356,6 +356,41 @@ env:
   # ... additional secrets
 ```
 
+**Database Migrations**: eagle-api includes a Helm pre-upgrade hook that runs MongoDB migrations before each deployment. This is defined in `templates/migration-job.yaml`:
+
+```yaml
+# Migration Job runs automatically before Helm upgrade
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: eagle-api-migration-{revision}
+  annotations:
+    "helm.sh/hook": pre-upgrade
+    "helm.sh/hook-weight": "-5"
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  template:
+    spec:
+      containers:
+        - name: migration
+          command: ["node", "./node_modules/db-migrate/bin/db-migrate", "up"]
+```
+
+The migration job:
+- Runs `db-migrate up` using the same MongoDB credentials as the main application
+- Blocks the deployment until migrations complete successfully
+- Automatically cleans up after successful completion
+- Can be disabled by setting `migrations.enabled: false` in values
+
+To manually run migrations:
+```bash
+# Check migration job status
+oc get jobs -n 6cdc9e-dev -l app.kubernetes.io/component=migration
+
+# View migration logs
+oc logs -n 6cdc9e-dev job/eagle-api-migration-{revision}
+```
+
 **Key Dependencies**:
 - **axios**: ^1.8.2 - HTTP client for document streaming
 - **sharp**: ~0.33.5 - Image processing (thumbnail generation)

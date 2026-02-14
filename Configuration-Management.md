@@ -268,6 +268,102 @@ config:
   BANNER_COLOUR: ""  # No banner in production
 ```
 
+## Keycloak Configuration
+
+### Overview
+
+EPIC applications use BC Government's Common Sign-In Service (CSS) via Keycloak for authentication. Each application has its own client ID configured in the `eao-epic` realm.
+
+**Keycloak Settings**:
+- **URL**: `https://dev.loginproxy.gov.bc.ca/auth` (dev), `https://test.loginproxy.gov.bc.ca/auth` (test), `https://loginproxy.gov.bc.ca/auth` (prod)
+- **Realm**: `eao-epic` (shared across all EPIC applications)
+- **Client IDs**:
+  - `eagle-api-console` - Backend API
+  - `eagle-admin-console` - Admin frontend
+  - `eagle-public-console` - Public frontend
+
+### Client ID Preservation Pattern
+
+**Problem**: Frontend applications fetch configuration from `/api/config`, which returns the API's Keycloak client ID (`eagle-api-console`). If frontends use this client ID, authentication fails with "Client not found" because each app needs its own client.
+
+**Solution**: ConfigService preserves the frontend's own `KEYCLOAK_CLIENT_ID` from `env.js` even when other values are fetched from `/api/config`.
+
+```typescript
+// eagle-admin/src/app/services/config.service.ts
+public async init(): Promise<void> {
+  // Step 1: Load env.js defaults
+  this._config.set({ ...(window.__env || {}) });
+
+  // Step 2: Fetch config from API (if deployed)
+  if (this._config().configEndpoint === true) {
+    try {
+      const apiConfig = await this.getConfigFromApi();
+      
+      // Preserve eagle-admin's own client ID (don't use API's client ID)
+      const preservedClientId = this._config().KEYCLOAK_CLIENT_ID;
+      
+      // Merge: API values override env.js values (except KEYCLOAK_CLIENT_ID)
+      this._config.set({ 
+        ...this._config(), 
+        ...apiConfig, 
+        KEYCLOAK_CLIENT_ID: preservedClientId  // Preserved
+      });
+    } catch (e) {
+      console.error('API config failed, using env.js defaults:', e);
+    }
+  }
+}
+```
+
+### eagle-api Configuration
+
+The API's Keycloak settings are configured in Helm values and passed as environment variables:
+
+```yaml
+# helm/eagle-api/values-dev.yaml
+keycloak:
+  url: "https://dev.loginproxy.gov.bc.ca/auth"
+  realm: eao-epic
+  clientId: eagle-api-console
+```
+
+Deployment template injects these into the API pod:
+
+```yaml
+# helm/eagle-api/templates/deployment.yaml
+env:
+  - name: KEYCLOAK_URL
+    value: "{{ .Values.keycloak.url }}"
+  - name: KEYCLOAK_REALM
+    value: "{{ .Values.keycloak.realm }}"
+  - name: KEYCLOAK_CLIENT_ID
+    value: "{{ .Values.keycloak.clientId }}"
+  - name: SSO_JWKSURI
+    value: "{{ .Values.keycloak.url }}/realms/{{ .Values.keycloak.realm }}/protocol/openid-connect/certs"
+```
+
+The `/api/config` endpoint returns these values, which frontends use for **realm** and **URL** but must ignore the **client ID**.
+
+### Troubleshooting Keycloak Issues
+
+**"Client not found" error**:
+- Frontend is using wrong client ID
+- Check browser console: `ConfigService.config().KEYCLOAK_CLIENT_ID`
+- Should be `eagle-admin-console`, NOT `eagle-api-console`
+- Verify ConfigService preserves client ID from env.js
+
+**"Page not found on Red Hat Single Sign-On"**:
+- Keycloak realm doesn't exist
+- Check `/api/config` returns `KEYCLOAK_REALM: "eao-epic"`
+- Verify realm exists: `curl https://dev.loginproxy.gov.bc.ca/auth/realms/eao-epic/.well-known/openid-configuration`
+- Should return HTTP 200 with JSON (not 404)
+
+**Authentication redirect loops**:
+- Check Keycloak client redirect URIs are configured correctly
+- Dev: `https://eagle-dev.apps.silver.devops.gov.bc.ca/admin/*`
+- Prod: `https://projects.eao.gov.bc.ca/admin/*`
+
+
 ## Configuration Flow Diagram
 
 ```mermaid

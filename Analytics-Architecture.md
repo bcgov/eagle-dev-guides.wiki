@@ -365,6 +365,37 @@ questions:
         target: "timestamp"
 ```
 
+### Trend (Smartscalar) Visualizations
+
+For period-over-period comparisons, use `smartscalar` (Trend) visualization:
+
+```yaml
+questions:
+  - name: "Sessions"
+    description: "Sessions with week-over-week comparison"
+    visualization: "smartscalar"
+    settings:
+      scalar.field: "sessions"  # REQUIRED: column to display
+    query: |
+      SELECT 
+        DATE_TRUNC('week', timestamp) as week,
+        COUNT(DISTINCT session_id) as sessions
+      FROM events 
+      WHERE source_app = '${SOURCE_APP_ID}'
+      GROUP BY DATE_TRUNC('week', timestamp)
+      ORDER BY week
+```
+
+**How Trend works**: Compares the most recent row to the previous row in the result set. The comparison period is determined by `GROUP BY` granularity:
+
+| GROUP BY | Trend Shows |
+|----------|-------------|
+| `DATE(timestamp)` | vs previous day |
+| `DATE_TRUNC('week', timestamp)` | vs previous week |
+| `DATE_TRUNC('month', timestamp)` | vs previous month |
+
+**Important**: Trend cards should NOT use dashboard date filters. Filters limit the result set, breaking comparisons. Query all historical data and let the Trend visualization handle the comparison.
+
 ### Date Filtering Patterns
 
 **Key insight**: Dashboard parameters with `type: date/all-options` pass shortcuts as arrays `["past30days"]`, not strings. This affects which template tag type to use:

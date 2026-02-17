@@ -301,6 +301,157 @@ Analytics data is visualized through Metabase dashboards:
 - **Search Analytics**: Popular search terms, no-results queries
 - **Admin Activity**: Document uploads, project modifications
 
+### Dashboard Configuration
+
+Dashboards are configured using YAML files in `scripts/configs/`:
+
+```yaml
+# scripts/configs/eagle-public.yaml
+app:
+  id: "eagle-public"
+  prefix: "[Eagle Public]"
+  
+  dashboard:
+    name: "[Eagle Public] Traffic Dashboard"
+    # Use date/all-options to support shortcuts (past30days, past7days, etc.)
+    filters:
+      - name: "Start Date"
+        type: "date/all-options"
+        slug: "start_date"
+      - name: "End Date"
+        type: "date/all-options"
+        slug: "end_date"
+
+questions:
+  - name: "Sessions"
+    visualization: "scalar"
+    settings:
+      scalar.field: "sessions"  # Column name - auto-converted to field reference
+    query: |
+      SELECT COUNT(DISTINCT session_id) as sessions
+      FROM events
+      WHERE source_app = '${SOURCE_APP_ID}'
+        [[AND {{start_date}}]]
+        [[AND {{end_date}}]]
+    # Use dimension type for date parameters that need shortcut support
+    parameters:
+      - name: "start_date"
+        type: "dimension"
+        target: "timestamp"   # Column name - script looks up field ID
+      - name: "end_date"
+        type: "dimension"
+        target: "timestamp"
+```
+
+### Date Filtering Patterns
+
+**Key insight**: Dashboard parameters with `type: date/all-options` pass shortcuts as arrays `["past30days"]`, not strings. This affects which template tag type to use:
+
+| Dashboard Filter Type | Template Tag Type | Supports Shortcuts |
+|----------------------|-------------------|-------------------|
+| `date/all-options` | `dimension` | ✅ Yes |
+| `date/single` | `date` | ❌ No |
+| `date/range` | `date` | ❌ No |
+
+**With shortcuts (recommended)**:
+```yaml
+# Dashboard filter
+filters:
+  - name: "Start Date"
+    type: "date/all-options"  # Shows past30days, past7days, etc.
+    slug: "start_date"
+
+# Template tag - dimension type handles array values
+parameters:
+  - name: "start_date"
+    type: "dimension"
+    target: "timestamp"       # Script looks up field ID automatically
+```
+
+**Without shortcuts (simpler)**:
+```yaml
+# Dashboard filter
+filters:
+  - name: "Start Date"
+    type: "date/single"       # Date picker only
+    slug: "start_date"
+
+# Template tag - simple date type
+parameters:
+  - name: "start_date"
+    type: "date"
+```
+
+**The setup script automatically**:
+1. Looks up field IDs from database metadata for dimension types
+2. Creates proper field references: `["field", 292, {"base-type": "type/DateTimeWithLocalTZ"}]`
+3. Converts `scalar.field` strings to field reference format
+4. Sets correct parameter mapping targets (`dimension` vs `variable`)
+
+Run configuration scripts:
+
+```bash
+# One-time Metabase setup
+./scripts/setup-metabase-init.sh --validate  # Test connectivity
+./scripts/setup-metabase-init.sh             # Initialize admin, database
+
+# App-specific dashboard configuration  
+./scripts/setup-metabase-app.sh --config scripts/configs/eagle-public.yaml
+```
+
+## Metabase Admin Utilities
+
+A collection of bash scripts for Metabase administration is available in `scripts/admin/`:
+
+### Core Scripts
+
+| Script | Description |
+|--------|-------------|
+| `metabase-login.sh` | Get session token for API calls |
+| `metabase-health.sh` | Check Metabase server status |
+| `metabase-get-card.sh` | Get card by ID/name, inspect template tags |
+| `metabase-get-dashboard.sh` | Get dashboard details and parameters |
+| `metabase-list-cards.sh` | List all cards with filtering |
+| `metabase-list-dashboards.sh` | List all dashboards |
+| `metabase-list-collections.sh` | List collections |
+
+### CRUD Operations
+
+| Script | Description |
+|--------|-------------|
+| `metabase-create-card.sh` | Create new questions |
+| `metabase-create-dashboard.sh` | Create new dashboards |
+| `metabase-update-card.sh` | Update card properties |
+| `metabase-update-dashboard.sh` | Update dashboard properties |
+| `metabase-add-card-to-dashboard.sh` | Add cards with parameter mappings |
+| `metabase-delete.sh` | Delete cards or dashboards |
+
+### Data Operations
+
+| Script | Description |
+|--------|-------------|
+| `metabase-run-query.sh` | Execute card or raw SQL queries |
+| `metabase-export.sh` | Export resources to JSON |
+| `metabase-import.sh` | Import from exported JSON |
+
+### Common Workflows
+
+```bash
+# Debug dashboard filter issues
+./scripts/admin/metabase-get-dashboard.sh --id 5 --parameters
+./scripts/admin/metabase-get-card.sh --id 60 --template-tags
+
+# Recreate dashboard  
+./scripts/admin/metabase-delete.sh --type dashboard --id 5
+docker compose up metabase-eagle-public
+
+# Backup and restore
+./scripts/admin/metabase-export.sh --type card --id 60 --output backup/card-60.json
+./scripts/admin/metabase-import.sh --file backup/card-60.json --type card
+```
+
+See `scripts/admin/README.md` for full documentation.
+
 ## Related Pages
 
 - [[API Architecture|API-Architecture]] - Platform architecture overview

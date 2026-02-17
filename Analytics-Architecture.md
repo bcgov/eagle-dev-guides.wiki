@@ -309,7 +309,7 @@ Dashboards are configured using YAML files in `scripts/configs/`:
 # scripts/configs/eagle-public.yaml
 app:
   id: "eagle-public"
-  prefix: "[Eagle Public]"
+  prefix: ""                          # Optional: empty for no prefix on question names
   
   dashboard:
     name: "[Eagle Public] Traffic Dashboard"
@@ -318,9 +318,31 @@ app:
       - name: "Start Date"
         type: "date/all-options"
         slug: "start_date"
+        default: "past7days"          # Optional: set default filter value
       - name: "End Date"
         type: "date/all-options"
         slug: "end_date"
+        default: "past7days"
+
+# Dashboard layout uses 24-column grid
+# sizeX: 6 = quarter width, 12 = half width, 24 = full width
+dashboard:
+  cards:
+    - name: "Sessions"
+      row: 0
+      col: 0       # Position: column 0
+      sizeX: 6     # Quarter width (6/24)
+      sizeY: 3     # Height in rows
+    - name: "Page Views"
+      row: 0
+      col: 6       # Position: column 6
+      sizeX: 6
+      sizeY: 3
+    - name: "Avg Session Duration"
+      row: 0
+      col: 12      # Position: column 12
+      sizeX: 6
+      sizeY: 3
 
 questions:
   - name: "Sessions"

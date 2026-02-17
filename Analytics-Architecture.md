@@ -396,6 +396,19 @@ questions:
 
 **Important**: Trend cards should NOT use dashboard date filters. Filters limit the result set, breaking comparisons. Query all historical data and let the Trend visualization handle the comparison.
 
+**Duration formatting**: Smartscalar requires numeric values and ignores `number_style: "duration"`. For duration metrics like session length, convert to minutes in SQL and use suffix formatting:
+
+```yaml
+settings:
+  scalar.field: "avg_duration_min"
+  column_settings:
+    avg_duration_min:
+      suffix: " min"
+      decimals: 1
+query: |
+  SELECT week, ROUND(AVG(duration_seconds) / 60.0, 1) as avg_duration_min ...
+```
+
 ### Date Filtering Patterns
 
 **Key insight**: Dashboard parameters with `type: date/all-options` pass shortcuts as arrays `["past30days"]`, not strings. This affects which template tag type to use:

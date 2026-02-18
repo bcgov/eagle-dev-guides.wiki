@@ -14,8 +14,13 @@
 **Architecture**
 * [[Architecture Overview|Architecture-Overview]]
 * [[API Architecture|API-Architecture]]
-* [[Configuration Management|Configuration-Management]]
 * [[Analytics Architecture|Analytics-Architecture]]
+
+---
+
+**Configuration**
+* [[Configuration Management|Configuration-Management]]
+* [[Keycloak Configuration|Keycloak-Configuration]]
 * [[Local Development|Local-Development]]
 
 ---

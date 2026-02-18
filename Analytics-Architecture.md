@@ -153,12 +153,135 @@ Dashboards are defined in YAML configuration files:
 
 For dashboard configuration patterns and Metabase setup, see [Penguin Analytics Metabase Configuration](https://github.com/digitalspace/penguin-analytics/wiki/Metabase-Configuration).
 
+## Two-Tier Privacy System
+
+EPIC analytics uses a two-tier privacy model that gives operators granular control over data collection:
+
+### Architecture
+
+```mermaid
+flowchart TB
+    subgraph Client["Client Tier (Browser)"]
+        User[User visits eagle-public]
+        Config[Fetch /api/config]
+        Flag1{ANALYTICS_ENHANCED_TRACKING?}
+        Enhanced[Send full browser context]
+        Minimal[Send minimal data only]
+    end
+    
+    subgraph Server["Server Tier (penguin-analytics)"]
+        Receive[Receive event]
+        Flag2{GEO_ENRICHMENT_ENABLED?}
+        HasEnhanced{Has screen_width?}
+        Enrich[Enrich with country/city/ISP]
+        Store[Store in TimescaleDB]
+    end
+    
+    User --> Config
+    Config --> Flag1
+    Flag1 -->|true| Enhanced
+    Flag1 -->|false| Minimal
+    Enhanced --> Receive
+    Minimal --> Receive
+    Receive --> Flag2
+    Flag2 -->|true| HasEnhanced
+    Flag2 -->|false| Store
+    HasEnhanced -->|yes| Enrich
+    HasEnhanced -->|no| Store
+    Enrich --> Store
+    
+    style Client fill:#e3f2fd
+    style Server fill:#e8f5e9
+```
+
+### Privacy Flags
+
+| Tier | Flag | Service | Controls |
+|------|------|---------|----------|
+| **Client** | `ANALYTICS_ENHANCED_TRACKING` | eagle-api | Browser fingerprinting: screen, device, network, timezone |
+| **Server** | `GEO_ENRICHMENT_ENABLED` | penguin-analytics | IP geolocation: country, city, ISP, ASN |
+
+### Environment Configuration
+
+| Environment | ANALYTICS_ENHANCED_TRACKING | GEO_ENRICHMENT_ENABLED | Result |
+|-------------|----------------------------|------------------------|--------|
+| **Dev** | `true` | `true` | Full tracking + geo enrichment |
+| **Test** | `true` | `true` | Full tracking + geo enrichment |
+| **Prod** | `false` | `false` | Minimal tracking (privacy-safe) |
+
+**Important**: Production defaults are privacy-safe. Enabling enhanced tracking requires explicit approval.
+
+### Data Collected
+
+**When `ANALYTICS_ENHANCED_TRACKING=true`** (client-side):
+```json
+{
+  "url": "https://projects.eao.gov.bc.ca/p/abc123",
+  "title": "Project Name",
+  "referrer": "https://google.com",
+  "screen_width": 3440, "screen_height": 1440,
+  "viewport_width": 1720, "viewport_height": 900,
+  "pixel_ratio": 2, "color_depth": 24,
+  "platform": "Linux", "browser": "Brave", "browser_version": "120",
+  "mobile": false, "touch_points": 0,
+  "timezone": "America/Vancouver",
+  "language": "en-CA",
+  "connection_type": "4g", "connection_downlink": 10
+}
+```
+
+**When `GEO_ENRICHMENT_ENABLED=true`** (server-side, added by penguin-analytics):
+```json
+{
+  "country": "CA", "country_name": "Canada",
+  "region": "BC", "city": "Victoria",
+  "isp": "TELUS Communications Inc.", "asn": 852,
+  "client_ip_hash": "a1b2c3d4..."
+}
+```
+
+**Privacy mode** (`ANALYTICS_ENHANCED_TRACKING=false`):
+```json
+{
+  "url": "/p/abc123",
+  "title": "Project Name"
+}
+```
+
+### GeoIP Implementation
+
+penguin-analytics uses MaxMind GeoLite2 databases for IP geolocation:
+
+**Architecture**: InitContainer downloads databases on pod startup
+- **Databases**: GeoLite2-City.mmdb (54MB) + GeoLite2-ASN.mmdb (11MB)
+- **Startup**: ~60 seconds to download and extract
+- **Updates**: Automatic monthly (1st of month at 3am UTC)
+- **Privacy**: Raw IPs are hashed, private IPs (192.168.x.x) skipped
+
+**Database Update Workflow**:
+```bash
+# Manual trigger
+gh workflow run update-geoip-databases.yml -f environment=dev --repo digitalspace/penguin-analytics
+
+# Or restart pods to download fresh databases
+oc rollout restart deployment/penguin-analytics-api -n 6cdc9e-dev
+```
+
+### Application Behavior
+
+| Application | ANALYTICS_ENHANCED_TRACKING | Behavior |
+|-------------|----------------------------|----------|
+| **eagle-public** | Respected | Follows flag - privacy mode in prod |
+| **eagle-admin** | Ignored | Always sends full context (staff app) |
+
+eagle-admin always sends full browser context because it's an authenticated staff application where usage tracking is expected.
+
 ## Deployment
 
 Penguin Analytics is deployed as a separate OpenShift application in the same namespace as EPIC services:
 
 **Pods**:
-- `penguin-analytics-api` (2 replicas)
+- `penguin-analytics-api` (2 replicas, with GeoIP initContainer)
 - `penguin-analytics-database` (TimescaleDB)
 - `penguin-analytics-metabase` (Metabase)
 
@@ -174,9 +297,3 @@ For deployment procedures, see [Penguin Analytics Deployment](https://github.com
 - [[Configuration Management|Configuration-Management]] - ConfigService pattern
 - [[Local Development]] - Local development setup
 - [Penguin Analytics Wiki](https://github.com/digitalspace/penguin-analytics/wiki) - Complete analytics documentation
-
-## Related Pages
-
-- [[API Architecture|API-Architecture]] - Platform architecture overview
-- [[Configuration Management|Configuration-Management]] - ConfigService pattern
-- [[Local Development]] - Local development setup

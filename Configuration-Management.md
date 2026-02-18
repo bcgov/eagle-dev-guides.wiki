@@ -551,16 +551,57 @@ Controls whether penguin-analytics enriches events with IP-based geolocation dat
 6. Stores enriched event in TimescaleDB
 
 **Privacy considerations**:
-- Raw IP addresses are hashed (not stored)
-- Private IPs (192.168.x.x) are skipped
+- Raw IP addresses are hashed (SHA-256, truncated - not stored in clear)
+- Private IPs (192.168.x.x, 10.x.x.x, ::1) are skipped entirely
 - Only activates when client sends enhanced tracking data
 - Uses free MaxMind GeoLite2 databases (GDPR-compliant)
+- Requires attribution: "This product includes GeoLite2 data created by MaxMind"
 
-**Setup**: See [penguin-analytics GeoIP documentation](https://github.com/digitalspace/penguin-analytics/blob/main/data/geoip/README.md)
+**GeoIP Database Architecture**:
+
+penguin-analytics uses an **initContainer** to download MaxMind databases on pod startup:
+
+```yaml
+# Each API pod downloads databases independently
+initContainers:
+- name: download-geoip
+  image: curlimages/curl:latest
+  # Downloads GeoLite2-City.mmdb (54MB) + GeoLite2-ASN.mmdb (11MB)
+  # Extracts to emptyDir volume shared with API container
+```
+
+**Benefits**:
+- No ConfigMap size limits (databases are 66MB total)
+- Fresh databases on every deployment
+- Auto-scales with replica count
+- ~60 second startup overhead
+
+**Database Updates**:
+```bash
+# Automatic: Monthly workflow (1st of month at 3am UTC)
+gh workflow run update-geoip-databases.yml -f environment=dev --repo digitalspace/penguin-analytics
+
+# Manual: Restart pods to trigger fresh download
+oc rollout restart deployment/penguin-analytics-api -n 6cdc9e-dev
+```
+
+**Verification**:
+```bash
+# Check initContainer logs
+POD=$(oc get pods -n 6cdc9e-dev -l app.kubernetes.io/component=api -o jsonpath='{.items[0].metadata.name}')
+oc logs $POD -n 6cdc9e-dev -c download-geoip
+
+# Check API loaded databases
+oc logs $POD -n 6cdc9e-dev -c api | grep -i geoip
+# Expected: "GeoIP City database loaded", "GeoIP ASN database loaded"
+```
+
+See [[Analytics Architecture|Analytics-Architecture]] for the complete two-tier privacy system documentation.
 
 ## Related Pages
 
 - [[Architecture Overview]] - Platform architecture
+- [[Analytics Architecture|Analytics-Architecture]] - Two-tier privacy system
 - [[Helm Charts]] - Helm chart configuration
 - [[Local Development]] - Local development setup
 - [[Troubleshooting]] - Common issues and fixes

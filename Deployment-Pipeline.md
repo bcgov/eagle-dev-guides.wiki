@@ -11,16 +11,20 @@ All Eagle repositories now use a consistent deployment pattern:
 | **eagle-public** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
 | **eagle-admin** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
 | **eagle-api** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
+| **eao-nginx (rproxy)** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
 
-**Note**: eagle-api was migrated from DeploymentConfig + S2I builds to the modern Helm + Dockerfile pattern in February 2026.
+**Note**: eagle-api (Feb 2026) and eao-nginx (Feb 2026) were migrated from DeploymentConfig + S2I builds to the modern Helm + Dockerfile pattern.
 
-### Eagle-API Specific Details
+### Repository-Specific Details
 
-While all repos now use the same deployment pipeline, eagle-api has some differences:
-- **Node Version**: Uses Node 22 LTS (eagle-public uses Node 24, eagle-admin uses Node 22)
-- **Lint Job**: Stubbed with placeholder (no linting configured)
+**eagle-api**:
+- **Node Version**: Node 22 LTS (eagle-public uses Node 24)
 - **Test Framework**: Mocha (eagle-public uses Vitest, eagle-admin uses Karma)
 - **Dependencies**: Modern packages - axios ^1.8.2, bcryptjs, jwks-rsa ^3.2.2, sharp ~0.33.5
+
+**eao-nginx (rproxy)**:
+- **Base Image**: nginx:1.27-alpine (routes to eagle-public, eagle-admin, eagle-api, penguin-analytics)
+- See [eao-nginx README](https://github.com/bcgov/eao-nginx) for configuration details
 
 ## Pipeline Overview (eagle-public / eagle-admin / eagle-api)
 

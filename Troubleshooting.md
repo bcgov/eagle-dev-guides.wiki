@@ -226,6 +226,24 @@ Warning: The `set-output` command is deprecated
 
 ## Application Issues
 
+### Keycloak "Client not found" (eagle-admin)
+
+**Symptom**: eagle-admin shows "eao-epic - Client not found" error on login.
+
+**Cause**: eagle-admin is using `eagle-api-console` instead of `eagle-admin-console`. ConfigService may not be preserving the client ID from env.js.
+
+**Fix**: Deploy latest eagle-admin version that includes `fix: preserve eagle-admin's Keycloak client ID`:
+```bash
+gh workflow run "Deploy to Test" --repo bcgov/eagle-admin --field version=v2.0.3
+```
+
+**Verify**:
+```bash
+# Check env.js has correct client ID
+oc exec -n 6cdc9e-test deployment/eagle-admin -- grep KEYCLOAK_CLIENT_ID /tmp/app/dist/admin/env.js
+# Expected: eagle-admin-console (NOT eagle-api-console)
+```
+
 ### App Shows Blank Page
 
 **Symptom**: Browser loads but shows blank page.

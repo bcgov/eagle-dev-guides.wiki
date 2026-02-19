@@ -232,6 +232,54 @@ oc get pods -n 6cdc9e-dev | grep eagle-api
 oc exec -n 6cdc9e-dev deployment/eagle-public -- curl -s http://eagle-api:3000/api/
 ```
 
+### API Returns 503 Service Unavailable (rproxy Config Missing)
+
+**Symptom**: 
+```
+GET /api/config 503 (Service Unavailable)
+```
+All routes return "Application is not available" page. API pods are running but rproxy shows default nginx config.
+
+**Cause**: The rproxy pod has lost its templated nginx configuration. The eao-nginx image uses environment variable substitution (`${NGINX__EPIC__PROXY__API}`) that should create location blocks for `/api`, `/admin`, `/analytics`, etc.
+
+**Diagnosis**:
+```bash
+# Check if nginx has EPIC locations configured
+oc exec -n 6cdc9e-test $(oc get pod -n 6cdc9e-test -l deploymentconfig=rproxy -o name | head -1) \
+  -- grep -c "location /api" /etc/nginx/conf.d/*.conf
+
+# If returns 0, config is missing. Check for template markers:
+oc exec -n 6cdc9e-test $(oc get pod -n 6cdc9e-test -l deploymentconfig=rproxy -o name | head -1) \
+  -- cat /etc/nginx/conf.d/default.conf | head -20
+
+# Verify environment variables are set
+oc exec -n 6cdc9e-test $(oc get pod -n 6cdc9e-test -l deploymentconfig=rproxy -o name | head -1) \
+  -- env | grep NGINX__EPIC
+
+# Test API directly (bypassing nginx)
+oc exec -n 6cdc9e-test $(oc get pod -n 6cdc9e-test -l deploymentconfig=rproxy -o name | head -1) \
+  -- curl -s http://eagle-api:3000/api/config | head -c 200
+```
+
+**Solution**: Rebuild and redeploy the rproxy image:
+```bash
+# Trigger rebuild of rproxy image
+oc start-build rproxy -n 6cdc9e-tools --follow
+
+# Wait for build to complete, then rollout new deployment
+oc rollout latest dc/rproxy -n 6cdc9e-test
+oc rollout status dc/rproxy -n 6cdc9e-test
+
+# Verify config is now present
+oc exec -n 6cdc9e-test $(oc get pod -n 6cdc9e-test -l deploymentconfig=rproxy -o name | head -1) \
+  -- grep "location /api" /etc/nginx/conf.d/*.conf
+```
+
+**Alternative - Manual ConfigMap** (temporary fix):
+If rebuild isn't possible, create a ConfigMap with the nginx config and mount it. See [[API Architecture|API-Architecture#rproxy-configuration]] for nginx template.
+
+---
+
 ### API Returns 502 Bad Gateway
 
 **Symptom**: 

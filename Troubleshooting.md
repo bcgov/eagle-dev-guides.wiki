@@ -154,6 +154,74 @@ oc describe pod -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-public
 - **Health check failures**: Adjust probe timing or paths
 - **Resource limits**: Increase memory if OOMKilled
 
+## Reverse Proxy (eao-nginx) Issues
+
+### 504 Gateway Timeout on /admin/ Route
+
+**Symptom**: 
+- Root path (/) works correctly (200 OK)
+- API endpoints work (/api/config returns 200)
+- Admin path (/admin/) returns 504 Gateway Timeout
+
+**Cause**: NetworkPolicy blocking traffic between rproxy and eagle-admin due to incorrect pod labels.
+
+**Explanation**: 
+The test/prod environments have a NetworkPolicy `eagle-epic-allow-proxy-to-admin-frontend` that only allows ingress from pods with label `role: rproxy-eagle-epic`. If the rproxy deployment has a different label (e.g., `role: rproxy-epic`), the network traffic is blocked at the pod network level.
+
+**Diagnosis**:
+```bash
+# Check rproxy pod labels
+oc get pods -l app.kubernetes.io/name=rproxy -n 6cdc9e-test --show-labels | grep "role="
+
+# Expected: role=rproxy-eagle-epic,app=eagle-epic
+# If different, network policy will block traffic
+
+# Check network policy requirements
+oc get networkpolicy eagle-epic-allow-proxy-to-admin-frontend -n 6cdc9e-test -o yaml
+
+# Test direct connectivity from rproxy to eagle-admin
+oc exec deployment/rproxy -n 6cdc9e-test -- wget -q -O- --timeout=5 http://eagle-admin:8080/admin/ | head -20
+# Should return HTML, not timeout
+
+# Check nginx error logs
+oc logs deployment/rproxy -n 6cdc9e-test | grep -i "admin\|upstream\|timeout"
+# Look for: "upstream timed out (110: Operation timed out)"
+```
+
+**Solution**:
+```bash
+# Edit Helm values to ensure correct pod labels
+# File: helm/rproxy/values.yaml or values-test.yaml
+podLabels:
+  role: "rproxy-eagle-epic"  # Must match NetworkPolicy requirement
+  app: "eagle-epic"
+
+# Redeploy with corrected labels
+helm upgrade --install rproxy ./helm/rproxy \
+  -f ./helm/rproxy/values-test.yaml \
+  --namespace 6cdc9e-test
+```
+
+**Verification**:
+```bash
+# Wait for rollout
+oc rollout status deployment/rproxy -n 6cdc9e-test
+
+# Verify labels are correct
+oc get pods -l app.kubernetes.io/name=rproxy -n 6cdc9e-test --show-labels
+
+# Test access
+curl -u admin:fooey https://eagle-test.apps.silver.devops.gov.bc.ca/admin/
+# Should return 200 OK and HTML content
+```
+
+**Related NetworkPolicies**:
+- `eagle-epic-allow-proxy-to-admin-frontend` - Controls rproxy → eagle-admin
+- `eagle-epic-allow-proxy-to-public-frontend` - Controls rproxy → eagle-public
+- `eagle-epic-deny-by-default` - Denies all traffic not explicitly allowed
+
+**See also**: [eao-nginx MIGRATION.md](https://github.com/bcgov/eao-nginx/blob/master/MIGRATION.md#troubleshooting) for more rproxy issues.
+
 ## Workflow Issues
 
 ### Version Format Error
@@ -277,6 +345,44 @@ oc exec -n 6cdc9e-test $(oc get pod -n 6cdc9e-test -l deploymentconfig=rproxy -o
 
 **Alternative - Manual ConfigMap** (temporary fix):
 If rebuild isn't possible, create a ConfigMap with the nginx config and mount it. See [[API Architecture|API-Architecture#rproxy-configuration]] for nginx template.
+
+---
+
+### API Returns 503 Service Unavailable (Route Port Mismatch)
+
+**Symptom**: 
+```
+GET /api/config 503 (Service Unavailable)
+```
+Returns "Application is not available" page, but rproxy config is correct and works via localhost/cluster access.
+
+**Cause**: The OpenShift route targets the wrong port. The `eagle-api` route should target `8080-tcp` (rproxy's port), not `3000-tcp` (eagle-api's direct port).
+
+**Diagnosis**:
+```bash
+# Check route target port
+oc get route eagle-api -n 6cdc9e-test -o jsonpath='{.spec.port.targetPort}'
+# Should show: 8080-tcp
+
+# Check rproxy service ports
+oc get svc rproxy -n 6cdc9e-test -o jsonpath='{.spec.ports[*].name}'
+# Shows: 8080-tcp
+
+# Test rproxy directly works
+oc exec -n 6cdc9e-test $(oc get pod -l deploymentconfig=rproxy -o name | head -1) \
+  -- curl -s http://localhost:8080/api/config | head -100
+```
+
+**Solution**: Patch the route to target the correct port:
+```bash
+# Fix route to use rproxy's port
+oc patch route eagle-api -n 6cdc9e-test \
+  --type='json' \
+  -p='[{"op": "replace", "path": "/spec/port/targetPort", "value": "8080-tcp"}]'
+
+# Verify fix
+curl -s https://eagle-test.apps.silver.devops.gov.bc.ca/api/config | head -100
+```
 
 ---
 

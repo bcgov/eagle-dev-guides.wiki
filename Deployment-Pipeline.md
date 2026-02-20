@@ -2,6 +2,24 @@
 
 This document describes the CI/CD pipeline used by Eagle applications for building, testing, and deploying to OpenShift.
 
+## Quick Reference
+
+**Deploy to Test/Prod requires semantic version tag** (`v1.2.3` format, NOT commit hashes):
+
+```bash
+# Check existing tags
+git ls-remote --tags origin | grep -E 'v[0-9]+\.[0-9]+\.[0-9]+$' | tail -3
+
+# Create and push new tag (increment patch version)
+git fetch --tags && git tag v2.0.4 && git push origin v2.0.4
+
+# Deploy to test
+gh workflow run "Deploy to Test" --repo bcgov/eagle-public -f version=v2.0.4
+
+# Deploy to prod (same version)
+gh workflow run "Deploy to Prod" --repo bcgov/eagle-public -f version=v2.0.4
+```
+
 ## Repository Deployment Differences
 
 All Eagle repositories now use a consistent deployment pattern:

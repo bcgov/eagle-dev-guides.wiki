@@ -85,9 +85,16 @@ Frontend configuration in `src/env.js`:
 window.__env = {
   // ... other config
   ANALYTICS_API_URL: '/analytics',  // Same-origin path
-  ANALYTICS_ENABLED: true
+  ANALYTICS_TRAFFIC_TRACKING: true, // UTM params, referrer, traffic channel
+  ANALYTICS_ENHANCED_TRACKING: false // Browser fingerprinting (prod default)
 };
 ```
+
+**Traffic Source Tracking** (`ANALYTICS_TRAFFIC_TRACKING`):
+- Captures UTM parameters and referrer on first visit
+- Persists in localStorage via `@analytics/original-source-plugin`
+- Determines traffic channel: `chatbot`, `direct`, `email`, `internal`, `referral`, `search`, `social`, `other`
+- Data sent with Page Viewed events: `traffic_channel`, `traffic_source`, `traffic_medium`, etc.
 
 Analytics service usage:
 
@@ -134,6 +141,17 @@ Standard events tracked across EPIC applications:
 | `Link Clicked` | Link clicks | `link_url`, `link_text` |
 | `User Active` | 30-second heartbeat | `is_active`, `seconds_since_activity` |
 | `Session Ended` | Logout (eagle-admin only) | `session_end` |
+
+**Traffic source properties** (included in `Page Viewed` when `ANALYTICS_TRAFFIC_TRACKING=true`):
+
+| Property | Description | Example |
+|----------|-------------|---------|
+| `traffic_channel` | Derived channel category | `search`, `social`, `direct` |
+| `traffic_source` | UTM source or referrer | `google`, `facebook` |
+| `traffic_medium` | UTM medium | `cpc`, `email`, `organic` |
+| `traffic_campaign` | UTM campaign | `spring_sale` |
+| `traffic_content` | UTM content | `banner_a` |
+| `traffic_term` | UTM term | `environmental assessment` |
 
 For complete event schema documentation, see [Penguin Analytics Event Schema](https://github.com/digitalspace/penguin-analytics/wiki/Event-Schema).
 
@@ -198,16 +216,17 @@ flowchart TB
 
 | Tier | Flag | Service | Controls |
 |------|------|---------|----------|
+| **Client** | `ANALYTICS_TRAFFIC_TRACKING` | eagle-public | UTM params, referrer, traffic channel |
 | **Client** | `ANALYTICS_ENHANCED_TRACKING` | eagle-api | Browser fingerprinting: screen, device, network, timezone |
 | **Server** | `GEO_ENRICHMENT_ENABLED` | penguin-analytics | IP geolocation: country, city, ISP, ASN |
 
 ### Environment Configuration
 
-| Environment | ANALYTICS_ENHANCED_TRACKING | GEO_ENRICHMENT_ENABLED | Result |
-|-------------|----------------------------|------------------------|--------|
-| **Dev** | `true` | `true` | Full tracking + geo enrichment |
-| **Test** | `true` | `true` | Full tracking + geo enrichment |
-| **Prod** | `false` | `false` | Minimal tracking (privacy-safe) |
+| Environment | ANALYTICS_TRAFFIC_TRACKING | ANALYTICS_ENHANCED_TRACKING | GEO_ENRICHMENT_ENABLED |
+|-------------|---------------------------|----------------------------|------------------------|
+| **Dev** | `true` | `true` | `true` |
+| **Test** | `true` | `true` | `true` |
+| **Prod** | `true` | `false` | `false` |
 
 **Important**: Production defaults are privacy-safe. Enabling enhanced tracking requires explicit approval.
 

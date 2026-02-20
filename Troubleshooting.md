@@ -400,6 +400,48 @@ curl -k https://test.projects.eao.gov.bc.ca/api/docs
 
 **Prevention**: After deleting/recreating eagle-api Helm releases, always restart rproxy.
 
+## Penguin Analytics Issues
+
+### GeoIP InitContainer CrashLoopBackOff
+
+**Symptom**: penguin-analytics-api pods fail with `Init:CrashLoopBackOff`, download-geoip logs show `tar: invalid magic`.
+
+**Cause**: MaxMind credentials missing in OpenShift Secret. Credentials are stored in GitHub Secrets and must be synced via workflow.
+
+**Diagnosis**:
+```bash
+# Check if credentials are empty (0 = missing)
+oc get secret penguin-analytics-geoip-secrets -n 6cdc9e-test \
+  -o jsonpath='{.data.MAXMIND_ACCOUNT_ID}' | base64 -d | wc -c
+```
+
+**Solution**: Run the GeoIP update workflow:
+```bash
+gh workflow run "Update GeoIP Databases" \
+  --repo digitalspace/penguin-analytics -f environment=test
+```
+
+### Database Password Mismatch After Helm Upgrade
+
+**Symptom**: API pods show `password authentication failed for user "analytics_user"`.
+
+**Cause**: Helm upgrade changed Secret password but TimescaleDB has old password.
+
+**Solution**:
+```bash
+# Get actual password from database
+DB_PASS=$(oc exec -n 6cdc9e-test deploy/penguin-analytics-database \
+  -- sh -c 'echo $POSTGRES_PASSWORD')
+
+# Apply to secret
+oc patch secret penguin-analytics-secrets -n 6cdc9e-test \
+  --type='json' \
+  -p="[{\"op\": \"replace\", \"path\": \"/data/POSTGRES_PASSWORD\", \"value\":\"$(echo -n $DB_PASS | base64)\"}]"
+
+# Restart API
+oc rollout restart deployment/penguin-analytics-api -n 6cdc9e-test
+```
+
 ### Configuration Not Loading
 
 **Symptom**: App starts but configuration is wrong/missing.

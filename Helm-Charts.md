@@ -82,6 +82,33 @@ probes:
     periodSeconds: 5
 ```
 
+### MongoDB Configuration (eagle-api only)
+
+eagle-api includes MongoDB deployment when enabled:
+
+```yaml
+mongodb:
+  enabled: false              # Default false for local dev
+  image:
+    repository: image-registry.openshift-image-registry.svc:5000/6cdc9e-tools/mongodb-44
+    tag: latest
+  existingSecret: eagle-api-mongodb
+  persistence:
+    existingClaim: eagle-api-mongodb-data  # Adopts existing PVC
+  resources:
+    limits:
+      cpu: 500m
+      memory: 1Gi
+```
+
+**Health Probes**: Use `tcpSocket` (NOT `exec`) to prevent zombie processes:
+```yaml
+readinessProbe:
+  tcpSocket:
+    port: 27017
+  initialDelaySeconds: 5
+```
+
 ### Environment Overrides
 
 #### Dev (`values-dev.yaml`)
@@ -90,6 +117,10 @@ image:
   tag: dev
 
 replicaCount: 2
+
+# eagle-api: Enable MongoDB in OpenShift
+mongodb:
+  enabled: true
 
 resources:
   limits:

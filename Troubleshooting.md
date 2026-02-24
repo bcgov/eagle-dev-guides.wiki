@@ -35,6 +35,68 @@ Error from server (NotFound): deployments.apps "eagle-admin" not found
 2. Adopt existing Service/Route with Helm labels
 3. Delete legacy DeploymentConfig after verifying new deployment works
 
+### Helm Service Adoption Failure
+
+**Symptom**:
+```
+Service "eagle-api-mongodb" exists and cannot be imported into the current release:
+invalid ownership metadata; annotation validation error: key "meta.helm.sh/release-name" must equal "eagle-api"
+```
+
+**Cause**: Existing Kubernetes Service lacks Helm ownership labels.
+
+**Solution**:
+```bash
+# Add Helm ownership metadata to existing service
+oc patch svc eagle-api-mongodb -n 6cdc9e-dev --type=merge -p '{
+  "metadata": {
+    "labels": {
+      "app.kubernetes.io/managed-by": "Helm"
+    },
+    "annotations": {
+      "meta.helm.sh/release-name": "eagle-api",
+      "meta.helm.sh/release-namespace": "6cdc9e-dev"
+    }
+  }
+}'
+
+# Retry Helm deployment
+helm upgrade --install eagle-api ./helm/eagle-api \
+  -n 6cdc9e-dev -f ./helm/eagle-api/values-dev.yaml
+```
+
+### MongoDB Zombie Processes
+
+**Symptom**: Multiple defunct/zombie `mongo` processes accumulating in MongoDB pod.
+
+```bash
+oc exec <mongodb-pod> -- ps aux | grep defunct
+# Shows: 13+ defunct mongo processes
+```
+
+**Cause**: `exec`-based health probes spawn mongo shell processes that become zombies:
+```yaml
+readinessProbe:
+  exec:
+    command: ["mongo", "--eval", "quit()"]  # ❌ WRONG
+```
+
+**Solution**: Use `tcpSocket` probes instead:
+```yaml
+readinessProbe:
+  tcpSocket:
+    port: 27017  # ✅ CORRECT
+  initialDelaySeconds: 5
+```
+
+**Verify fix**:
+```bash
+# Should return no results
+oc exec <mongodb-pod> -- ps aux | grep defunct
+```
+
+**Applied to**: All environments (dev/test/prod) as of Feb 2026.
+
 ### Database Migration Job Failures (eagle-api)
 
 **Note**: Migrations are **disabled by default** for eagle-api since all existing migrations (2019-2020) have been applied. Only enable when adding new migrations.

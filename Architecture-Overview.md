@@ -11,6 +11,10 @@ flowchart TB
         Staff[EAO Staff]
     end
     
+    subgraph External["External Services"]
+        Keycloak[BC Gov CSS/Keycloak<br/>loginproxy.gov.bc.ca<br/>IDIR Authentication]
+    end
+    
     subgraph OpenShift["OpenShift 4.x Cluster"]
         subgraph Tools["Tools Namespace (6cdc9e-tools)"]
             Registry[(Image Registry)]
@@ -18,7 +22,7 @@ flowchart TB
         
         subgraph Env["Environment Namespace"]
             subgraph Ingress["Ingress Layer"]
-                Route[OpenShift Route<br/>TLS Termination]
+                Route[OpenShift Route<br/>projects.eao.gov.bc.ca<br/>TLS Termination]
                 RProxy[eao-nginx<br/>Reverse Proxy]
             end
             
@@ -53,6 +57,10 @@ flowchart TB
     Public -.->|"Runtime Config"| API
     Admin -.->|"Runtime Config"| API
     
+    Staff -.->|"OIDC Auth"| Keycloak
+    Admin -.->|"Token Validation"| Keycloak
+    API -.->|"Token Validation"| Keycloak
+    
     API --> MongoDB
     Public -.->|"Analytics Events"| Analytics
     Admin -.->|"Analytics Events"| Analytics
@@ -68,13 +76,21 @@ flowchart TB
 
 ### eao-nginx (Reverse Proxy)
 
-The reverse proxy routes requests to appropriate services based on URL path:
+The reverse proxy (`rproxy` service) routes all incoming requests from `projects.eao.gov.bc.ca` to appropriate backend services based on URL path:
 
 | Path | Service | Description |
 |------|---------|-------------|
 | `/` | eagle-public | Public-facing website |
 | `/admin/` | eagle-admin | Staff administration portal |
 | `/api/` | eagle-api | REST API endpoints |
+| `/analytics` | penguin-analytics | Event tracking API |
+
+**Repository**: [bcgov/eao-nginx](https://github.com/bcgov/eao-nginx)
+
+**Key Configuration** (`conf.d/server.conf.tmpl`):
+- Environment variables for upstream service URLs
+- Response caching via `proxy_cache globalcache`
+- HTTP header passthrough for authentication tokens
 
 ### eagle-public
 
@@ -103,6 +119,31 @@ The reverse proxy routes requests to appropriate services based on URL path:
   - `GET /api/config` - Admin app configuration
   - `GET /api/project` - Project data
   - `GET /api/document` - Document management
+
+### penguin-analytics
+
+- **Technology**: Node.js Express
+- **Purpose**: Event collection and storage for usage analytics
+- **Database**: TimescaleDB (time-series PostgreSQL)
+- **Key Endpoints**:
+  - `POST /analytics` - Single event ingestion
+  - `POST /analytics/batch` - Batch event ingestion (up to 100)
+  - `GET /health` - Health check
+- **Dashboards**: Metabase instance for visualization
+
+### Keycloak (BC Gov CSS)
+
+External authentication service provided by BC Government Common Services:
+
+| Environment | URL |
+|-------------|-----|
+| Dev/Test | `https://dev.loginproxy.gov.bc.ca/auth` |
+| Prod | `https://loginproxy.gov.bc.ca/auth` |
+
+- **Realm**: `eao-epic`
+- **Client ID (Admin)**: `eagle-admin-console`
+- **Client ID (API)**: `eagle-api-console`
+- **Protocol**: OpenID Connect (OIDC)
 
 ## Request Flow
 

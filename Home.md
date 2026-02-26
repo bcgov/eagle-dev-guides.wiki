@@ -20,44 +20,20 @@ Eagle is the Environmental Assessment Office's (EAO) **EPIC** system - a public-
 ## System Architecture
 
 ```mermaid
-flowchart TB
-    subgraph Internet
-        User[User]
-    end
+flowchart LR
+    User["👤 User"] --> Route["🌐 Route"]
+    Route --> RProxy["eao-nginx"]
     
-    subgraph OpenShift["OpenShift Cluster"]
-        subgraph Routes["Routes"]
-            Route[projects.eao.gov.bc.ca<br/>eagle-*.apps.silver...]
-        end
-        
-        subgraph Services["Application Services"]
-            RProxy[eao-nginx<br/>Reverse Proxy]
-            Public[eagle-public<br/>Angular SPA]
-            Admin[eagle-admin<br/>Angular SPA]
-            API[eagle-api<br/>Node.js API]
-        end
-        
-        subgraph Data["Data Layer"]
-            MongoDB[(MongoDB)]
-            TimescaleDB[(TimescaleDB<br/>PostgreSQL)]
-            Metabase[Metabase]
-        end
-        
-        Analytics[penguin-analytics<br/>Event Collector]
-    end
+    RProxy -->|"/"|Public["eagle-public"]
+    RProxy -->|"/admin/"|Admin["eagle-admin"]
+    RProxy -->|"/api/"|API["eagle-api"]
+    RProxy -->|"/analytics"|Analytics["penguin-analytics"]
     
-    User --> Route
-    Route --> RProxy
-    RProxy -->|"/"| Public
-    RProxy -->|"/admin/"| Admin
-    RProxy -->|"/api/"| API
-    RProxy -->|"/analytics"| Analytics
-    Public -.->|"GET /api/public/config"| API
-    Admin -.->|"GET /api/config"| API
-    API --> MongoDB
-    Analytics --> TimescaleDB
-    Metabase --> TimescaleDB
+    API --> MongoDB[("MongoDB")]
+    Analytics --> TimescaleDB[("TimescaleDB")]
 ```
+
+> **See [[Architecture Overview|Architecture-Overview]]** for the complete system diagram including authentication, data flows, and deployment details.
 
 ## Documentation
 

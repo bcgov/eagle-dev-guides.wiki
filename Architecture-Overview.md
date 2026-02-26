@@ -6,70 +6,61 @@ This document describes the Eagle system architecture, component interactions, a
 
 ```mermaid
 flowchart TB
-    subgraph Internet["Internet"]
-        User[Public User]
-        Staff[EAO Staff]
+    subgraph Users[" "]
+        direction LR
+        User["👤 Public User"]
+        Staff["👔 EAO Staff"]
+    end
+    
+    subgraph OpenShift["OpenShift Cluster"]
+        Route["🌐 OpenShift Route<br/>projects.eao.gov.bc.ca"]
+        
+        subgraph Proxy["Reverse Proxy"]
+            RProxy["eao-nginx"]
+        end
+        
+        subgraph Apps["Application Layer"]
+            direction LR
+            Public["eagle-public<br/>Angular SPA"]
+            Admin["eagle-admin<br/>Angular SPA"]
+            API["eagle-api<br/>Node.js"]
+        end
+        
+        subgraph Analytics["Analytics"]
+            direction LR
+            Collector["penguin-analytics<br/>Event Collector"]
+            Metabase["Metabase<br/>Dashboards"]
+        end
+        
+        subgraph Data["Data Layer"]
+            direction LR
+            MongoDB[("MongoDB")]
+            TimescaleDB[("TimescaleDB")]
+        end
     end
     
     subgraph External["External Services"]
-        Keycloak[BC Gov CSS/Keycloak<br/>loginproxy.gov.bc.ca<br/>IDIR Authentication]
+        Keycloak["🔐 BC Gov Keycloak<br/>loginproxy.gov.bc.ca"]
     end
-    
-    subgraph OpenShift["OpenShift 4.x Cluster"]
-        subgraph Tools["Tools Namespace (6cdc9e-tools)"]
-            Registry[(Image Registry)]
-        end
-        
-        subgraph Env["Environment Namespace"]
-            subgraph Ingress["Ingress Layer"]
-                Route[OpenShift Route<br/>projects.eao.gov.bc.ca<br/>TLS Termination]
-                RProxy[eao-nginx<br/>Reverse Proxy]
-            end
-            
-            subgraph Frontend["Frontend Services"]
-                Public[eagle-public<br/>Angular 21 SPA<br/>nginx container]
-                Admin[eagle-admin<br/>Angular 21 SPA<br/>nginx container]
-            end
-            
-            subgraph Backend["Backend Services"]
-                API[eagle-api<br/>Node.js Express<br/>REST API]
-            end
-            
-            subgraph Data["Data Services"]
-                MongoDB[(MongoDB<br/>Document Store)]
-                TimescaleDB[(TimescaleDB<br/>PostgreSQL)]
-                Metabase[Metabase<br/>Dashboards]
-            end
-            
-            Analytics[penguin-analytics<br/>Event Collector]
-        end
-    end
-    
+
     User --> Route
     Staff --> Route
     Route --> RProxy
     
-    RProxy -->|"/"| Public
-    RProxy -->|"/admin/"| Admin
-    RProxy -->|"/api/"| API
-    RProxy -->|"/analytics"| Analytics
+    RProxy -->|"/"|Public
+    RProxy -->|"/admin/"|Admin
+    RProxy -->|"/api/"|API
+    RProxy -->|"/analytics"|Collector
     
-    Public -.->|"Runtime Config"| API
-    Admin -.->|"Runtime Config"| API
+    Public & Admin -.->|config|API
+    Public & Admin -.->|events|Collector
     
-    Staff -.->|"OIDC Auth"| Keycloak
-    Admin -.->|"Token Validation"| Keycloak
-    API -.->|"Token Validation"| Keycloak
+    Staff -.->|OIDC login|Keycloak
+    Admin & API -.->|token validation|Keycloak
     
     API --> MongoDB
-    Public -.->|"Analytics Events"| Analytics
-    Admin -.->|"Analytics Events"| Analytics
-    Analytics --> TimescaleDB
+    Collector --> TimescaleDB
     Metabase --> TimescaleDB
-    
-    Registry -.->|"Pull Images"| Public
-    Registry -.->|"Pull Images"| Admin
-    Registry -.->|"Pull Images"| API
 ```
 
 ## Component Details

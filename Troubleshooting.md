@@ -519,6 +519,48 @@ oc rollout restart deployment/penguin-analytics-api -n 6cdc9e-test
    curl -s https://eagle-dev.apps.silver.devops.gov.bc.ca/api/public/config | jq
    ```
 
+## Angular Frontend Issues
+
+### Loading Spinner Stuck (Signal Not Called in Template)
+
+**Symptom**: Loading spinner shows indefinitely despite data loading successfully. Console logs show loading state is `false` but UI doesn't update.
+
+**Cause**: Signal not called with `()` in template. Signals are functions - checking `@if (loading)` tests if the function exists (always truthy), not its value.
+
+**Wrong**:
+```html
+@if (loading) {
+  <spinner />
+}
+```
+
+**Correct**:
+```html
+@if (loading()) {
+  <spinner />
+}
+```
+
+**Diagnosis**:
+```javascript
+// In browser console, get the component
+const el = document.querySelector('app-my-component');
+const component = window.ng?.getComponent(el);
+
+// Check signal value - should match what template shows
+console.log(component.loading());  // false if data loaded
+
+// Check DOM state
+document.querySelector('.loading-spinner');  // Should be null if loading() is false
+```
+
+If `loading()` returns `false` but spinner is visible, the template isn't calling the signal.
+
+**Prevention**: 
+- Always use `()` when reading signals in templates: `{{ count() }}`, `@if (isVisible())`
+- This applies to `signal()`, `computed()`, and `toSignal()`
+- See [[Configuration Management|Configuration-Management#signals-in-templates]]
+
 ## OpenShift CLI Reference
 
 ### Useful Commands

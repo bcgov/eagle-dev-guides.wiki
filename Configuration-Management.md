@@ -264,6 +264,27 @@ env:
 
 ---
 
+## Signals in Templates
+
+Angular signals are functions that must be called with `()` to read their value. This is a common source of bugs.
+
+**Template Usage**:
+```html
+<!-- ✅ CORRECT - call the signal -->
+@if (loading()) {
+  <spinner />
+}
+
+<!-- ❌ WRONG - checks if function exists (always truthy) -->
+@if (loading) {
+  <spinner />
+}
+```
+
+See [[Troubleshooting#loading-spinner-stuck]] for debugging signal template issues.
+
+---
+
 ## Related Pages
 
 - [[Keycloak Configuration|Keycloak-Configuration]] - Authentication setup

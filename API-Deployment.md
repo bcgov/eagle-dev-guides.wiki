@@ -1,16 +1,38 @@
 # eagle-api Deployment Guide
 
-> ⚠️ **Note**: This document describes the legacy deployment approach. As of February 2026, eagle-api uses the modern Helm-based deployment workflow documented in [[Deployment Pipeline|Deployment-Pipeline]].
+> ✅ **Status**: As of February 2026, eagle-api has been fully migrated to Helm-based deployments in **all environments** (dev, test, prod).
 > 
 > **For current deployment procedures**, see:
 > - [[Deployment Pipeline|Deployment-Pipeline]] - Current CI/CD workflows
 > - [[Helm Charts|Helm-Charts]] - Helm configuration and management
+>
+> **Production Migration Completed**: February 28, 2026
+> - Migrated from DeploymentConfig to Helm-managed Deployment
+> - Zero-downtime deployment with PodDisruptionBudget and rolling updates
+> - Database (eagle-api-mongodb) remains on legacy DeploymentConfig (not touched)
+> - All routing flows through rproxy Helm deployment
 
 ---
 
-## Overview (Legacy)
+## Current Production Architecture
 
-The eagle-api previously used **GitHub Actions** for CI/CD with **OpenShift image tagging** deployments and DeploymentConfig resources. This has been replaced by the Helm-based approach.
+### Production Resources (6cdc9e-prod)
+
+| Resource | Type | Status | Management |
+|----------|------|--------|------------|
+| **eagle-api** | Deployment | ✅ Active | Helm |
+| **eagle-api-mongodb** | DeploymentConfig | ✅ Active | Legacy (protected) |
+| **rproxy** | Deployment | ✅ Active | Helm |
+| **eagle-admin** | DeploymentConfig | ✅ Active | Legacy |
+| **eagle-public** | DeploymentConfig | ✅ Active | Legacy |
+
+**Production URL**: https://projects.eao.gov.bc.ca/api
+
+---
+
+## Legacy Deployment Documentation
+
+The information below describes the **legacy deployment approach** used before the Helm migration. Retained for historical reference and troubleshooting older environments.
 
 ## OpenShift Infrastructure
 

@@ -80,6 +80,59 @@ Keycloak variables are set directly in deployment (NOT via ConfigMap):
 
 ---
 
+## Production Configuration Override (eagle-admin)
+
+### Production Issue: Built-in env.js with Incorrect URL
+
+**Problem**: eagle-admin container image built with dev Keycloak URL hardcoded:
+```javascript
+// Wrong dev URL in built-in env.js
+KEYCLOAK_URL: "https://dev.loginproxy.gov.bc.ca/auth"
+```
+
+**Solution**: Mount production env.js via ConfigMap
+
+#### Create ConfigMap
+
+```bash
+oc create configmap eagle-admin-env-js \
+  --from-literal=env.js='window.globalThis = {
+  KEYCLOAK_URL: "https://loginproxy.gov.bc.ca/auth",
+  KEYCLOAK_CLIENT_ID: "eagle-admin-console",
+  API_LOCATION: "https://projects.eao.gov.bc.ca"
+};' \
+  -n 6cdc9e-prod
+```
+
+#### Mount in DeploymentConfig
+
+```bash
+# Edit eagle-admin DeploymentConfig
+oc edit dc eagle-admin -n 6cdc9e-prod
+```
+
+Add volume and volumeMount:
+
+```yaml
+spec:
+  template:
+    spec:
+      containers:
+      - name: eagle-admin
+        volumeMounts:
+        - name: env-js-override
+          mountPath: /app/env.js
+          subPath: env.js
+      volumes:
+      - name: env-js-override
+        configMap:
+          name: eagle-admin-env-js
+```
+
+**Result**: Container loads production Keycloak configuration, ConfigService preserves `KEYCLOAK_CLIENT_ID`.
+
+---
+
 ## Troubleshooting
 
 ### "Client not found" Error
@@ -94,7 +147,10 @@ ConfigService.config().KEYCLOAK_CLIENT_ID
 // If showing: "eagle-api-console" → Client ID preservation is broken
 ```
 
-**Fix**: Check eagle-admin's ConfigService is preserving `KEYCLOAK_CLIENT_ID` from env.js.
+**Fixes**:
+1. **Check ConfigService**: Verify eagle-admin's ConfigService preserves `KEYCLOAK_CLIENT_ID` from env.js
+2. **Check Image Version**: Older images may lack ConfigService fix - redeploy with latest test image
+3. **Check ConfigMap**: In production, verify `eagle-admin-env-js` ConfigMap exists and is mounted
 
 ### "Page not found on Red Hat Single Sign-On"
 

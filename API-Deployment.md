@@ -11,6 +11,7 @@
 > - Zero-downtime deployment with PodDisruptionBudget and rolling updates
 > - Database (eagle-api-mongodb) remains on legacy DeploymentConfig (not touched)
 > - All routing flows through rproxy Helm deployment
+> - **Latest Deployment**: v2.1.1 deployed successfully to all environments (Feb 28, 2026)
 
 ---
 

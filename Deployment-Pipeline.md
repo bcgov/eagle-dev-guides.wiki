@@ -4,21 +4,20 @@ This document describes the CI/CD pipeline used by Eagle applications for buildi
 
 ## Quick Reference
 
-**Deploy to Test/Prod requires semantic version tag** (`v1.2.3` format, NOT commit hashes):
+**Deploy to Test/Prod requires semantic version tag** (`v1.2.3` format):
 
 ```bash
 # Check existing tags
 git ls-remote --tags origin | grep -E 'v[0-9]+\.[0-9]+\.[0-9]+$' | tail -3
 
-# Create and push new tag (increment patch version)
-git fetch --tags && git tag v2.0.4 && git push origin v2.0.4
-
-# Deploy to test
-gh workflow run "Deploy to Test" --repo bcgov/eagle-public -f version=v2.0.4
+# Deploy to test (workflow creates Git tag and GitHub release automatically)
+gh workflow run "Deploy to Test" --repo bcgov/eagle-api -f version=v2.1.1
 
 # Deploy to prod (same version)
-gh workflow run "Deploy to Prod" --repo bcgov/eagle-public -f version=v2.0.4
+gh workflow run "Deploy to Prod" --repo bcgov/eagle-api -f version=v2.1.1
 ```
+
+**IMPORTANT**: Do NOT create Git tags manually. The "Deploy to Test" workflow creates them automatically if they don't exist.
 
 ## Repository Deployment Differences
 

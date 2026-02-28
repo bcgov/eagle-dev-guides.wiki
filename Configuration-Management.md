@@ -215,6 +215,7 @@ exports.publicGetConfig = async function (args, res) {
 | `API_LOCATION` | ConfigMap | API base URL |
 | `KEYCLOAK_*` | Deployment env | Keycloak settings (from Helm keycloak section) |
 | `ANALYTICS_ENHANCED_TRACKING` | ConfigMap | Enable browser context collection |
+| `LOG_LEVEL` | ConfigMap | Console log verbosity: 0=all (dev/test), 4=errors (prod) |
 
 ### Helm Configuration Flow
 

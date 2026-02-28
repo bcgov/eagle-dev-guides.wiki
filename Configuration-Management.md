@@ -132,6 +132,57 @@ RUN sed -i 's/configEndpoint = false/configEndpoint = true/' src/env.js
 
 ---
 
+## Frontend env.js ConfigMap (Helm Deployments)
+
+When deploying eagle-admin via Helm, the container's built-in env.js can be overridden by mounting a ConfigMap. **Keep this ConfigMap minimal** - it only needs values that:
+
+1. Enable fetching config from API (`configEndpoint = true`)
+2. Values that must NOT come from the API (e.g., `KEYCLOAK_CLIENT_ID` for eagle-admin)
+
+### Correct Pattern
+
+```yaml
+# ConfigMap: eagle-admin-env-js
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: eagle-admin-env-js
+data:
+  env.js: |
+    (function (window) {
+      window.__env = window.__env || {};
+      window.__env.configEndpoint = true;
+      window.__env.KEYCLOAK_CLIENT_ID = 'eagle-admin-console';
+    }(this));
+```
+
+### Common Mistake (DO NOT DO THIS)
+
+Do NOT put all config values in the env.js ConfigMap:
+
+```yaml
+# ❌ WRONG - defeats the purpose of /api/config
+data:
+  env.js: |
+    window.__env.ENVIRONMENT = 'prod';
+    window.__env.BANNER_COLOUR = '';
+    window.__env.API_LOCATION = 'https://projects.eao.gov.bc.ca';
+    window.__env.KEYCLOAK_URL = 'https://loginproxy.gov.bc.ca/auth';
+    window.__env.ANALYTICS_API_URL = '/analytics';
+    # ... etc
+```
+
+This defeats the entire purpose of the runtime configuration pattern. If all values are hardcoded in env.js, changes require updating the ConfigMap AND restarting pods, instead of just updating eagle-api's ConfigMap.
+
+### Why This Matters
+
+- **Centralized config**: eagle-api's `/api/config` is the single source of truth
+- **Consistency**: eagle-public and eagle-admin get the same values
+- **Simpler updates**: Change once in eagle-api, affects all frontends
+- **Fewer ConfigMaps to manage**: Only eagle-api needs environment-specific config
+
+---
+
 ## Runtime Configuration (/api/config)
 
 ### eagle-api Config Endpoint

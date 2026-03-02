@@ -245,6 +245,23 @@ podLabels:
 
 Then redeploy: `helm upgrade rproxy ./helm/rproxy -f values-test.yaml -n 6cdc9e-test`
 
+### /admin Redirects to Invalid URL or Port 8080
+
+**Symptom**: Accessing `/admin` (without trailing slash) redirects to `localhost/admin/` or shows `:8080` in URL.
+
+**Cause**: nginx's default trailing slash redirect exposes internal port. Missing explicit redirect block.
+
+**Solution**: Add explicit redirect in `server.conf.tmpl`:
+```nginx
+location = /admin {
+    return 301 $scheme://$host/admin/;
+}
+```
+
+**Important**: Use `$host` not `$http_host`. The `envsubst` command doubles the `http_` prefix, causing `$http_host` to become `$http_http_host` which is invalid.
+
+**Applied to**: All environments as of Mar 2026 (rproxy v1.0.3).
+
 ## Workflow Issues
 
 ### Version Format Error
@@ -287,6 +304,31 @@ Warning: The `set-output` command is deprecated
 **Solution**: Update action versions in workflow YAML, use `gh` CLI instead of deprecated actions.
 
 ## Application Issues
+
+### Document Upload Fails: "File failed virus check"
+
+**Symptom**: eagle-admin document upload returns "File failed virus check" error even for clean files.
+
+**Diagnosis**:
+```bash
+# Check eagle-api logs for actual error
+oc logs deployment/eagle-api --tail=100 | grep -i "clam\|virus\|scan"
+```
+
+**Causes & Solutions**:
+
+1. **Empty/malformed PDF**: ClamAV may flag empty or corrupted files as suspicious. Try uploading a valid file with actual content.
+
+2. **ClamAV connectivity**: Verify environment variables:
+   ```bash
+   oc get configmap eagle-api -o yaml | grep -E "CLAMAV|VIRUS"
+   # Should show: CLAMAV_SERVICE_HOST=clamav, CLAMAV_SERVICE_PORT=3310
+   ```
+
+3. **Library incompatibility** ("Malformed Response[UNKNOWN COMMAND]"):
+   - Old `clamav.js` library uses deprecated STREAM protocol
+   - ClamAV 1.0+ removed STREAM support
+   - **Fix**: eagle-api v2.1.5+ uses `clamscan` library which supports modern INSTREAM protocol
 
 ### Keycloak "Client not found" (eagle-admin)
 

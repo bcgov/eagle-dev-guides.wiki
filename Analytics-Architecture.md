@@ -31,6 +31,24 @@ graph TB
     style Metabase fill:#fce4ec
 ```
 
+### Local Dev Routing
+
+In local development, `proxy.conf.js` routes both `/api` and `/analytics` to eagle-api.
+Eagle-api has an `/analytics` Express route that proxies requests to penguin-analytics
+(via `ANALYTICS_SERVICE_URL`, default `http://localhost:3001`):
+
+```mermaid
+graph LR
+    Browser["Browser :4200"] -->|"/api/*"| DevServer["Angular Dev Server<br/>proxy.conf.js"]
+    Browser -->|"/analytics"| DevServer
+    DevServer -->|proxy| EagleAPI["eagle-api :3000"]
+    EagleAPI -->|"/analytics proxy"| PA["penguin-analytics :3001"]
+    style Browser fill:#e3f2fd
+    style DevServer fill:#f3e5f5
+    style EagleAPI fill:#fff4e6
+    style PA fill:#e8f5e9
+```
+
 ## Why /analytics is Separate from /api
 
 ### Key Reasons
@@ -62,6 +80,10 @@ graph TB
 - Using `/analytics` on same domain prevents CORS preflight requests
 - Same-origin requests less likely to be blocked by ad blockers
 - Browser security features work seamlessly
+
+### Legacy /api/analytics Path
+
+Prior to v2.4.1, `env.js` defaulted to `ANALYTICS_API_URL = '/api/analytics'`. This was corrected to `/analytics` but some clients cached the old `env.js` for up to 1 year. As of rproxy v1.0.5, both `/analytics` and `/api/analytics` route to penguin-analytics.
 
 ### Comparison: /api vs /analytics
 

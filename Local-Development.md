@@ -7,7 +7,7 @@ This guide covers setting up a local development environment for Eagle applicati
 - **Node.js 24.x** (LTS) - [Download](https://nodejs.org/)
 - **Yarn** (via Corepack) - Comes with Node.js
 - **Git** - [Download](https://git-scm.com/)
-- **Docker** (optional) - For container testing
+- **Docker** - Required for eagle-api MongoDB (`yarn db:up`); also used for container testing
 - **OpenShift CLI** (optional) - For cluster access
 
 ### Verify Installation
@@ -72,69 +72,87 @@ yarn install
 
 # Configure environment variables
 cp .env.example .env
-# Edit .env with your MongoDB connection string and secrets
+# .env.example defaults work out of the box with yarn db:up
 
-# Start development server
+# Start MongoDB (Docker required)
+yarn db:up
+
+# Restore data (first time only — volume persists across restarts)
+yarn db:restore < epic-prod-dump.archive
+
+# Start the API
 yarn start
 ```
 
 Application available at: http://localhost:3000/api
 
 **Prerequisites for eagle-api**:
-- **Node.js 22.x** (LTS)
-- **Yarn** (via Corepack) - Package manager
-- **MongoDB** - Local instance or connection to dev database
-- **Minio/S3** - For document storage (optional for basic dev)
+- **Node.js 22.x**
+- **Docker** — for `yarn db:up`
 
-**Environment Variables** (see `.env.example`):
-- `MONGODB_DATABASE` - Database name
-- `DATABASE_SERVICE_NAME` - MongoDB host
-- `MONGODB_USERNAME` - DB username
-- `MONGODB_PASSWORD` - DB password  
-- `MINIO_HOST` - S3-compatible storage endpoint
-- `KEYCLOAK_ENABLED` - Set to `false` for local dev without auth
+**Database scripts**:
+
+| Command | Description |
+|---------|-------------|
+| `yarn db:up` | Start MongoDB 8.0 container (Docker) |
+| `yarn db:down` | Stop MongoDB container |
+| `yarn db:logs` | Tail MongoDB logs |
+| `yarn db:restore` | Restore data from stdin (mongodump archive) |
+
+Data persists in the `eagle-api_mongodb-data` Docker volume across restarts.
 
 ## Development Commands
+
+### eagle-api
+
+| Command | Description |
+|---------|-------------|
+| `yarn start` | Start API server |
+| `yarn start-watch` | Start with auto-restart on changes |
+| `yarn db:up` | Start MongoDB (Docker) |
+| `yarn db:down` | Stop MongoDB |
+| `yarn db:logs` | Tail MongoDB logs |
+| `yarn db:restore` | Restore data from stdin (mongodump archive) |
+| `yarn test` | Run unit tests |
+| `yarn test:smoke` | Run smoke tests against running API |
+
+### eagle-admin / eagle-public
 
 | Command | Description |
 |---------|-------------|
 | `yarn start` | Start dev server with hot reload |
 | `yarn build` | Build production bundle |
-| `yarn test` | Run unit tests (watch mode) |
-| `yarn test-ci` | Run unit tests (CI mode, no watch) |
+| `yarn test` | Run unit tests |
 | `yarn lint` | Run ESLint |
 
 ## Connecting to API
 
-By default, the local dev server needs an API backend. Options:
+The Angular dev server proxies API requests to the backend. `proxy.conf.js` reads
+`API_LOCATION` from `env.js` automatically — **only edit `env.js`**.
 
-### Option 1: Use Dev Environment API (Recommended)
+### Option 1: Run Local API (Default)
 
-Configure proxy to forward API requests to the dev environment:
+`env.js` defaults to `http://localhost:3000`. Start eagle-api locally:
 
-**proxy.conf.json**:
-```json
-{
-  "/api": {
-    "target": "https://eagle-dev.apps.silver.devops.gov.bc.ca",
-    "secure": true,
-    "changeOrigin": true
-  }
-}
-```
-
-Then start with proxy:
 ```bash
+cd eagle-api
+yarn install && cp .env.example .env
 yarn start
-# or
-ng serve --proxy-config proxy.conf.json
 ```
 
-### Option 2: Run Local API
+No proxy changes needed — `proxy.conf.js` reads `API_LOCATION` from `env.js`.
 
-If you need to test API changes locally, see the [[#eagle-api]] section above for setup instructions.
+### Option 2: Use Dev Environment API
 
-Update your frontend `proxy.conf.json` to point to localhost:3000.
+Point `API_LOCATION` in `src/env.js` to the dev environment and enable `configEndpoint`
+so config (banner, environment label, etc.) is fetched from the remote `/api/config`:
+
+```javascript
+window.__env.configEndpoint = true;
+window.__env.API_LOCATION = 'https://eagle-dev.apps.silver.devops.gov.bc.ca';
+```
+
+Restart the dev server. The proxy picks up the new target automatically.
 
 ### Option 3: Mock Data
 
@@ -144,30 +162,32 @@ For UI-only development, configure `configEndpoint = false` in `src/env.js` and 
 
 ### env.js
 
-The `src/env.js` file controls runtime configuration:
+The `src/env.js` file is the **single source of truth** for local dev configuration.
+`proxy.conf.js` reads `API_LOCATION` from it to generate dev-server proxy rules.
 
 ```javascript
 (function (window) {
   window.__env = window.__env || {};
   
-  // Set to true to fetch config from API (production behavior)
-  // Set to false for local development with hardcoded values
+  // false = local dev (use env.js values), true = deployed (fetch /api/config)
   window.__env.configEndpoint = false;
   
-  // Local development API location
-  window.__env.API_LOCATION = 'http://localhost:3000/api';
+  // proxy.conf.js reads this to route /api and /analytics
+  // To use the dev environment: change to 'https://eagle-dev.apps.silver.devops.gov.bc.ca'
+  // and set configEndpoint = true above so config is fetched from /api/config
+  window.__env.API_LOCATION = 'http://localhost:3000';
+  window.__env.API_PATH = '/api';
   
-  // Other configuration...
+  // Analytics (routed through eagle-api, which proxies to penguin-analytics)
+  window.__env.ANALYTICS_API_URL = '/analytics';
 }(this));
 ```
 
-**For local development**, typically set:
-- `configEndpoint = false`
-- `API_LOCATION = 'http://localhost:3000/api'` or use proxy
+**To change the API target**, edit `API_LOCATION` and restart the dev server. No other file to touch.
 
 **For testing production behavior**, set:
 - `configEndpoint = true`
-- `API_LOCATION = null` (will use relative paths)
+- Values come from `/api/config` at runtime
 
 ## Running Tests
 

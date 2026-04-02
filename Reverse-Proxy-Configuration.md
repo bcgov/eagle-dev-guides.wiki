@@ -41,9 +41,12 @@ graph LR
 | `/` | eagle-public:8080 | Public frontend |
 | `/admin/` | eagle-admin:8080 | Admin frontend |
 | `/api` | eagle-api:3000 | API backend |
+| `/api/analytics` | penguin-analytics-api:3000 | Legacy analytics path (cached clients) |
 | `/analytics` | penguin-analytics-api:3000 | Analytics ingestion |
 | `/eguide` | eagle-api:3000 | E-guide service (prod only) |
 | `/nginx_status` | nginx | Health check |
+
+**Note**: `/api/analytics` exists as a compatibility route. Clients with stale cached `env.js` (pre-v2.4.1) send analytics to `/api/analytics` instead of `/analytics`. Both paths proxy to penguin-analytics. Added in rproxy v1.0.5.
 
 ## Environments
 

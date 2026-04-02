@@ -123,28 +123,27 @@ config:
 
 ## ConfigService Pattern
 
-Frontends use ConfigService to fetch and cache config:
+Frontends use `ConfigService` to load and expose config. The service runs in two phases:
 
+**Phase 1 — Synchronous (blocks nothing)**:
 ```typescript
-// Simplified flow
-class ConfigService {
-  async init() {
-    // 1. Load defaults from env.js
-    this._config = { ...window.__env };
-    
-    // 2. If deployed, fetch from /api/config
-    if (this._config.configEndpoint === true) {
-      const apiConfig = await fetch('/api/config').then(r => r.json());
-      
-      // 3. Merge (API wins, except preserved values)
-      const preservedClientId = this._config.KEYCLOAK_CLIENT_ID;  // eagle-admin only
-      this._config = { ...this._config, ...apiConfig, KEYCLOAK_CLIENT_ID: preservedClientId };
-    }
-  }
-}
+configService.init();  // reads window.__env, returns immediately
 ```
 
-**eagle-admin note**: Preserves its own `KEYCLOAK_CLIENT_ID` (`eagle-admin-console`) rather than using the API's client ID.
+**Phase 2 — Async, non-blocking (deployed only)**:
+```typescript
+// Fires in background when configEndpoint = true
+// Fetches /api/config and merges into config signal
+// Components using config() signal auto-update when this completes
+```
+
+**Lists** (filter dropdowns) are lazy-loaded on first component subscription — not during init:
+```typescript
+// First component to subscribe triggers the HTTP fetch
+configService.lists.subscribe(lists => { ... });
+```
+
+**eagle-admin note**: Preserves its own `KEYCLOAK_CLIENT_ID` (`eagle-admin-console`) rather than accepting the API's value. This is set in env.js and not overwritten by `/api/config`.
 
 ---
 
@@ -159,15 +158,90 @@ class ConfigService {
 
 ## Local Development
 
-For local dev, frontends use `env.js` values directly (no API fetch):
+For local dev, frontends use `env.js` values directly with no API fetch.
 
-```javascript
-// src/env.js
-window.__env.configEndpoint = false;  // Don't fetch from API
-window.__env.API_LOCATION = 'https://eagle-dev.apps.silver.devops.gov.bc.ca';
+### Single Source of Truth: env.js
+
+`env.js` is the **only file** developers need to edit for local configuration.
+`proxy.conf.js` reads `API_LOCATION` from `env.js` at dev-server startup and
+generates proxy rules automatically — no separate proxy file to maintain.
+
+```mermaid
+graph LR
+    EnvJS["src/env.js<br/>API_LOCATION = localhost:3000"] -->|read by| ProxyJS["proxy.conf.js<br/>(auto-generated rules)"]
+    ProxyJS -->|/api/*| API["eagle-api :3000"]
+    ProxyJS -->|/analytics| API
+    API -->|proxy| PA["penguin-analytics :3001"]
+    style EnvJS fill:#e8f5e9
+    style ProxyJS fill:#e3f2fd
 ```
 
-The Dockerfile changes `configEndpoint` to `true` during build for deployed environments.
+### eagle-public
+
+```javascript
+// src/env.js (eagle-public)
+window.__env.configEndpoint = false;  // Use env.js values only
+window.__env.API_LOCATION = 'http://localhost:3000'; // proxy.conf.js reads this
+window.__env.API_PATH = '/api';
+window.__env.ANALYTICS_API_URL = '/analytics';
+// To use the dev environment instead:
+//   window.__env.configEndpoint = true;
+//   window.__env.API_LOCATION = 'https://eagle-dev.apps.silver.devops.gov.bc.ca';
+```
+
+The Angular app uses **relative paths** (`/api`, `/analytics`) — never `API_LOCATION` directly.
+The dev server proxy handles routing to the API, just like nginx does in production.
+
+### eagle-admin
+
+Same pattern:
+
+```javascript
+// src/env.js (eagle-admin)
+window.__env.configEndpoint = false;
+window.__env.API_LOCATION = 'http://localhost:3000';
+window.__env.API_PATH = '/api';
+window.__env.KEYCLOAK_CLIENT_ID = 'eagle-admin-console';  // Preserved — not from /api/config
+window.__env.ANALYTICS_API_URL = '/analytics';
+// To use the dev environment instead:
+//   window.__env.configEndpoint = true;
+//   window.__env.API_LOCATION = 'https://eagle-dev.apps.silver.devops.gov.bc.ca';
+```
+
+### Analytics Routing (Local Dev)
+
+In production, nginx routes `/analytics` directly to penguin-analytics.
+For local dev, `proxy.conf.js` routes `/analytics` to eagle-api (:3000),
+which proxies to penguin-analytics (:3001) via its `/analytics` Express route.
+This means only one target (`API_LOCATION`) needs to be configured.
+
+### How proxy.conf.js works
+
+```javascript
+// proxy.conf.js (do not edit — reads from env.js automatically)
+const vm = require('vm');
+const envJs = fs.readFileSync('src/env.js', 'utf-8');
+const sandbox = { __env: {} };
+vm.runInNewContext(envJs, sandbox);
+const target = sandbox.__env.API_LOCATION || 'http://localhost:3000';
+const proxyRule = { target, secure: false, changeOrigin: true };
+module.exports = {
+  '/api':       proxyRule,
+  '/analytics': proxyRule
+};
+```
+
+### How configEndpoint switches
+
+The Dockerfile changes `configEndpoint` to `true` at build time:
+
+```dockerfile
+RUN sed -i 's/configEndpoint = false/configEndpoint = true/' src/env.js
+```
+
+When `configEndpoint = true`, `ConfigService.init()` fires a non-blocking fetch to `/api/config` and merges the response over env.js defaults.
+
+**Important**: `ConfigService.init()` is **synchronous** — it reads `window.__env` and returns immediately. The `/api/config` fetch (deployed only) runs in the background and updates the config signal when it completes. No network I/O blocks app startup.
 
 ---
 
@@ -188,6 +262,29 @@ ConfigMap changes are instant. If not seeing changes:
 1. Check you're editing the correct namespace
 2. Hard refresh browser (Ctrl+Shift+R) to bypass cache
 3. Verify nginx pod has the ConfigMap mounted
+
+### env.js Caching
+
+**Important**: `env.js` is a runtime config file but is served by angular's nginx as a static `.js` file. As of v2.4.1, the Dockerfile adds a specific `location = /env.js` block with `no-cache` headers to prevent browsers from caching it.
+
+Prior to v2.4.1, `env.js` was cached for 1 year (`max-age=31536000, immutable`) because it matched the general `.js` caching rule. This caused issues when `env.js` values changed between deployments — clients with stale cached copies would use old config values (e.g., wrong `ANALYTICS_API_URL`).
+
+The fix in both eagle-public and eagle-admin Dockerfiles:
+```nginx
+# Runtime config — must never be cached
+location = /env.js {
+    expires -1;
+    add_header Cache-Control "no-cache, no-store, must-revalidate";
+}
+
+# Hashed static assets — safe to cache long-term
+location ~* \.(js|css|png|...)$ {
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+}
+```
+
+The `location = /env.js` exact match takes priority over the regex pattern.
 
 ---
 

@@ -198,6 +198,57 @@ oc label route eagle-admin -n 6cdc9e-dev \
    oc get secret -n 6cdc9e-dev | grep pull
    ```
 
+### Analytics POST Returns 404
+
+**Symptom**: Browser console shows `POST /api/analytics 404 (Not Found)` in production.
+
+**Cause**: Stale cached `env.js` from pre-v2.4.1 deployments. Before v2.4.1, `env.js` had `ANALYTICS_API_URL = '/api/analytics'` (wrong path). The file was served with 1-year cache + `immutable` flag, so browsers kept using the old value even after it was corrected to `/analytics`.
+
+**Fix applied** (April 2026):
+1. **rproxy v1.0.5**: Added `location = /api/analytics` that proxies to penguin-analytics (immediate fix for cached clients)
+2. **eagle-public/admin Dockerfiles**: Added `location = /env.js` with `no-cache` headers (prevents future caching issues)
+
+**Verification**:
+```bash
+# Both paths should return 201
+curl -sI -X POST -H "Content-Type: application/json" \
+  -d '{"timestamp":"2026-01-01T00:00:00Z","eventType":"test","sessionId":"test","sourceApp":"test"}' \
+  https://projects.eao.gov.bc.ca/analytics
+
+curl -sI -X POST -H "Content-Type: application/json" \
+  -d '{"timestamp":"2026-01-01T00:00:00Z","eventType":"test","sessionId":"test","sourceApp":"test"}' \
+  https://projects.eao.gov.bc.ca/api/analytics
+```
+
+### MongoDB Backup Job Network Policy
+
+**Symptom**: Backup CronJob pods fail with `dial tcp <mongodb-ip>:27017: i/o timeout`.
+
+**Cause**: The deny-by-default network policy blocks all pod-to-pod traffic unless explicitly allowed. The network policy `eagle-epic-allow-services-to-database` only allows pods with `role: backup` to connect to MongoDB on port 27017. If the backup pod is missing this label, the connection times out.
+
+**Solution**: Ensure the CronJob pod template includes the `role: backup` label:
+```yaml
+# In mongodb-backup-cronjob.yaml
+spec:
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            role: backup  # Required by NetworkPolicy
+```
+
+**Verification**:
+```bash
+# Check pod labels include role=backup
+oc get cronjob eagle-api-mongodb-backup -n 6cdc9e-prod \
+  -o jsonpath='{.spec.jobTemplate.spec.template.metadata.labels}' | jq .
+
+# Check network policy allows role=backup
+oc get networkpolicy eagle-epic-allow-services-to-database -n 6cdc9e-prod \
+  -o jsonpath='{.spec.ingress[0].from}' | jq .
+```
+
 ### Pods CrashLoopBackOff
 
 **Symptom**: Pods repeatedly crashing and restarting.

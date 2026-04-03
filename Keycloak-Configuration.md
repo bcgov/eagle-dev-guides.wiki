@@ -173,6 +173,36 @@ oc logs -n 6cdc9e-dev deployment/eagle-api | grep -i jwt
 curl https://dev.loginproxy.gov.bc.ca/auth/realms/eao-epic/protocol/openid-connect/certs
 ```
 
+### All Admin Users Redirected to "Email for access" Page
+
+**Symptom**: Every staff member (regardless of their actual roles) is shown the "You need to provide your email address for access" page immediately after login. The browser URL shows `/not-authorized`.
+
+**Root cause**: CSS (BC Government Common Sign-In Service) removed `roles` from the Keycloak realm's **default client scopes**. As a result, JWTs are issued without `realm_access.roles`, so `isAuthorized()` in `keycloak.service.ts` always evaluates to `false` and every user is redirected.
+
+**Diagnosis**:
+```bash
+# Decode the JWT a staff user receives and look for realm_access
+# (Use jwt.io or browser DevTools → Application → Local Storage → keycloak token)
+# Missing: "realm_access": {"roles": [...]} means roles scope was removed
+```
+
+**Fix applied in eagle-admin v2.4.3**: Explicitly request the `roles` scope in the Keycloak init call so it is always included regardless of CSS default scope configuration:
+
+```typescript
+// eagle-admin/src/app/services/keycloak.service.ts
+this.keycloakAuth.init({
+  onLoad: 'login-required',
+  pkceMethod: 'S256',
+  checkLoginIframe: false,
+  scope: 'openid roles'   // ← explicit scope prevents CSS scope changes from locking out all users
+});
+```
+
+**If this symptom recurs** after a CSS platform change, verify:
+1. The `scope: 'openid roles'` line is present in `keycloakAuth.init()`
+2. The `eagle-admin-console` Keycloak client still has the `roles` scope available (not deleted from the realm)
+3. Contact CSS team if the `roles` scope has been removed at the realm level
+
 ### Redirect URI Mismatch
 
 **Cause**: Keycloak client doesn't have correct redirect URI configured

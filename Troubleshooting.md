@@ -381,23 +381,30 @@ oc logs deployment/eagle-api --tail=100 | grep -i "clam\|virus\|scan"
    - ClamAV 1.0+ removed STREAM support
    - **Fix**: eagle-api v2.1.5+ uses `clamscan` library which supports modern INSTREAM protocol
 
+### All Admin Users Redirected to "Email for access" (CSS Removed `roles` Scope)
+
+**Symptom**: Every staff user — regardless of their IDIR roles — sees the "You need to provide your email address for access" page immediately after Keycloak login. URL shows `/not-authorized`.
+
+**Root cause**: BC Government CSS removed `roles` from the Keycloak realm's default client scopes. JWTs are issued without `realm_access.roles`, so `isAuthorized()` in `keycloak.service.ts` always returns `false`.
+
+**Fix (eagle-admin v2.4.3+)**: The `scope: 'openid roles'` option is now explicitly passed to `keycloakAuth.init()` so roles are always included regardless of CSS default scope configuration. See [[Keycloak Configuration|Keycloak-Configuration]] for details.
+
+**If recurs**: Check that `scope: 'openid roles'` is present in `keycloak.service.ts` `init()` call.
+
 ### Keycloak "Client not found" (eagle-admin)
 
 **Symptom**: eagle-admin shows "eao-epic - Client not found" error on login.
 
 **Cause**: eagle-admin is using `eagle-api-console` instead of `eagle-admin-console`. ConfigService may not be preserving the client ID from env.js.
 
-**Fix**: Deploy latest eagle-admin version that includes `fix: preserve eagle-admin's Keycloak client ID`:
+**Diagnosis**:
 ```bash
-gh workflow run "Deploy to Test" --repo bcgov/eagle-admin --field version=v2.0.3
+# Check env.js ConfigMap has correct client ID
+oc get configmap eagle-admin-env-js -n 6cdc9e-prod -o jsonpath='{.data.env\.js}'
+# Expected: KEYCLOAK_CLIENT_ID = 'eagle-admin-console'
 ```
 
-**Verify**:
-```bash
-# Check env.js has correct client ID
-oc exec -n 6cdc9e-test deployment/eagle-admin -- grep KEYCLOAK_CLIENT_ID /tmp/app/dist/admin/env.js
-# Expected: eagle-admin-console (NOT eagle-api-console)
-```
+**Fix**: Verify the `eagle-admin-env-js` ConfigMap is minimal (only `configEndpoint` and `KEYCLOAK_CLIENT_ID`). If missing, recreate it and restart the pod. See [[Keycloak Configuration|Keycloak-Configuration]] for the correct ConfigMap format.
 
 ### App Shows Blank Page
 
@@ -653,6 +660,24 @@ If `loading()` returns `false` but spinner is visible, the template isn't callin
 - Always use `()` when reading signals in templates: `{{ count() }}`, `@if (isVisible())`
 - This applies to `signal()`, `computed()`, and `toSignal()`
 - See [[Configuration Management|Configuration-Management#signals-in-templates]]
+
+### Activity/Updates Page Text Formatting Lost (Word HTML)
+
+**Symptom**: Activity or news update entries on eagle-public show garbled formatting — no paragraph breaks, all text on one line, or massive invisible whitespace. Content was pasted from Microsoft Word (Desktop or Online) into the TinyMCE editor in eagle-admin.
+
+**Root cause**: Word injects proprietary HTML artifacts that break plain rendering:
+- **Word Desktop**: `class="MsoNormal"`, `mso-*` CSS, inline `font-family`/`font-size`/`color` styles
+- **Word Online**: deeply nested `<div class="OutlineElement SCXW*">` wrappers with large inline `style=` attributes
+
+**Three-layer fix (applied Apr 2026)**:
+
+1. **Layer 1 — TinyMCE paste cleanup (eagle-admin v2.4.4)**: `paste_preprocess` hook in `add-edit-activity.component.ts` strips Word attributes on paste, so new content is clean before saving.
+
+2. **Layer 2 — Render-time sanitizer (eagle-public v2.4.1)**: `sanitizeWordHtml()` in `src/app/shared/utils/word-html-sanitizer.ts` strips any remaining Word artifacts from `getSafeHtml()` before `[innerHTML]` binding. Acts as defence-in-depth for any content that slipped through.
+
+3. **Layer 3 — Data migration**: One-off migration `eagle-api/one_off_migrations/sanitizeActivityWordHtml.js` cleaned all existing `RecentActivity` records (506 updated out of 2,467, 0 errors, Apr 2026).
+
+**If new formatting issues appear**: Add the offending attribute/class pattern to the regex chain in `word-html-sanitizer.ts` and add a corresponding test in `word-html-sanitizer.spec.ts`. Re-run the data migration if needed (it is idempotent).
 
 ## OpenShift CLI Reference
 

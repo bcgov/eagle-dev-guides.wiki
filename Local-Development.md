@@ -87,7 +87,7 @@ yarn start
 Application available at: http://localhost:3000/api
 
 **Prerequisites for eagle-api**:
-- **Node.js 22.x**
+- **Node.js 24.x**
 - **Docker** — for `yarn db:up`
 
 **Database scripts**:
@@ -100,6 +100,18 @@ Application available at: http://localhost:3000/api
 | `yarn db:restore` | Restore data from stdin (mongodump archive) |
 
 Data persists in the `eagle-api_mongodb-data` Docker volume across restarts.
+
+**Database migrations** (after restoring data or adding new migrations):
+
+```bash
+# Check which migrations are pending
+node ./node_modules/migrate-mongo/bin/migrate-mongo.js status
+
+# Apply pending migrations
+sh run_migration.sh
+```
+
+No credentials are needed against the local Docker MongoDB. For running migrations against remote environments, see [[Helm Charts — Database Migrations|Helm-Charts#database-migrations]].
 
 ## Development Commands
 

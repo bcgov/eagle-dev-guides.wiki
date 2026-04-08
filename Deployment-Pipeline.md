@@ -35,7 +35,7 @@ All Eagle repositories now use a consistent deployment pattern:
 ### Repository-Specific Details
 
 **eagle-api**:
-- **Node Version**: Node 22 LTS (eagle-public uses Node 24)
+- **Node Version**: Node 24 (eagle-public also uses Node 24)
 - **Test Framework**: Mocha (eagle-public uses Vitest, eagle-admin uses Karma)
 - **Dependencies**: Modern packages - axios ^1.8.2, bcryptjs, jwks-rsa ^3.2.2, sharp ~0.33.5
 

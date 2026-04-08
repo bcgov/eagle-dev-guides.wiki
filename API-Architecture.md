@@ -296,6 +296,37 @@ Frontend initializes services with runtime config
 
 **See**: [[Configuration Management|Configuration-Management]] for detailed configuration documentation.
 
+## MongoDB Query Patterns
+
+### Collation Requirement
+
+Every query in eagle-api uses `.collation({ locale: 'en', strength: 2 })` for case-insensitive string matching. **All indexes on the `epic` collection must be created with the same collation** — otherwise MongoDB ignores them and falls back to a full collection scan of 79,000+ documents.
+
+The four performance indexes (added in migration `20260408000000-addCollatedIndexes`) are:
+
+| Index | Fields | Covers |
+|-------|--------|--------|
+| `idx_schemaName_en` | `{_schemaName:1}` | All schema-filtered queries |
+| `idx_document_by_project` | `{_schemaName:1, project:1}` | Document/CommentPeriod lists |
+| `idx_comment_by_period` | `{_schemaName:1, period:1}` | Comment queries by period |
+| `idx_recentActivity_active_pinned_date` | `{_schemaName:1, active:1, pinned:-1, dateAdded:-1}` | Homepage recent activity |
+
+All are created with `collation: { locale: 'en', strength: 2 }`.
+
+### $lookup Pipeline Ordering
+
+`Utils.runDataQuery()` (the generic aggregation builder) runs `$lookup` stages **before** `$sort`/`$limit`. This is fine for paginated list queries, but is expensive for small-result endpoints — every joined document in the collection is processed before pagination discards most of them.
+
+**Rule**: If an endpoint only needs a small fixed number of results (e.g., 4 homepage items from 2,400+ active records), write a custom pipeline that places `$sort`+`$limit` **before** any `$lookup` stages. See `api/controllers/recentActivity.js` for the reference implementation, which reduced response time from ~1,700 ms to ~200 ms.
+
+```
+// ✅ Fast — limit before lookup
+$match → $sort → $limit(4) → $lookup → $lookup → ...
+
+// ❌ Slow — lookup before limit
+$match → $lookup(all 2,400 docs) → $sort → $limit(4)
+```
+
 ## Related Pages
 
 - [[Configuration Management|Configuration-Management]] - ConfigService pattern and environment variables

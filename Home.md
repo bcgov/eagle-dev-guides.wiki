@@ -44,6 +44,7 @@ flowchart LR
 
 ### Architecture & Development
 - [[Architecture Overview|Architecture-Overview]] - System components and request flow
+- [[Angular Patterns|Angular-Patterns]] - Signals, loading state, RxJS, reused components
 - [[Local Development|Local-Development]] - Setting up your development environment
 
 ### Troubleshooting

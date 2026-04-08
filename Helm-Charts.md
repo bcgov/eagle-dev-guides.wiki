@@ -389,122 +389,131 @@ env:
 
 ### Database Migrations
 
-eagle-api uses [migrate-mongo](https://github.com/seppevs/migrate-mongo) for schema changes. Migration files live in `migrations/` and are tracked in the `changelog` collection in MongoDB.
+eagle-api uses [migrate-mongo](https://github.com/seppevs/migrate-mongo) v14 for schema changes. Migration files live in `migrations/` and are tracked in the `changelog` collection in MongoDB.
 
-**Credentials**: `migrate-mongo-config.js` uses the same env vars as the app (`MONGODB_USERNAME`, `MONGODB_PASSWORD`, `MONGODB_SERVICE_HOST`, `MONGODB_DATABASE`) — no separate admin credentials needed.
+**Runner**: `run_migration.js` handles connection setup and runs all pending migrations. It uses ESM dynamic import (`await import('migrate-mongo')`) because migrate-mongo v14 is ESM-only.
+
+**Env vars**: The migration runner uses the same env vars as the API deployment — `MONGODB_USERNAME`, `MONGODB_PASSWORD`, `MONGODB_SERVICE_HOST`, `MONGODB_DATABASE`, `MONGODB_AUTHSOURCE` (defaults to `admin`).
 
 #### Running Migrations
 
-**Option 1: Locally against local MongoDB**
+**Option 1: Helm pre-upgrade hook (recommended for deployments)**
 
-When developing with `yarn db:up`, no credentials are needed (local MongoDB has no auth):
+The migration job is a Helm `pre-upgrade` hook that runs before new pods roll out. Disabled by default — enable it when deploying a release with new migrations:
+
+```bash
+# Dev
+helm upgrade --install eagle-api ./helm/eagle-api \
+  --namespace 6cdc9e-dev \
+  --values ./helm/eagle-api/values-dev.yaml \
+  --set image.tag=dev \
+  --set migrations.enabled=true \
+  --set migrations.image.tag=dev \
+  --wait --timeout=10m
+
+# Test
+helm upgrade --install eagle-api ./helm/eagle-api \
+  --namespace 6cdc9e-test \
+  --values ./helm/eagle-api/values-test.yaml \
+  --set image.tag=test \
+  --set migrations.enabled=true \
+  --set migrations.image.tag=test \
+  --wait --timeout=10m
+
+# Prod
+helm upgrade --install eagle-api ./helm/eagle-api \
+  --namespace 6cdc9e-prod \
+  --values ./helm/eagle-api/values-prod.yaml \
+  --set image.tag=prod \
+  --set migrations.enabled=true \
+  --set migrations.image.tag=prod \
+  --wait --timeout=10m
+```
+
+The job auto-deletes on success (`hook-delete-policy: hook-succeeded`). If it fails, pods stay in Error state and the upgrade is blocked — see Troubleshooting below.
+
+**Important**: Always set `migrations.image.tag` to match `image.tag`. The default is `latest` which may not have the current code.
+
+**Option 2: oc exec on the API pod (quick one-off runs)**
+
+This is the simplest approach — the running API pod already has MongoDB network access and credentials:
+
+```bash
+# Run pending migrations
+oc exec -n 6cdc9e-prod deploy/eagle-api -- node run_migration.js
+
+# Replace 6cdc9e-prod with 6cdc9e-dev or 6cdc9e-test for other environments
+```
+
+**Option 3: Locally against local MongoDB**
+
+No credentials needed with `yarn db:up`:
 
 ```bash
 cd eagle-api
-
-# Check status
-node ./node_modules/migrate-mongo/bin/migrate-mongo.js status
-
-# Run pending migrations
-sh run_migration.sh
-
-# Roll back the last migration
-node ./node_modules/migrate-mongo/bin/migrate-mongo.js down
+node run_migration.js
 ```
-
-**Option 2: Locally against a remote environment (via port-forward)**
-
-```bash
-# Port-forward MongoDB from the target environment
-oc port-forward -n 6cdc9e-dev deploy/eagle-api-mongodb 27019:27017
-
-# In another terminal — use the same env vars as the API pod
-MONGODB_SERVICE_HOST=localhost \
-MONGODB_PORT=27019 \
-MONGODB_DATABASE=epic \
-MONGODB_USERNAME=userFEC \
-MONGODB_PASSWORD=$(oc get secret eagle-api-mongodb -n 6cdc9e-dev \
-  -o jsonpath='{.data.MONGODB_PASSWORD}' | base64 -d) \
-MONGODB_AUTHSOURCE=admin \
-node ./node_modules/migrate-mongo/bin/migrate-mongo.js status
-```
-
-Replace `status` with `up` to apply or `down` to roll back.
-
-**Option 3: oc exec on the API pod (recommended for one-off remote runs)**
-
-```bash
-# Check migration status
-oc exec -n 6cdc9e-dev deploy/eagle-api -- \
-  node ./node_modules/migrate-mongo/bin/migrate-mongo.js status
-
-# Run pending migrations
-oc exec -n 6cdc9e-dev deploy/eagle-api -- sh run_migration.sh
-
-# Roll back the last migration
-oc exec -n 6cdc9e-dev deploy/eagle-api -- \
-  node ./node_modules/migrate-mongo/bin/migrate-mongo.js down
-```
-
-**Option 4: Helm pre-upgrade hook**
-
-For automated migration during deployment. Disabled by default — only enable when deploying a release that includes new migrations.
-
-```bash
-helm upgrade eagle-api ./helm/eagle-api \
-  --namespace 6cdc9e-dev \
-  --values ./helm/eagle-api/values-dev.yaml \
-  --set migrations.enabled=true
-```
-
-The hook runs `sh run_migration.sh` as a Kubernetes Job before the new pods roll out. It auto-deletes on success. Disable it again after the deployment.
 
 #### Checking Applied Migrations
 
 ```bash
-# From the API pod
-oc exec -n 6cdc9e-dev deploy/eagle-api -- \
-  node ./node_modules/migrate-mongo/bin/migrate-mongo.js status
-
-# Or directly via mongosh on the MongoDB pod
-oc exec -n 6cdc9e-dev deploy/eagle-api-mongodb -- \
-  bash -c 'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" \
-    -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin \
-    epic --eval "db.changelog.find().sort({appliedAt:-1}).limit(5).forEach(printjson)"'
+# From the API pod — check changelog collection
+oc exec -n 6cdc9e-prod deploy/eagle-api -- node -e "
+  const {MongoClient} = require('mongodb');
+  const u = process.env.MONGODB_USERNAME, p = process.env.MONGODB_PASSWORD;
+  const h = process.env.MONGODB_SERVICE_HOST, d = process.env.MONGODB_DATABASE;
+  const a = process.env.MONGODB_AUTHSOURCE || 'admin';
+  const c = await MongoClient.connect('mongodb://'+u+':'+p+'@'+h+'/'+d+'?authSource='+a);
+  const rows = await c.db(d).collection('changelog').find().sort({appliedAt:-1}).limit(5).toArray();
+  rows.forEach(r => console.log(r.appliedAt.toISOString().slice(0,19), r.fileName));
+  c.close();
+"
 ```
 
 #### Writing a New Migration
 
-```bash
-# Generate a timestamped migration file
-cd eagle-api
-node ./node_modules/migrate-mongo/bin/migrate-mongo.js create addMyNewIndex
-```
-
-This creates `migrations/<timestamp>-addMyNewIndex.js`. The `up()` and `down()` functions receive a connected `db` (MongoDB `Db` instance) and `client` (MongoClient) — do **not** open or close connections manually.
+Name migrations with a `YYYYMMDDHHMMSS-` timestamp prefix. The `up()` and `down()` functions receive a connected `db` (MongoDB `Db` instance) — do **not** open or close connections manually.
 
 ```javascript
-module.exports = {
-  async up(db, client) {
-    await db.collection('epic').createIndex(
-      { _schemaName: 1, myField: 1 },
-      { name: 'idx_my_new_index', background: true }
-    );
-  },
-  async down(db, client) {
-    await db.collection('epic').dropIndex('idx_my_new_index');
-  }
+'use strict';
+
+exports.up = async function (db) {
+  await db.collection('epic').createIndex(
+    { _schemaName: 1, myField: 1 },
+    { name: 'idx_my_new_index', collation: { locale: 'en', strength: 2 } }
+  );
+};
+
+exports.down = async function (db) {
+  await db.collection('epic').dropIndex('idx_my_new_index').catch(() => {});
 };
 ```
+
+**Remember**: All indexes must use `collation: { locale: 'en', strength: 2 }` — see [[API Architecture|API-Architecture#mongodb-query-patterns]].
+
+#### Migration Job Architecture
+
+The Helm migration job (`helm/eagle-api/templates/migration-job.yaml`):
+
+- **Hook type**: `pre-upgrade` — runs before the new deployment rolls out
+- **Image**: Same as the API (`image-registry.openshift-image-registry.svc:5000/6cdc9e-tools/eagle-api:{tag}`)
+- **Command**: `node run_migration.js`
+- **Pod label**: `role: api-eagle-epic` — required by the `eagle-epic-allow-services-to-database` NetworkPolicy to reach MongoDB port 27017
+- **Env vars**: Inherits all config via `envFrom: configMapRef` (same ConfigMap as the API deployment) plus MongoDB credentials from the secret
+- **Cleanup**: `hook-delete-policy: before-hook-creation,hook-succeeded` — deletes previous job on new run, deletes successful job immediately
+- **Retries**: `backoffLimit: 3` — retries up to 3 times on failure
+- **TTL**: `ttlSecondsAfterFinished: 300` — Kubernetes garbage collects after 5 minutes
 
 #### Troubleshooting Migrations
 
 | Problem | Cause | Fix |
 |---------|-------|-----|
-| `migrations directory does not exist` | `migrations/` excluded from Docker image | Ensure `.dockerignore` has no `migrations/` entry |
-| `Authentication failed` | Wrong env vars | Verify `MONGODB_USERNAME`/`MONGODB_PASSWORD` match the secret |
-| Migration already applied | Listed in `changelog` collection | Run `status` to check; use `down` to roll back if needed |
-| Helm hook stuck | Job failed, blocking upgrade | `oc delete job eagle-api-migration-{revision} -n 6cdc9e-{env}` |
+| `Server selection timed out` | Migration pod missing `role: api-eagle-epic` label | Ensure chart has correct label; or use `oc exec deploy/eagle-api -- node run_migration.js` |
+| `Cannot find module 'run_migration.js'` | Image tag doesn't have the file | Set `--set migrations.image.tag=dev` (or test/prod) to match the deployed image |
+| `Authentication failed` | Wrong env vars or missing AUTHSOURCE | Verify secret matches; `run_migration.js` defaults authSource to `admin` |
+| Helm stuck in `pending-upgrade` | Failed hook blocks further upgrades | `oc delete job eagle-api-migration-{revision} -n 6cdc9e-{env}` then `helm rollback eagle-api {last-good-revision} -n 6cdc9e-{env}` |
+| Migration already applied | Listed in `changelog` collection | This is normal — `run_migration.js` skips already-applied migrations |
+| `Malformed Response[UNKNOWN COMMAND]` (ClamAV, not migration) | Using deprecated `clamav.js` library | Use `clamscan` v2.4.0+ which supports INSTREAM protocol |
 
 **Key Dependencies**:
 - **axios**: ^1.8.2 - HTTP client for document streaming

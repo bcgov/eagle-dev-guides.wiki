@@ -24,6 +24,7 @@ graph LR
         EA[eagle-admin]
         API[eagle-api]
         PA[penguin-analytics]
+        TS[typesense]
     end
     
     U --> R1 & R2
@@ -32,6 +33,7 @@ graph LR
     N -->|/admin/| EA
     N -->|/api| API
     N -->|/analytics| PA
+    N -->|/search-api/| TS
 ```
 
 ## Routing
@@ -43,6 +45,7 @@ graph LR
 | `/api` | eagle-api:3000 | API backend |
 | `/api/analytics` | penguin-analytics-api:3000 | Legacy analytics path (cached clients) |
 | `/analytics` | penguin-analytics-api:3000 | Analytics ingestion |
+| `/search-api/` | typesense-typesense:8108 | Typesense search API (dev only) |
 | `/eguide` | eagle-api:3000 | E-guide service (prod only) |
 | `/nginx_status` | nginx | Health check |
 
@@ -173,4 +176,5 @@ helm rollback rproxy -n 6cdc9e-dev
 
 - [[Deployment Pipeline]] - CI/CD workflow details
 - [[Helm Charts]] - Helm chart structure
+- [[Typesense Search]] - Search proxy architecture and troubleshooting
 - [eao-nginx repository](https://github.com/bcgov/eao-nginx)

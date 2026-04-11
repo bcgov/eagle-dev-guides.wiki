@@ -36,6 +36,7 @@ flowchart TB
             direction LR
             MongoDB[("MongoDB")]
             TimescaleDB[("TimescaleDB")]
+            Typesense[("Typesense")]
         end
     end
     
@@ -59,6 +60,8 @@ flowchart TB
     Admin & API -.->|token validation|Keycloak
     
     API --> MongoDB
+    API -->|sync| Typesense
+    Public -.->|search| Typesense
     Collector --> TimescaleDB
     Metabase --> TimescaleDB
 ```
@@ -110,6 +113,7 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
   - `GET /api/config` - Admin app configuration
   - `GET /api/project` - Project data
   - `GET /api/document` - Document management
+- **Search**: [Typesense](Typesense-Search) powers full-text project search. `typesense-sync` (CronJob + change-stream Deployment) keeps the index in sync with MongoDB.
 
 ### penguin-analytics
 

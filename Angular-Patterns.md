@@ -194,3 +194,126 @@ export class DetailComponent {
 
 Drive it from the parent with `componentRef.setInput('project', value)` rather than
 direct property assignment, which bypasses Angular's change detection.
+
+## Two-Phase Loading — Emit Partial Then Enrich
+
+When a service call returns a primary record quickly but needs secondary API calls to
+enrich it (e.g., resolving staff names from a User service), emit the primary record
+immediately so the page renders while enrichment happens in the background.
+
+**Pattern**: Use RxJS `concat(of(partial), enrichment$)` — the observable emits twice.
+Call `stopLoading()` **before** returning the `concat` so the spinner clears on the
+first emission, not the second.
+
+```typescript
+import { concat, of } from 'rxjs';
+
+getById(id: string): Observable<Project> {
+  const loadingId = `project-${id}`;
+  this.loadingState.startLoading(loadingId);
+
+  return this.api.getProject(id).pipe(
+    flatMap(project => {
+      // Fast path: no enrichment needed
+      if (project.projectLeadId == null && project.responsibleEPDId == null) {
+        this.loadingState.stopLoading(loadingId);
+        return of(new Project(project));
+      }
+
+      const partialProject = new Project(project);
+      // Stop loading BEFORE returning concat — spinner clears on first emission
+      this.loadingState.stopLoading(loadingId);
+      return concat(
+        of(partialProject),                    // emits immediately → page renders
+        this._getExtraAppData(partialProject, { // emits after User API calls
+          getprojectLead: !!project.projectLeadId,
+          getresponsibleEPD: !!project.responsibleEPDId,
+        })
+      );
+    })
+  );
+}
+```
+
+**Consumer** (component or effect) simply subscribes and sets the signal on every emission:
+
+```typescript
+effect(() => {
+  const id = this.routeParams().id;
+  this.projectService.getById(id)
+    .pipe(takeUntil(this.destroy$))
+    .subscribe({
+      next: project => {
+        this.project.set(project);
+        this.initMap();   // guard with `if (this.map) return;` — called twice
+      }
+    });
+});
+```
+
+**Guard double-init**: If side effects in the subscription (e.g. `initMap()`) must only
+run once, add an early-return guard:
+
+```typescript
+private initMap(): void {
+  if (this.map) { return; }  // already initialised on first emission
+  this.map = L.map(this.mapElement.nativeElement);
+  // …
+}
+```
+
+## Stale-While-Revalidate Search Cache
+
+When routing back to a search/list page, showing cached results immediately eliminates
+the blank-state flash while the new query is in-flight.
+
+`TypesenseService` (a `providedIn: 'root'` singleton) holds per-index caches that survive
+component destroy/recreate cycles:
+
+```typescript
+@Injectable({ providedIn: 'root' })
+export class TypesenseService {
+  private lastHitsCache:   Record<string, any[]> = {};
+  private lastFacetsCache: Record<string, Record<string, any[]>> = {};
+
+  getLastHits(index: string): any[]                         { … }
+  setLastHits(index: string, hits: any[]): void             { … }
+  getLastFacets(index: string, attr: string): any[]         { … }
+  setLastFacets(index: string, attr: string, items: any[]): void { … }
+}
+```
+
+**On component mount** — restore stale values instantly, then let live search overwrite:
+
+```typescript
+constructor() {
+  // Restore cached hits immediately (page renders without waiting for Typesense)
+  const staleHits = this.typesenseService.getLastHits('projects');
+  if (staleHits.length) this.hits.set(staleHits);
+
+  // Restore cached facets + mark filters as ready (no spinner)
+  ['region', 'type', 'sector', 'phase'].forEach(attr => {
+    const cached = this.typesenseService.getLastFacets('projects', attr);
+    if (cached.length) { /* populate masterMap and signal */ }
+  });
+  if (anyFacetsCached) this.filtersLoaded.set(true);
+}
+```
+
+**Refinement list guard** — `connectRefinementList` fires with `items = []` on the
+very first mount before the search response arrives. Without a guard this zeros out
+the cached facets:
+
+```typescript
+connectRefinementList(renderOptions => {
+  const { items } = renderOptions;
+  // Skip empty initial callback if master map already has cached data
+  if (items.length === 0 && this.masterRegion.size > 0) return;
+
+  items.forEach(item => this.masterRegion.set(item.value, item));
+  this.typesenseService.setLastFacets('projects', 'region', [...this.masterRegion.values()]);
+  this.regionFacets.set([...this.masterRegion.values()]);
+});
+```
+
+See [[Typesense Search|Typesense-Search]] for the full integration architecture.

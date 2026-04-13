@@ -1,6 +1,11 @@
 # Typesense Search
 
-Full-text project search for eagle-public powered by [Typesense](https://typesense.org/), an open-source, typo-tolerant search engine deployed alongside eagle-api on OpenShift.
+Full-text search for eagle-public powered by [Typesense](https://typesense.org/). Two indexes are maintained:
+
+| Index | Collection alias | Frontend component |
+|-------|------------------|--------------------|
+| Projects | `projects` | `TypesenseProjectSearchComponent` |
+| Documents | `documents` | `TypesenseDocumentSearchComponent` |
 
 ## Architecture
 
@@ -18,20 +23,22 @@ flowchart TB
     end
 
     subgraph eagle-public["eagle-public (browser)"]
-        Wrapper["ProjectListWrapperComponent\nHealth check + fallback"]
-        Search["TypesenseProjectSearchComponent\nInstantSearch UI (Algolia compat)"]
+        ProjWrapper["ProjectListWrapperComponent\nHealth check + fallback"]
+        DocWrapper["SearchWrapperComponent\nHealth check + fallback"]
+        ProjSearch["TypesenseProjectSearchComponent"]
+        DocSearch["TypesenseDocumentSearchComponent"]
         Service["TypesenseService\nShared client + stale cache"]
     end
 
     MongoDB --> FullSync
     MongoDB --> ChangeStream
-    FullSync --> TSNode
-    ChangeStream --> TSNode
-    Wrapper -->|GET /search-api/health| TSNode
-    Search --> Service
+    FullSync -->|projects + documents| TSNode
+    ChangeStream -->|projects + documents| TSNode
+    ProjWrapper -->|GET /search-api/health| TSNode
+    DocWrapper -->|GET /search-api/health| TSNode
+    ProjSearch --> Service
+    DocSearch --> Service
     Service -->|search requests| TSNode
-    Config -. used by .-> FullSync
-    Config -. used by .-> ChangeStream
 ```
 
 ## How Records Are Kept in Sync
@@ -78,26 +85,55 @@ string. Both `full-sync.js` and `index.js` import from this module.
 
 ## Document Transform (`typesense-sync/transform.js`)
 
-`transformProject(doc)` converts a MongoDB `Project` document to a flat Typesense record.
+### Project transform (`transformProject`)
+
+`transformProject(doc, listLookup)` converts a MongoDB `Project` document to a flat Typesense record.
 Key transformations:
 
-- `centroid` (GeoJSON): extracted by `parseCentroid(c)` into `centroid_lat` / `centroid_lng`
-- Nested arrays (e.g. `sector`, `type`) are flattened to simple string arrays for faceting
-- ObjectId fields are converted to strings
-- `publishDate` is stored as a Unix timestamp for numeric range filtering
+- Reads from the legislation-year sub-object (`doc.legislation_2018` or `doc.legislation_2002`)
+- `centroid` extracted via `parseCentroid(c)` — validates BC-bounds coordinates
+- ObjectId refs (e.g. `currentPhaseName`, `eacDecision`) resolved to display names via `listLookup`
+- Dates stored as Unix timestamps (int64) for numeric range filtering
+
+### Document transform (`transformDocument`)
+
+`transformDocument(doc, listLookup, projectLookup)` converts a MongoDB `Document` record:
+
+- ObjectId refs (`type`, `milestone`, `documentAuthorType`, `projectPhase`) resolved to display names via `listLookup`
+- `legislation` (int32) stored as integer year (2002, 2018, etc.) for faceting
+- `project` ObjectId resolved to `projectName` via `projectLookup`
+- Unresolvable ObjectId refs (deleted List items) are **suppressed** — regex `/^[0-9a-f]{24}$/i` detects orphaned IDs and returns `undefined` instead of indexing raw hex strings
+
+### List Lookup (`buildListLookup`)
+
+```javascript
+const listLookup = await buildListLookup(db);
+// → Map<string, string>  (ObjectId hex → display name)
+// Built from all List + Organization documents in the epic collection
+```
+
+Both transforms accept `listLookup` as a parameter. The change-stream listener rebuilds it whenever a `List` or `Organization` document changes.
+
+**Safety guard**: `full-sync.js` aborts if `listLookup.size < MIN_LOOKUP_SIZE` (currently 50). This prevents overwriting good data with raw IDs if MongoDB connectivity is degraded.
+
+### Project Lookup (`buildProjectLookup`)
+
+```javascript
+const projectLookup = await buildProjectLookup(db);
+// → Map<string, string>  (project ObjectId hex → project name)
+// Used only by transformDocument to populate projectName
+```
 
 `parseCentroid(c)` is a named function (extracted from an IIFE in the original)
 for testability:
 
 ```javascript
 function parseCentroid(c) {
-  if (!c || !c.coordinates) return { centroid_lat: null, centroid_lng: null };
-  if (c.type === 'Point') return { centroid_lat: c.coordinates[1], centroid_lng: c.coordinates[0] };
-  // Polygon — average of all ring coordinates
-  const coords = c.coordinates[0];
-  const lng = coords.reduce((s, p) => s + p[0], 0) / coords.length;
-  const lat = coords.reduce((s, p) => s + p[1], 0) / coords.length;
-  return { centroid_lat: lat, centroid_lng: lng };
+  if (!Array.isArray(c) || c.length < 2) return {};
+  const lng = parseFloat(c[0]);
+  const lat = parseFloat(c[1]);
+  if (isNaN(lng) || isNaN(lat) || lat < 48 || lat > 60 || lng < -139 || lng > -114) return {};
+  return { centroid: [lng, lat] };
 }
 ```
 
@@ -125,95 +161,98 @@ share the same secrets.
 
 ### Health Check and Fallback
 
-`ProjectListWrapperComponent` performs a health check on mount:
+Both `ProjectListWrapperComponent` (projects) and `SearchWrapperComponent` (documents) share the same pattern:
 
-```typescript
-// Static cache — survives component destroy/recreate, cleared only on page reload
-private static cachedResult: boolean | null = null;
+1. Check `TYPESENSE_ENABLED` config flag and `TYPESENSE_SEARCH_KEY`
+2. GET `/search-api/health` with a 3 s timeout via `firstValueFrom(...pipe(timeout(3000)))`
+3. If healthy → render Typesense component; if not → fallback to legacy component
 
-constructor() {
-  if (ProjectListWrapperComponent.cachedResult !== null) {
-    this.useTypesense.set(ProjectListWrapperComponent.cachedResult);
-    return;
-  }
-  this.http.get('/search-api/health').subscribe({
-    next: () => {
-      ProjectListWrapperComponent.cachedResult = true;
-      this.useTypesense.set(true);
-    },
-    error: () => {
-      ProjectListWrapperComponent.cachedResult = false;
-      this.useTypesense.set(false);
-    }
-  });
-}
-```
-
-If Typesense is unreachable the component renders the legacy `ProjectListComponent` instead.
-The static `cachedResult` avoids re-checking on every navigation within a session.
+Both use a **static `cachedResult`** so only one health check fires per page session (survives component destroy/recreate, cleared only on page reload).
 
 ### TypesenseService — Shared Client + Cache
 
-`TypesenseService` (`src/app/services/typesense.service.ts`) is a singleton (`providedIn: 'root'`) 
-that:
+`TypesenseService` (`src/app/services/typesense.service.ts`) is a singleton (`providedIn: 'root'`) that:
 
-1. **Caches the Typesense HTTP connection pool** — prevents the ~3 s cold-start per navigation
-2. **Stores the last search results** for stale-while-revalidate display on remount
-3. **Stores the last facet items** per attribute for stale-while-revalidate filter rendering
+1. **Caches the Typesense HTTP connection pool** — prevents cold-start per navigation
+2. **Stores the last search results** per index alias for stale-while-revalidate
+3. **Stores the last facet items** per `(index, attribute)` pair
 
 ```typescript
-// Retrieve cached hits to show instantly on remount (before new search completes)
-const staleHits = this.typesenseService.getLastHits('projects');
+// Retrieve stale hits on remount (shown instantly before fresh search arrives)
+const staleHits = this.typesense.getLastHits('documents');
 this.hits.set(staleHits);
 
-// After search completes, update cache
-this.typesenseService.setLastHits('projects', newHits);
+// After fresh search: update cache
+this.typesense.setLastHits('documents', newHits);
 
-// Facets — per attribute
-const cached = this.typesenseService.getLastFacets('projects', 'type');
-this.typeFacets.set(cached);
-// ...after refinement list callback fires:
-this.typesenseService.setLastFacets('projects', 'type', items);
+// Facets
+const cached = this.typesense.getLastFacets('documents', 'type');
+// After refinement list fires:
+this.typesense.setLastFacets('documents', 'type', items);
 ```
+
+### Config-Driven Facet Pattern
+
+Both document and project search use a `FACET_DEFS` array to drive all facet panels without duplication:
+
+```typescript
+interface FacetDef {
+  attribute: string;   // Typesense field name
+  heading: string;     // Sidebar panel heading
+  listType: string;    // MongoDB List._schemaName type for legislation grouping
+  sorter: (a: DisplayItem, b: DisplayItem) => number;
+}
+
+const FACET_DEFS: FacetDef[] = [
+  { attribute: 'type',               heading: 'Type',          listType: 'doctype',      sorter: sortByName },
+  { attribute: 'milestone',          heading: 'Milestone',     listType: 'label',        sorter: sortByName },
+  { attribute: 'documentAuthorType', heading: 'Author Type',   listType: 'author',       sorter: sortByName },
+  { attribute: 'projectPhase',       heading: 'Project Phase', listType: 'projectPhase', sorter: sortByPhaseOrder },
+];
+```
+
+Each `FacetDef` drives:
+- A `WritableSignal<DisplayItem[]>` for items
+- A `WritableSignal<Map<string, number>>` for legislation year lookups
+- A `Signal<LegislationGroup[]>` computed that calls `groupByLegislation(..., f.sorter)`
+- A `connectRefinementList` widget registration
+- A single `@for (facet of facetDefs; ...)` loop in the template
+
+### Legislation Year Grouping
+
+Facet options are grouped by the `legislation` field on the corresponding MongoDB List item:
+
+```
+2002 Act Terms
+  ├── Application Review
+  ├── Evaluation
+  └── ...
+2018 Act Terms
+  ├── Application Development and Review
+  └── ...
+(ungrouped — year 0 or unresolved)
+```
+
+`groupByLegislation(items, lookup, sorter)` buckets items by year using a `Map<string, number>` lookup built from `configService.lists`. Groups render in `LEG_ORDER = [2002, 2018, 1996]` order.
+
+### Project Phase Sort Order
+
+`sortByPhaseOrder` sorts phases by canonical `PHASE_ORDER` (2002 Act phases first, then 2018), matching the mongo list `listOrder` field. Unknown phases fall back to alphabetical at the end. The same `PHASE_ORDER` array is defined in both `TypesenseProjectSearchComponent` and `TypesenseDocumentSearchComponent`.
 
 ### Stale-While-Revalidate in Refinement Lists
 
-When `connectRefinementList` fires with an empty `items` array on initial mount (before the
-first search response arrives), skip the update if the master map already has cached data — 
-otherwise the cached facets are zeroed out:
+When `connectRefinementList` fires with an empty `items` array on initial mount (before the first search response), skip the update if the master map already has cached data:
 
 ```typescript
 connectRefinementList(renderOptions => {
-  const { items } = renderOptions;
-  // Guard: skip empty initial callback if we have cached data
-  if (items.length === 0 && this.masterRegion.size > 0) return;
-
-  // Merge new items with master map (preserves counts for deselected items)
-  items.forEach(item => this.masterRegion.set(item.value, item));
-  // Write back to cache
-  this.typesenseService.setLastFacets('projects', 'region', [...this.masterRegion.values()]);
-  this.regionFacets.set([...this.masterRegion.values()]);
-});
+  this.refineFns[f.attribute] = renderOptions.refine;
+  if (renderOptions.items.length === 0 && this.facetMasters[f.attribute].size > 0) return;
+  this.zone.run(() => {
+    this.facetItems[f.attribute].set(mergeItems(this.facetMasters[f.attribute], renderOptions.items, f.sorter));
+    this.typesense.setLastFacets(INDEX_NAME, f.attribute, renderOptions.items);
+  });
+})({ attribute: f.attribute, operator: 'or', limit: 100 })
 ```
-
-### Filter Loading Spinner
-
-`TypesenseProjectSearchComponent` exposes a `filtersLoaded` signal. The filter sidebar shows
-a spinner until the first real facet data arrives:
-
-```html
-@if (!filtersLoaded()) {
-  <div class="d-flex justify-content-center py-3">
-    <div class="spinner-border text-primary" role="status"></div>
-  </div>
-}
-<div [class.d-none]="!filtersLoaded()">
-  <!-- filter sections -->
-</div>
-```
-
-`filtersLoaded` is set to `true` either from the cached facets in the constructor
-(instant on back-navigation) or after the first real search response.
 
 ## Configuration
 
@@ -247,6 +286,14 @@ HTTP Basic Auth on all locations, which causes a browser login dialog.
 The `/search-api` proxy target is pointed at the dev cluster rproxy instead of a direct
 port-forward. Set `TYPESENSE_SEARCH_HOST` to `/search-api` in production (rproxy has no
 basic auth there) or use a port-forward in local dev.
+
+### Facet items show raw ObjectIds (e.g. `5e1678b5671c58bddc5cdb57`)
+
+The indexed document has a `type/milestone/projectPhase/documentAuthorType` value pointing to a deleted List item (orphaned reference). The `resolve()` function in `transform.js` suppresses any 24-character hex string not found in `listLookup` — raw IDs indicate the lookup was stale or the document was indexed before the fix.
+
+To repair:
+1. Verify `listLookup` is healthy: check `List lookup loaded: N entries` in the full-sync log — should be ≥ 50
+2. Re-index the affected documents or run a full sync
 
 ### Filter facets blank on back-navigation
 

@@ -319,3 +319,129 @@ oc create job typesense-fullsync-manual \
 # Watch progress
 oc logs -f job/typesense-fullsync-manual -n 6cdc9e-{env}
 ```
+
+---
+
+## Search Popularity Ranking
+
+Search results can be ranked by a 30-day rolling popularity score derived from
+real user interactions tracked via penguin-analytics. This keeps stale or
+historic documents from permanently outranking newer content.
+
+### How It Works
+
+```mermaid
+flowchart LR
+    Browser["eagle-public\nbrowser"] -- "Search Result Clicked\nSearch Download Clicked" --> Penguin["penguin-analytics\nTimescaleDB"]
+    Penguin -- "nightly SQL query\n(30-day window)" --> Script["popularity-sync.js\n3 AM CronJob"]
+    Script -- "PATCH popularity field\naction: update" --> Typesense["Typesense\nprojects / documents"]
+    Typesense -- "sort_by: popularity:desc" --> Browser
+```
+
+1. **eagle-public** sends `Search Result Clicked` and `Search Download Clicked` events to penguin-analytics via the existing getanalytics.io pipeline.
+2. `popularity-sync.js` runs nightly at **3 AM** (one hour after the full re-index at 2 AM).
+3. It queries penguin for the past 30 days of events and computes a weighted score per document/project.
+4. It batch-patches the live Typesense collections using `action: update` — only the `popularity` field is changed; all other fields remain untouched.
+
+### Scoring Weights
+
+| Event | Weight | Rationale |
+|-------|--------|-----------|
+| `Search Download Clicked` | **3** | Strong intent — user committed to downloading |
+| `Search Result Clicked` (project or document) | **1** | Mild interest |
+
+Scores are the **sum** of weighted events over the 30-day window.  A document
+downloaded 10 times and clicked 5 times gets `popularity = 35`.
+
+### Using Popularity in Sort
+
+Add `popularity:desc` to the `sort_by` parameter in a Typesense search request to rank popular results higher:
+
+```js
+// In TypesenseService or the search widget params
+sort_by: 'popularity:desc,_text_match:desc,updatedDate:desc'
+```
+
+The field is `int32, optional` — documents with no popularity data sort to the
+bottom (treated as `null < 0`), so new content is not penalised.
+
+### Deployment
+
+**Prerequisites:**
+- penguin-analytics must be deployed in the same OpenShift namespace (or accessible via NetworkPolicy)
+- A `penguin-analytics-db` secret must exist with the DB credentials
+
+```bash
+# Create the secret (per environment)
+oc create secret generic penguin-analytics-db \
+  --from-literal=PENGUIN_DB_HOST=penguin-analytics-database \
+  --from-literal=PENGUIN_DB_PORT=5432 \
+  --from-literal=PENGUIN_DB_NAME=analytics \
+  --from-literal=PENGUIN_DB_USER=analytics_user \
+  --from-literal=PENGUIN_DB_PASSWORD=<password> \
+  -n 6cdc9e-{env}
+```
+
+**Enable in Helm values:**
+
+```yaml
+# helm/typesense/values-{env}.yaml
+popularity:
+  enabled: true
+  windowDays: 30   # Tune as needed
+```
+
+**Run manually:**
+
+```bash
+# Trigger the CronJob manually
+oc create job typesense-popularity-manual \
+  --from=cronjob/typesense-popularity \
+  -n 6cdc9e-{env}
+
+# Watch progress
+oc logs -f job/typesense-popularity-manual -n 6cdc9e-{env}
+```
+
+Expected output:
+```
+Starting popularity sync: 2026-04-20T03:00:01.234Z
+  Window: 30 days
+Querying penguin-analytics for click scores...
+  Found 142 scored documents/projects
+  Projects to update: 38
+  Documents to update: 104
+Patching "projects"... 38 patched, 0 failed
+Patching "documents"... 104 patched, 0 failed
+Popularity sync complete: 2026-04-20T03:00:04.891Z
+```
+
+### Tuning
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `POPULARITY_WINDOW_DAYS` | `30` | Rolling window for score aggregation |
+| `POPULARITY_BATCH_SIZE` | `100` | Documents per Typesense update request |
+
+### Troubleshooting
+
+**No popularity data found** — Expected on first run. Events accumulate in
+penguin over time; the first meaningful scores appear after 24–48 hours of
+real traffic.
+
+**Job fails with connection error** — Verify the `penguin-analytics-db` secret
+exists and the `penguin-analytics-database` service is reachable from the
+`6cdc9e-{env}` namespace. Check NetworkPolicy allows egress to the penguin namespace.
+
+**Popularity field missing after re-index** — The full re-index (2 AM) creates
+a fresh collection with no popularity data. The popularity job (3 AM) repopulates
+it. There is a ~1 hour window each night where scores are absent. If this matters,
+reduce `reindex.schedule` to 1 AM or increase the gap.
+
+**Force re-patch without re-indexing:**
+
+```bash
+oc create job typesense-popularity-manual \
+  --from=cronjob/typesense-popularity \
+  -n 6cdc9e-{env}
+```

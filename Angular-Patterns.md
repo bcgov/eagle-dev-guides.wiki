@@ -66,21 +66,23 @@ In templates:
 
 ## Loading State — Services Own It, Components Read It
 
-`LoadingStateService` is the single source of truth. Only services call `startLoading` /
-`stopLoading`. Components observe state but never write it.
+`LoadingStateService` is the single source of truth. Services manage loading lifecycle
+via the `withLoading` operator from `shared/utils/rxjs-operators`. Components observe
+state but never write it.
 
 ```typescript
-// ✅ Service — owns loading lifecycle
+import { withLoading } from 'app/shared/utils/rxjs-operators';
+
+// ✅ Service — use withLoading (calls startLoading on subscribe, stopLoading on finalize)
 @Injectable({ providedIn: 'root' })
 export class ProjectService {
   private loadingState = inject(LoadingStateService);
 
   getAllFull(): Observable<Project[]> {
-    const id = 'projects-full-page-1';
-    this.loadingState.startLoading(id);
     return this.api.getProjects().pipe(
-      tap(() => this.loadingState.stopLoading(id)),
-      catchError(err => { this.loadingState.stopLoading(id); throw err; })
+      withLoading(this.loadingState, 'projects-full-page-1'),
+      map(res => res.data),
+      catchError(err => this.api.handleError(err))
     );
   }
 }
@@ -91,8 +93,12 @@ export class MapComponent {
   public loading = this.loadingState.getOperationState('projects-full-page-1');
 }
 
+// ❌ Never call startLoading / stopLoading manually in a service
 // ❌ Never call startLoading / stopLoading from a component
 ```
+
+`withLoading` uses `defer()` so `startLoading` fires on **subscription**, not on
+observable construction. This prevents spurious spinners.
 
 Loading operation IDs follow the pattern `<noun>-<qualifier>`, e.g.:
 - `projects-full-page-1`
@@ -317,3 +323,61 @@ connectRefinementList(renderOptions => {
 ```
 
 See [[Typesense Search|Typesense-Search]] for the full integration architecture.
+
+## Chaining Async Dependencies Before Route Params
+
+Some document-tab components need config `lists` metadata **before** they can correctly
+respond to route `queryParamMap` changes. Subscribing to both independently causes a
+double-fetch race: the first fetch fires with an empty `lists` array (producing wrong
+query modifiers), then a second fetch fires once lists arrive — creating a visible pop-in.
+
+**Fix**: Use `take(1) + switchMap` to chain lists → queryParamMap:
+
+```typescript
+import { take, switchMap, takeWhile } from 'rxjs/operators';
+
+constructor() {
+  this.configService.lists.pipe(
+    take(1),              // receive lists once, then move on
+    switchMap(list => {
+      this.lists = list;
+      this.buildFilterArrays(list);
+      this.setFilters();
+      return this.route.queryParamMap; // subscribe to route changes only after lists ready
+    }),
+    takeWhile(() => this.alive)
+  ).subscribe(() => {
+    this.fetchDataWithCurrentParams();
+  });
+}
+```
+
+Applied to: `CertificatesComponent`, `ApplicationComponent`, `AmendmentsComponent`,
+`DocumentsTabComponent`. Each defers its first data fetch until lists are available.
+
+## effect() + untracked() — Breaking Circular Signal Dependencies
+
+An `effect()` that **reads** a signal it also **writes** creates an infinite loop:
+the write re-triggers the effect which reads again which writes again.
+
+Wrap the read in `untracked()` to break the tracked dependency while still accessing
+the current value:
+
+```typescript
+import { effect, untracked } from '@angular/core';
+
+constructor() {
+  effect(() => {
+    const results = this.tableSignal(); // ✅ tracked — effect re-runs when this changes
+
+    if (results) {
+      // ❌ Don't read tableData() here — creates circular dependency
+      // const current = this.tableData();
+
+      // ✅ untracked() reads current value without registering a new dependency
+      const current = untracked(() => this.tableData());
+
+      this.tableData.set(buildFrom(current, results)); // writing is fine
+    }
+  });
+}

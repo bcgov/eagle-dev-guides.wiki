@@ -176,6 +176,7 @@ Both use a **static `cachedResult`** so only one health check fires per page ses
 1. **Caches the Typesense HTTP connection pool** — prevents cold-start per navigation
 2. **Stores the last search results** per index alias for stale-while-revalidate
 3. **Stores the last facet items** per `(index, attribute)` pair
+4. **Provides direct REST methods** for data fetching outside of InstantSearch widgets
 
 ```typescript
 // Retrieve stale hits on remount (shown instantly before fresh search arrives)
@@ -190,6 +191,67 @@ const cached = this.typesense.getLastFacets('documents', 'type');
 // After refinement list fires:
 this.typesense.setLastFacets('documents', 'type', items);
 ```
+
+### TypesenseService REST Methods
+
+In addition to the InstantSearch adapter (used for the unified search and document search
+widgets), `TypesenseService` exposes direct REST methods for data that doesn't need faceting
+or pagination widgets. These use Angular's `HttpClient` via a private `searchCollection()`
+helper rather than the `typesense-instantsearch-adapter`.
+
+| Method | Collection | Used by | Notes |
+|--------|-----------|---------|-------|
+| `getTopActivities(n)` | `activities` | `HomeComponent` | Home page recent activities |
+| `getAllProjects()` | `projects` | `ProjectsComponent` | Full project list for map; paginates at 250/page |
+| `getFeaturedDocuments(projId)` | `documents` | *(removed — MongoDB used instead)* | MongoDB is authoritative for `isFeatured` |
+| `getProjectActivities(projId, page, size, sort, kw)` | `activities` | `ProjectActivitesComponent` | Activities tab with keyword search |
+| `getProjectSuggestions(query)` | `projects` | `ProjlistFiltersComponent` | Autocomplete dropdown on map filter |
+
+**When to use REST methods vs InstantSearch**:
+- **REST methods**: Fetching data that renders as a table or list with no faceting widgets (e.g. project activities, featured docs, home page feed)
+- **InstantSearch adapter**: Faceted search with refinement lists, pagination widgets, and highlight rendering (unified search, document search)
+
+**`searchCollection` private helper**:
+
+```typescript
+// All REST methods delegate to this — builds the Typesense URL from config
+private searchCollection(collection: string, params: Record<string, string>): Observable<any> {
+  const config = this.configService.config();
+  const apiKey = config.TYPESENSE_SEARCH_KEY || '';
+  const baseUrl = this.buildSearchUrl(); // handles path-only vs absolute URL
+  return this.http.get<any>(
+    `${baseUrl}/collections/${collection}/documents/search?${new URLSearchParams(params)}`,
+    { headers: { 'X-TYPESENSE-API-KEY': apiKey } }
+  );
+}
+```
+
+**Date fields**: Typesense stores dates as Unix seconds (int64). multiply by 1000 before
+passing to Angular's `DatePipe` or `new Date()`.
+
+### Project Name Autocomplete
+
+`getProjectSuggestions(query)` drives the autocomplete dropdown on the map/list filter
+input. It fetches up to 250 matching project IDs for accurate marker filtering, but
+the dropdown shows the top 5. The matched IDs are stored in `FilterStateService` via
+`updateSuggestionIds()` so `ProjectFilterService` can filter map markers using
+Typesense's fuzzy match rather than a simple substring comparison.
+
+```typescript
+// ProjlistFiltersComponent
+this.search$.pipe(
+  debounceTime(120),
+  distinctUntilChanged(),
+  switchMap(q => this.typesenseService.getProjectSuggestions(q).pipe(catchError(() => of([])))),
+).subscribe(results => {
+  this.suggestions.set(results);
+  this.filterState.updateSuggestionIds(results.map(r => r.id));
+});
+```
+
+`FilterStateService.typesenseSuggestionIdsFilter()` returns:
+- `null` — no active text search (substring fallback in use)
+- `string[]` — Typesense results; `ProjectFilterService` checks `ids.includes(project._id)`
 
 ### Config-Driven Facet Pattern
 

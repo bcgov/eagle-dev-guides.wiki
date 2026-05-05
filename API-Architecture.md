@@ -327,6 +327,136 @@ $match → $sort → $limit(4) → $lookup → $lookup → ...
 $match → $lookup(all 2,400 docs) → $sort → $limit(4)
 ```
 
+## Materialized Views
+
+Eagle-api pre-computes expensive aggregations on a schedule and caches results in a dedicated `materialized_views` MongoDB collection. Frontends read from this collection instead of running live aggregations across millions of documents.
+
+### Architecture
+
+```
+CronJob (Kubernetes, eagle-api image)
+  └─ worker/matview-worker.js
+       └─ direct MongoDB connection (no HTTP)
+            └─ api/materialized_views/updateViews.js
+                 └─ 15 report files → bulkWrite (replaceOne + upsert)
+                 └─ collection: materialized_views
+```
+
+The CronJob runs the worker directly — it does not call the API over HTTP. This prevents view rebuilds from consuming API server resources or being affected by API restarts.
+
+### Run Subsets
+
+The `SUBSET` environment variable controls which views to rebuild:
+
+| SUBSET | Views | CronJob schedule |
+|--------|-------|-----------------|
+| `hot` | `projectInfo`, `projectStatsFull`, `organizations`, `contactDetails` | Every 5 min |
+| `cold` | All other views (timestamp-tracked or fixed-window) | Every 30 min |
+| `all` | Everything | On-demand only |
+
+### Distributed Run Lock
+
+A MongoDB document in the `runLock` collection prevents concurrent runs:
+
+```json
+{
+  "lockId": "hot",
+  "lockedAt": "2026-05-05T12:00:00Z",
+  "lockedBy": "eagle-api-abc123-pod",
+  "lastRun": {
+    "completedAt": "2026-05-05T11:55:02Z",
+    "durationMs": 34210,
+    "succeeded": ["projectInfo", "projectStatsFull", "organizations", "contactDetails"],
+    "failed": []
+  }
+}
+```
+
+- Lock expires after **60 minutes** (stale threshold) — protects against crashed pods
+- `forceRelease` breaks a stale lock immediately
+- `lastRun` is written on every completion (success or failure)
+
+### Management Endpoints
+
+Both endpoints require a Keycloak Bearer token.
+
+**GET `/api/materialized-views/status`** — Returns lock state + `lastRun` for each subset:
+
+```json
+{
+  "hot":  { "locked": false, "lastRun": { "completedAt": "...", "durationMs": 34210, "succeeded": [...], "failed": [] } },
+  "cold": { "locked": false, "lastRun": { ... } },
+  "all":  { "locked": false, "lastRun": null }
+}
+```
+
+**POST `/api/materialized-views/refresh`** — Trigger a manual rebuild:
+
+```json
+{ "subset": "hot", "force": false }
+```
+
+Set `force: true` to override a stuck lock. Returns `202 Accepted` immediately; run happens in background.
+
+### bulkWrite Pattern
+
+Each report file writes results with `replaceOne + upsert`:
+
+```js
+await collection.bulkWrite(
+  docs.map(doc => ({
+    replaceOne: {
+      filter: { _id: doc._id },
+      replacement: doc,
+      upsert: true
+    }
+  }))
+);
+```
+
+This eliminates the duplicate-document growth that occurred with the previous `insertMany` pattern.
+
+### MongoDB Indexes (audit collection)
+
+Two indexes support the cold view aggregations over the 41M-document `audit` collection:
+
+| Index | Fields |
+|-------|--------|
+| `objId_1` | `{ objId: 1 }` |
+| `action_1_objId_1` | `{ action: 1, objId: 1 }` |
+
+Apply to a new environment:
+
+```js
+db.audit.createIndex({ objId: 1 });
+db.audit.createIndex({ action: 1, objId: 1 });
+```
+
+### Troubleshooting
+
+**Stuck lock** — run is in progress but pod crashed:
+
+```bash
+# Check lock state
+curl -H "Authorization: Bearer $TOKEN" https://.../api/materialized-views/status
+
+# Force release and re-run
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"subset":"hot","force":true}' \
+  https://.../api/materialized-views/refresh
+```
+
+**Worker not starting** — check CronJob logs:
+
+```bash
+oc get cronjobs -n 6cdc9e-dev
+oc create job matview-hot-manual --from=cronjob/eagle-cron-hot -n 6cdc9e-dev
+oc logs -l job-name=matview-hot-manual -n 6cdc9e-dev -f
+```
+
+Expected first log line: `[matview-worker] starting: subset=hot`
+
 ## Related Pages
 
 - [[Configuration Management|Configuration-Management]] - ConfigService pattern and environment variables

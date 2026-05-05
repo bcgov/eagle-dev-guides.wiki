@@ -350,22 +350,23 @@ The `SUBSET` environment variable controls which views to rebuild:
 
 | SUBSET | Views | CronJob schedule |
 |--------|-------|-----------------|
-| `hot` | `projectInfo`, `projectStatsFull`, `organizations`, `contactDetails` | Every 5 min |
-| `cold` | All other views (timestamp-tracked or fixed-window) | Every 30 min |
+| `hot` | `projectInfo`, `projectStatsFull`, `organizations`, `contactDetails` | Every 30 min (`*/30 * * * *`) |
+| `cold` | All other views (timestamp-tracked or fixed-window) | Daily at 2 AM UTC (`0 2 * * *`) |
 | `all` | Everything | On-demand only |
 
 ### Distributed Run Lock
 
-A MongoDB document in the `runLock` collection prevents concurrent runs:
+A MongoDB document in the `_system_locks` collection prevents concurrent runs. Lock acquisition is **atomic** via `findOneAndUpdate` — only one pod wins even under simultaneous CronJob starts (E11000 duplicate key on the losing pod returns false immediately):
 
 ```json
 {
-  "lockId": "hot",
-  "lockedAt": "2026-05-05T12:00:00Z",
-  "lockedBy": "eagle-api-abc123-pod",
+  "_id": "mat_view_hot",
+  "running": false,
+  "startedAt": "2026-05-05T12:00:00Z",
+  "hostname": "eagle-cron-hot-abc123-pod",
   "lastRun": {
-    "completedAt": "2026-05-05T11:55:02Z",
-    "durationMs": 34210,
+    "completedAt": "2026-05-05T12:00:18Z",
+    "durationMs": 18437,
     "succeeded": ["projectInfo", "projectStatsFull", "organizations", "contactDetails"],
     "failed": []
   }
@@ -456,6 +457,13 @@ oc logs -l job-name=matview-hot-manual -n 6cdc9e-dev -f
 ```
 
 Expected first log line: `[matview-worker] starting: subset=hot`
+
+**Worker cannot connect to MongoDB (timeout)** — NetworkPolicy on `eagle-api-mongodb` only allows ingress from pods with label `role: api-eagle-epic`. CronJob pod template must include this label. Verify:
+
+```bash
+oc get cronjob eagle-cron-hot -n 6cdc9e-dev -o jsonpath='{.spec.jobTemplate.spec.template.metadata.labels}'
+# Must contain: {"app":"eagle-cron-hot","role":"api-eagle-epic"}
+```
 
 ## Related Pages
 

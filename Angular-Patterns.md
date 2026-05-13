@@ -1,6 +1,8 @@
 # Angular Patterns
 
-Codified patterns for eagle-public (Angular 21, standalone components, signals).
+Codified patterns for eagle-public and eagle-admin (Angular 21, standalone components, signals).
+
+Both apps share these patterns. eagle-admin adopted them during the modernization refactor (branch `fix/document-detail-navigation`). Where a pattern is app-specific, it is noted inline.
 
 ## Constructor-First API Calls
 
@@ -381,3 +383,68 @@ constructor() {
     }
   });
 }
+```
+
+## eagle-admin Service Architecture
+
+eagle-admin uses a two-layer service pattern:
+
+### Domain Services (Business Logic Layer)
+
+Each domain has a single service that owns loading state, toast notifications, caching,
+and business logic:
+
+- `ProjectService` — project CRUD, enrichment (project lead / EPD lookup)
+- `DocumentService` — document listing, upload, move, publish
+- `CommentPeriodService` — comment period management
+- `CommentService` — public comment moderation
+- `DecisionService` — decision records
+- `OrgService` — organization management
+- `SearchService` — search queries
+
+### ApiService (HTTP Layer)
+
+A single `ApiService` handles raw HTTP (`get`/`post`/`put`/`delete`/`head`) plus
+`buildValues()` for query-string construction. Domain services inject `ApiService`
+for HTTP calls; components inject domain services only.
+
+```
+Component → DomainService → ApiService → eagle-api
+              ↓
+         LoadingState / ToastService
+```
+
+### takeUntilDestroyed Pattern (eagle-admin)
+
+eagle-admin uses `takeUntilDestroyed(DestroyRef)` instead of manual `Subject`+`ngOnDestroy`:
+
+```typescript
+import { DestroyRef, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
+export class MyComponent {
+  private destroyRef = inject(DestroyRef);
+
+  constructor() {
+    this.service.getData()
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(data => this.data.set(data));
+  }
+}
+```
+
+No `ngOnDestroy` or `Subject` boilerplate needed. Angular cleans up on component destroy.
+
+### ToastService (eagle-admin)
+
+Replaces Angular Material `MatSnackBar`. Provides consistent success/error notifications:
+
+```typescript
+private toast = inject(ToastService);
+
+this.toast.success('Document published');
+this.toast.error('Upload failed');
+```
+
+Toast container uses `ngb-toast` from ng-bootstrap. One `<app-toast-container>` lives
+in the root app component.

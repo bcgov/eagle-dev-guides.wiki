@@ -359,4 +359,31 @@ Contact a code owner (@tom0827, @Ckoelewyn, @tolkamps1, @danieltruong) to be add
 
 - [[Architecture Overview|Architecture-Overview]] - How the system works
 - [[Deployment Pipeline|Deployment-Pipeline]] - How to deploy changes
+- [[Typesense Search|Typesense-Search]] - Search architecture and configuration
 - [[Troubleshooting]] - Common issues
+
+## Typesense Search
+
+eagle-public uses Typesense for full-text search. All queries are proxied through eagle-api — **no API key is needed in the browser**.
+
+### Option 1: Point at a deployed environment (recommended)
+
+Set `configEndpoint = true` in `src/env.js` and point `API_LOCATION` at a deployed env. The Angular dev proxy forwards `/api` to that environment, including the Typesense proxy endpoints:
+
+```js
+window.__env.configEndpoint = true;
+window.__env.API_LOCATION = 'https://eagle-dev.apps.silver.devops.gov.bc.ca';
+```
+
+### Option 2: Run eagle-api locally with Typesense port-forward
+
+If running eagle-api locally, set the Typesense env vars and port-forward:
+
+```bash
+export TYPESENSE_HOST=localhost
+export TYPESENSE_PORT=8108
+export TYPESENSE_SEARCH_KEY=<search-only-key-from-secret>
+oc port-forward svc/typesense-typesense 8108:8108 -n 6cdc9e-dev
+```
+
+> **No `TYPESENSE_SEARCH_KEY`** is needed in eagle-public's `env.js`. The key stays server-side in eagle-api.

@@ -1,11 +1,12 @@
 # Typesense Search
 
-Full-text search for eagle-public powered by [Typesense](https://typesense.org/). Two indexes are maintained:
+Full-text search for eagle-public powered by [Typesense](https://typesense.org/). Three indexes are maintained:
 
 | Index | Collection alias | Frontend component |
 |-------|------------------|--------------------|
 | Projects | `projects` | `TypesenseProjectSearchComponent` |
 | Documents | `documents` | `TypesenseDocumentSearchComponent` |
+| PDF Content | `document_chunks` | `SearchDocumentChunkCardComponent` (unified search) |
 
 ## Architecture
 
@@ -15,11 +16,17 @@ flowchart TB
         MongoDB[("MongoDB\nepic collection")]
         FullSync["typesense-sync/full-sync.js\nNightly full rebuild"]
         ChangeStream["typesense-sync/index.js\nChange stream listener"]
+        ContentExtract["typesense-sync/content-extract.js\nPDF extraction CronJob (every 2h)"]
         Config["typesense-sync/config.js\nShared buildMongoUri()"]
+        Proxy["typesenseProxy.js\nServer-side search gateway"]
     end
 
     subgraph Typesense["typesense (Helm chart)"]
         TSNode["Typesense node\nPort 8108"]
+    end
+
+    subgraph NRS["External"]
+        ObjectStore[("NRS Object Store\nnrs.objectstore.gov.bc.ca")]
     end
 
     subgraph eagle-public["eagle-public (browser)"]
@@ -32,13 +39,16 @@ flowchart TB
 
     MongoDB --> FullSync
     MongoDB --> ChangeStream
-    FullSync -->|projects + documents| TSNode
-    ChangeStream -->|projects + documents| TSNode
-    ProjWrapper -->|GET /search-api/health| TSNode
-    DocWrapper -->|GET /search-api/health| TSNode
+    FullSync -->|projects + documents + chunks| TSNode
+    ChangeStream -->|projects + documents + chunks| TSNode
+    ContentExtract -->|download PDFs| ObjectStore
+    ContentExtract -->|insert DocumentChunks| MongoDB
+    ProjWrapper -->|checkHealth via proxy| Proxy
+    DocWrapper -->|checkHealth via proxy| Proxy
     ProjSearch --> Service
     DocSearch --> Service
-    Service -->|search requests| TSNode
+    Service -->|GET /api/public/typesense/...\nno API key in browser| Proxy
+    Proxy -->|inject role filter + forward| TSNode
 ```
 
 ## How Records Are Kept in Sync
@@ -49,8 +59,8 @@ Runs as a Kubernetes `CronJob` in the same namespace. Rebuilds the Typesense `pr
 collection from scratch each night:
 
 1. Creates a new collection with a timestamped alias (e.g. `projects_20260407_0200`)
-2. Streams all `Project` documents from MongoDB
-3. Transforms each document via `transform.js` (flattens nested fields, converts centroid)
+2. Streams **all non-deleted** `Project` documents from MongoDB (see [Access Control](#access-control) — `isDeleted` is the only filter; `allowed_roles` controls visibility at query time)
+3. Transforms each document via `transform.js` (flattens nested fields, converts centroid, sets `allowed_roles`)
 4. Switches the `projects` alias to the new collection atomically
 5. Drops the old collection
 
@@ -61,8 +71,8 @@ field changes. The alias swap is zero-downtime.
 
 Runs as a `Deployment` (always-on). Consumes a MongoDB replica set change stream:
 
-- `insert` → upsert document in Typesense
-- `update` / `replace` → upsert transformed document
+- `insert` → upsert document in Typesense (all non-deleted docs, regardless of `read`)
+- `update` / `replace` → upsert transformed document (re-evaluates `allowed_roles` from `doc.read`)
 - `delete` → remove from Typesense
 
 **Requires** MongoDB in replica set mode (enforced by the eagle-api Helm chart's
@@ -104,6 +114,18 @@ Key transformations:
 - `project` ObjectId resolved to `projectName` via `projectLookup`
 - Unresolvable ObjectId refs (deleted List items) are **suppressed** — regex `/^[0-9a-f]{24}$/i` detects orphaned IDs and returns `undefined` instead of indexing raw hex strings
 
+### DocumentChunk transform (`transformDocumentChunk`)
+
+`transformDocumentChunk(doc)` converts a MongoDB `DocumentChunk` record. Minimal transform — most fields already denormalized during extraction:
+
+- `id` built as `${documentId}_chunk_${chunkIndex}_p${pageNumber}` — deterministic for upsert
+- `documentId` and `projectId` stored as hex strings (not ObjectIds) for Typesense faceting
+- `datePosted` converted to Unix seconds if present
+- `allowed_roles` set from `doc.read` via `extractRoles()` (defaults to `['sysadmin']` — fail-closed)
+- Returns `null` if `documentId` or `content` is missing (skip record)
+
+For extraction details, see [[Document Content Search]].
+
 ### List Lookup (`buildListLookup`)
 
 ```javascript
@@ -137,6 +159,99 @@ function parseCentroid(c) {
 }
 ```
 
+## Access Control
+
+Typesense holds **all non-deleted documents** regardless of publication status. Access control is enforced at query time via server-side role filter injection in `typesenseProxy.js` — the browser never receives any Typesense API key.
+
+### `allowed_roles` Field
+
+Every document in every collection carries an `allowed_roles: string[]` facet field. It is populated from `doc.read` by `extractRoles()` in `transform.js`:
+
+```javascript
+function extractRoles(doc) {
+  if (Array.isArray(doc.read) && doc.read.length > 0) return doc.read;
+  return ['sysadmin']; // fail-closed — docs without read array are admin-only
+}
+```
+
+| `doc.read` value | `allowed_roles` result |
+|------------------|------------------------|
+| `['public']` | `['public']` |
+| `['sysadmin', 'admin', 'staff', 'public']` | `['sysadmin', 'admin', 'staff', 'public']` |
+| absent / empty | `['sysadmin']` (fail-closed) |
+| `['sysadmin', 'staff']` (unpublished) | `['sysadmin', 'staff']` |
+
+> **Important**: The default was changed from `['public']` to `['sysadmin']` as a security fix. Documents without a `read` array (legacy data, migration bugs) are now invisible to public users. Run a full-sync after deploying this change.
+
+### Server-Side Proxy (`typesenseProxy.js`)
+
+All search queries route through eagle-api. The browser talks to `/api/public/typesense/*` (no JWT) or `/api/typesense/*` (JWT for staff). The proxy:
+
+1. **Extracts roles** from the JWT (`realm_access.roles`) or defaults to `['public']` for unauthenticated requests
+2. **Builds a role filter**: `allowed_roles:=[public]` (or `allowed_roles:=[public,staff,sysadmin]` for authenticated users)
+3. **Sanitizes client filter_by** — strips `allowed_roles` and any unknown filter keys
+4. **Prepends role filter** to the sanitized client filter
+5. **Forwards to Typesense** using the search-only key (server-side only)
+6. **Strips `allowed_roles`** from every hit document in the response
+
+```mermaid
+sequenceDiagram
+    participant Browser as eagle-public (browser)
+    participant Proxy as eagle-api (typesenseProxy)
+    participant TS as Typesense
+
+    Browser->>Proxy: GET /api/public/typesense/collections/projects/documents/search?q=mine
+    note right of Proxy: No JWT → roles = ['public']
+    Proxy->>Proxy: Build filter: allowed_roles:=[public]
+    Proxy->>Proxy: Sanitize client filter_by, prepend role filter
+    Proxy->>TS: GET /collections/projects/documents/search?q=mine&filter_by=allowed_roles:=[public]
+    note right of TS: X-TYPESENSE-API-KEY header<br/>(search-only key, server-side only)
+    TS-->>Proxy: results (includes allowed_roles in docs)
+    Proxy->>Proxy: Strip allowed_roles from every hit
+    Proxy-->>Browser: clean results (no allowed_roles, no key)
+```
+
+### Proxy Endpoints
+
+| Method | Path | Auth | Handler |
+|--------|------|------|---------|
+| GET | `/api/public/typesense/health` | None | `publicHealth` |
+| GET | `/api/public/typesense/collections/{collection}/documents/search` | None | `publicCollectionSearch` |
+| GET | `/api/typesense/collections/{collection}/documents/search` | JWT | `protectedCollectionSearch` |
+| POST | `/api/public/typesense/multi_search` | None | `publicMultiSearch` |
+| POST | `/api/typesense/multi_search` | JWT | `protectedMultiSearch` |
+
+### Filter Sanitization
+
+Client-supplied `filter_by` is validated against an allowlist:
+
+```javascript
+const ALLOWED_FILTER_KEYS = new Set([
+  'milestone', 'type', 'documentAuthorType', 'projectPhase', 'legislation',
+  'documentSource', 'region', 'status', 'currentPhaseName', 'eacDecision',
+  'sector', 'projectId', 'documentId', 'datePostedStart', 'datePostedEnd',
+  'active', 'isFeatured', 'pinned', 'complianceAndEnforcement',
+]);
+
+const FORBIDDEN_FILTER_KEYS = new Set(['allowed_roles']);
+```
+
+Unknown keys are dropped with a warning log. `allowed_roles` from client is always stripped — the server-injected role filter is the only source of truth.
+
+### Why Server-Side Proxy (Not Scoped Keys)?
+
+The previous approach sent a scoped API key to the browser. While Typesense enforces scoped key filters cryptographically, the proxy approach is strictly better:
+
+- **No key in the browser** — zero attack surface for key extraction or replay
+- **Server-side filter injection** — impossible for client to bypass role filtering
+- **Simpler client code** — no key management, no expiry handling, no fallback paths
+- **Single enforcement point** — all security logic in one controller
+- **`allowed_roles` stripped** — response never reveals permission metadata
+
+### Key Endpoint (Deprecated)
+
+The `/api/public/search/key` endpoint still exists but is no longer used by eagle-public. It may be removed in a future release. The static `TYPESENSE_SEARCH_KEY` is no longer served via `/api/config` to the browser.
+
 ## Helm Deployment
 
 Typesense is deployed as a separate Helm chart in `helm/typesense/`. It runs in the same
@@ -151,11 +266,117 @@ helm upgrade --install typesense ./helm/typesense \
 # Deploy eagle-api with Typesense env vars
 helm upgrade --install eagle-api ./helm/eagle-api \
   -f ./helm/eagle-api/values-{env}.yaml \
-  --set secrets.typesenseApiKey=<key>
+  --set secrets.typesenseApiKey=<admin-key> \
+  --set secrets.typesenseSearchKey=<search-only-key>
 ```
 
 The `typesense-sync` CronJob and Deployment are included in the `helm/eagle-api` chart and
 share the same secrets.
+
+### Required OpenShift Secret
+
+The `typesense-api-key` secret must contain both keys:
+
+```bash
+oc create secret generic typesense-api-key \
+  --from-literal=TYPESENSE_API_KEY=<admin-key> \
+  --from-literal=TYPESENSE_SEARCH_KEY=<search-only-key> \
+  -n 6cdc9e-{env}
+```
+
+`TYPESENSE_API_KEY` — admin key used by `typesense-sync` for write operations.
+`TYPESENSE_SEARCH_KEY` — search-only key used by `typesenseProxy.js` to forward queries. **Never exposed to the browser.**
+
+## Key Provisioning
+
+Two keys are required per environment:
+
+| Key | Purpose | Where it lives |
+|-----|---------|----------------|
+| `TYPESENSE_API_KEY` | Admin — typesense-sync write ops | `typesense-api-key` secret, Typesense keystore (auto, built-in) |
+| `TYPESENSE_SEARCH_KEY` | Search-only — used by `typesenseProxy.js` to forward queries | `typesense-api-key` secret, Typesense keystore (**must be registered**) |
+
+### Why `TYPESENSE_SEARCH_KEY` Must Be in the Typesense Keystore
+
+`typesenseProxy.js` sends `TYPESENSE_SEARCH_KEY` in the `X-TYPESENSE-API-KEY` header when forwarding queries. Typesense validates this key against its keystore. If the key is not registered, every proxied query returns `401 Unauthorized`.
+
+### Automated Key Registration (Helm Init Job)
+
+`helm/typesense/templates/search-key-init-job.yaml` is a Helm post-install/post-upgrade hook Job that registers `TYPESENSE_SEARCH_KEY` in Typesense automatically on every deploy.
+
+- **Idempotent**: checks `value_prefix` before registering — skips if prefix already matches
+- **Retries 3 min**: handles Typesense cold-start delays
+- Runs as part of the `Deploy Typesense` GitHub Actions workflow
+
+Enable per environment in `helm/typesense/values-{env}.yaml`:
+
+```yaml
+searchKeyInit:
+  enabled: true
+  image:
+    tag: dev   # or test / prod
+```
+
+### Manual Key Rotation
+
+If the search key is compromised or needs rotation:
+
+```bash
+# 1. Generate new key
+NEW_KEY=$(openssl rand -hex 16)
+
+# 2. Delete old key from Typesense keystore (get id from list first)
+curl -s https://<env-host>/api/typesense/keys \
+  -H "X-TYPESENSE-API-KEY: $TYPESENSE_API_KEY" | python3 -c "
+import sys,json
+for k in json.load(sys.stdin)['keys']:
+    print(k['id'], k.get('description',''), k.get('value_prefix',''))
+"
+curl -s -X DELETE "https://<env-host>/api/typesense/keys/<id>" \
+  -H "X-TYPESENSE-API-KEY: $TYPESENSE_API_KEY"
+
+# 3. Register new key in Typesense keystore
+curl -s -X POST "https://<env-host>/api/typesense/keys" \
+  -H "X-TYPESENSE-API-KEY: $TYPESENSE_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d "{\"description\":\"Search-only key for typesenseProxy\",\"actions\":[\"documents:search\"],\"collections\":[\"*\"],\"value\":\"$NEW_KEY\"}"
+
+# 4. Patch OpenShift secret
+oc patch secret typesense-api-key -n 6cdc9e-<env> --type=json \
+  -p="[{\"op\":\"replace\",\"path\":\"/data/TYPESENSE_SEARCH_KEY\",\"value\":\"$(echo -n $NEW_KEY | base64 -w0)\"}]"
+
+# 5. Restart eagle-api (picks up new secret)
+oc rollout restart deploy/eagle-api -n 6cdc9e-<env>
+
+# 6. Update GitHub secret
+gh secret set TYPESENSE_SEARCH_KEY --repo bcgov/eagle-api --body "$NEW_KEY"
+```
+
+### Two-Place Requirement
+
+Every time `TYPESENSE_SEARCH_KEY` changes, update **both** locations or proxy queries fail:
+
+1. **Typesense keystore** — registered via API (the Helm init job handles this on redeploy)
+2. **OpenShift secret** `typesense-api-key` → eagle-api reads `TYPESENSE_SEARCH_KEY` for proxy forwarding
+
+> **Note**: The browser no longer receives any Typesense key. The rproxy configmap and eagle-public env.js do not contain `TYPESENSE_SEARCH_KEY`.
+
+### Validate Key is Registered
+
+```bash
+ADMIN_KEY=<typesense-api-key>
+ENV_HOST=eagle-dev.apps.silver.devops.gov.bc.ca  # or test / projects.eao.gov.bc.ca
+
+# List registered keys (via oc port-forward or internal access)
+oc port-forward svc/typesense-typesense 8108:8108 -n 6cdc9e-dev
+curl -s "http://localhost:8108/keys" -H "X-TYPESENSE-API-KEY: $ADMIN_KEY" | \
+  python3 -c "import sys,json; [print(k['id'], k.get('value_prefix',''), k.get('description','')) for k in json.load(sys.stdin)['keys']]"
+
+# Test search via proxy (no key needed)
+curl -s "https://$ENV_HOST/api/public/typesense/health"
+curl -s "https://$ENV_HOST/api/public/typesense/collections/projects/documents/search?q=*&query_by=name" | \
+  python3 -c "import sys,json; print('found:', json.load(sys.stdin).get('found'))"
+```
 
 ## eagle-public Integration
 
@@ -163,20 +384,22 @@ share the same secrets.
 
 Both `ProjectListWrapperComponent` (projects) and `SearchWrapperComponent` (documents) share the same pattern:
 
-1. Check `TYPESENSE_ENABLED` config flag and `TYPESENSE_SEARCH_KEY`
-2. GET `/search-api/health` with a 3 s timeout via `firstValueFrom(...pipe(timeout(3000)))`
-3. If healthy → render Typesense component; if not → fallback to legacy component
+1. Check `TYPESENSE_ENABLED` config flag
+2. Call `TypesenseService.checkHealth()` which hits `/api/public/typesense/health`
+3. If healthy → render Typesense component; if health check fails → fallback to legacy component
 
-Both use a **static `cachedResult`** so only one health check fires per page session (survives component destroy/recreate, cleared only on page reload).
+Both use a cached result so only one health check fires per page session.
 
 ### TypesenseService — Shared Client + Cache
 
 `TypesenseService` (`src/app/services/typesense.service.ts`) is a singleton (`providedIn: 'root'`) that:
 
-1. **Caches the Typesense HTTP connection pool** — prevents cold-start per navigation
-2. **Stores the last search results** per index alias for stale-while-revalidate
-3. **Stores the last facet items** per `(index, attribute)` pair
-4. **Provides direct REST methods** for data fetching outside of InstantSearch widgets
+1. **Proxies all queries through eagle-api** — `apiKey: 'proxy'` + adapter pointed at `/api/public/typesense`
+2. **No API key in the browser** — the `'proxy'` string is a dummy; eagle-api uses its own server-side key
+3. **Caches the search adapter** — prevents cold-start per navigation
+4. **Stores the last search results** per index alias for stale-while-revalidate
+5. **Stores the last facet items** per `(index, attribute)` pair
+6. **Provides direct REST methods** for data fetching outside of InstantSearch widgets
 
 ```typescript
 // Retrieve stale hits on remount (shown instantly before fresh search arrives)
@@ -214,14 +437,12 @@ helper rather than the `typesense-instantsearch-adapter`.
 **`searchCollection` private helper**:
 
 ```typescript
-// All REST methods delegate to this — builds the Typesense URL from config
+// All REST methods delegate to this — sends query via eagle-api proxy, no key needed
 private searchCollection(collection: string, params: Record<string, string>): Observable<any> {
-  const config = this.configService.config();
-  const apiKey = config.TYPESENSE_SEARCH_KEY || '';
-  const baseUrl = this.buildSearchUrl(); // handles path-only vs absolute URL
+  const apiPath = this.configService.config().API_PATH || '/api';
   return this.http.get<any>(
-    `${baseUrl}/collections/${collection}/documents/search?${new URLSearchParams(params)}`,
-    { headers: { 'X-TYPESENSE-API-KEY': apiKey } }
+    `${apiPath}/public/typesense/collections/${collection}/documents/search`,
+    { params }
   );
 }
 ```
@@ -320,34 +541,45 @@ connectRefinementList(renderOptions => {
 
 | Variable | Set In | Description |
 |----------|--------|-------------|
-| `TYPESENSE_SEARCH_HOST` | `/api/config` | URL/path for browser → Typesense. Use `/search-api` in production (routed through rproxy). Use `http://localhost:8108` for local dev. |
-| `TYPESENSE_SEARCH_KEY` | `/api/config` | Read-only search API key (safe to expose to browser) |
-| `TYPESENSE_API_KEY` | eagle-api env | Admin API key for typesense-sync writes |
-| `TYPESENSE_HOST` | eagle-api env | Internal Kubernetes hostname for typesense-sync |
+| `TYPESENSE_ENABLED` | `/api/config` | Feature flag — enables Typesense search in eagle-public |
+| `TYPESENSE_API_KEY` | eagle-api env (secret) | Admin API key — typesense-sync write operations only. Never exposed to browser. |
+| `TYPESENSE_SEARCH_KEY` | eagle-api env (secret) | Search-only key — used by `typesenseProxy.js` to forward queries. Never exposed to browser. |
+| `TYPESENSE_HOST` | eagle-api env | Internal Kubernetes hostname for typesense-sync and proxy |
 | `TYPESENSE_PORT` | eagle-api env | Internal port (default `8108`) |
 
 ## Local Development
 
-Typesense does not run in the local `docker-compose.yml` — it lives only on the dev cluster.
-Use `oc port-forward` to reach it locally:
+For local development, eagle-public routes all search queries through eagle-api via the Angular dev proxy (`proxy.conf.js` forwards `/api` to the target). No Typesense port-forward is needed on the frontend side.
+
+eagle-api needs `TYPESENSE_HOST` and `TYPESENSE_SEARCH_KEY` to proxy queries to Typesense:
 
 ```bash
-# Forward dev cluster Typesense to localhost:8108
+# Option 1: Point eagle-api at the dev cluster (set env vars)
+export TYPESENSE_HOST=localhost
+export TYPESENSE_PORT=8108
 oc port-forward svc/typesense-typesense 8108:8108 -n 6cdc9e-dev
 
-# proxy.conf.js routes /search-api → localhost:8108 (already configured)
+# Option 2: Point eagle-public at a deployed env (no local eagle-api needed)
+# In src/env.js:
+#   window.__env.configEndpoint = true;
+#   window.__env.API_LOCATION = 'https://eagle-dev.apps.silver.devops.gov.bc.ca';
 ```
 
-**Do not** route `/search-api` through the dev cluster's rproxy — the rproxy enforces
-HTTP Basic Auth on all locations, which causes a browser login dialog.
+No `TYPESENSE_SEARCH_KEY` or `TYPESENSE_SEARCH_HOST` is needed in eagle-public's `env.js` — the browser never uses any key.
 
 ## Troubleshooting
 
-### Typesense health check returns 401
+### Proxy returns 503
 
-The `/search-api` proxy target is pointed at the dev cluster rproxy instead of a direct
-port-forward. Set `TYPESENSE_SEARCH_HOST` to `/search-api` in production (rproxy has no
-basic auth there) or use a port-forward in local dev.
+`TYPESENSE_SEARCH_KEY` not configured as env var on eagle-api, or Typesense pod is down.
+
+```bash
+# Check env var
+oc exec deploy/eagle-api -n 6cdc9e-{env} -- env | grep TYPESENSE_SEARCH_KEY
+
+# Check Typesense pod
+oc get pods -l app=typesense -n 6cdc9e-{env}
+```
 
 ### Facet items show raw ObjectIds (e.g. `5e1678b5671c58bddc5cdb57`)
 
@@ -360,7 +592,24 @@ To repair:
 ### Filter facets blank on back-navigation
 
 `TypesenseService.lastFacetsCache` is populated per navigation. If blank, the
-port-forward may have died. Restart with `oc port-forward svc/typesense-typesense 8108:8108 -n 6cdc9e-dev`.
+proxy health check may have timed out. Check eagle-api and Typesense pods are running.
+
+### Public search returns unpublished/staff-only documents
+
+Server-side role filter injection may have failed. Check:
+
+1. `typesenseProxy.js` is loaded — `oc logs deploy/eagle-api -n 6cdc9e-{env} | grep TypesenseProxy`
+2. `TYPESENSE_SEARCH_KEY` env var exists on eagle-api pod
+3. `allowed_roles` field is populated on documents — run a full sync if documents were indexed before the `extractRoles` fix
+4. Verify `extractRoles()` defaults to `['sysadmin']` (not `['public']`) — documents without `read` array should be invisible to public
+
+### Scoped key returns 401 on search (deprecated path)
+
+If still using the old scoped key endpoint: parent key not registered in Typesense keystore. Migrate to the server-side proxy — the `/api/public/search/key` endpoint is deprecated.
+
+### Proxy returns 500 on search
+
+`TYPESENSE_SEARCH_KEY` env var missing from eagle-api pod. Add to `typesense-api-key` secret and redeploy.
 
 ### Change stream not receiving updates
 

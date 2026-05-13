@@ -38,10 +38,18 @@ flowchart TB
             TimescaleDB[("TimescaleDB")]
             Typesense[("Typesense")]
         end
+        
+        subgraph Search["Search Sync"]
+            direction TB
+            ChangeStream["Change Stream<br/>(real-time)"]
+            Reindex["Reindex CronJob<br/>(nightly 2 AM)"]
+            ContentExtract["Content Extract CronJob<br/>(every 2h)"]
+        end
     end
     
     subgraph External["External Services"]
         Keycloak["🔐 BC Gov Keycloak<br/>loginproxy.gov.bc.ca"]
+        NRS[("NRS Object Store<br/>nrs.objectstore.gov.bc.ca")]
     end
 
     User --> Route
@@ -60,7 +68,11 @@ flowchart TB
     Admin & API -.->|token validation|Keycloak
     
     API --> MongoDB
-    API -->|sync| Typesense
+    ChangeStream -->|watch epic collection| MongoDB
+    ChangeStream -->|upsert| Typesense
+    Reindex -->|full rebuild| Typesense
+    ContentExtract -->|download PDFs| NRS
+    ContentExtract -->|insert DocumentChunks| MongoDB
     Public -.->|search| Typesense
     Collector --> TimescaleDB
     Metabase --> TimescaleDB
@@ -113,7 +125,8 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
   - `GET /api/config` - Admin app configuration
   - `GET /api/project` - Project data
   - `GET /api/document` - Document management
-- **Search**: [Typesense](Typesense-Search) powers full-text project search. `typesense-sync` (CronJob + change-stream Deployment) keeps the index in sync with MongoDB.
+- **Search**: [Typesense](Typesense-Search) powers full-text search for projects, documents, and PDF content. `typesense-sync` (CronJob + change-stream Deployment) keeps indexes in sync with MongoDB.
+- **Content Search**: [Document Content Search](Document-Content-Search) — separate CronJob extracts text from PDFs every 2h, stores as `DocumentChunk` records in MongoDB, synced to Typesense automatically.
 
 ### penguin-analytics
 
@@ -235,4 +248,6 @@ flowchart LR
 
 - [[Deployment Pipeline|Deployment-Pipeline]] - How code gets deployed
 - [[Helm Charts|Helm-Charts]] - Kubernetes configuration details
+- [[Typesense Search|Typesense-Search]] - Search architecture and sync
+- [[Document Content Search|Document-Content-Search]] - PDF content extraction and search
 - [[Local Development|Local-Development]] - Setting up locally

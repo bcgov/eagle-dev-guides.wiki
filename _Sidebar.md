@@ -18,6 +18,7 @@
 * [[Analytics Architecture|Analytics-Architecture]]
 * [[Angular Patterns|Angular-Patterns]]
 * [[Typesense Search|Typesense-Search]]
+* [[Document Content Search|Document-Content-Search]]
 
 ---
 

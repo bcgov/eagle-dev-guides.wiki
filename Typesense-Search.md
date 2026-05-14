@@ -55,17 +55,20 @@ flowchart TB
 
 ### Nightly Full Sync (`typesense-sync/full-sync.js`)
 
-Runs as a Kubernetes `CronJob` in the same namespace. Rebuilds the Typesense `projects`
-collection from scratch each night:
+Runs as a Kubernetes `CronJob` in the same namespace. Rebuilds all Typesense collections from scratch each night:
 
-1. Creates a new collection with a timestamped alias (e.g. `projects_20260407_0200`)
-2. Streams **all non-deleted** `Project` documents from MongoDB (see [Access Control](#access-control) — `isDeleted` is the only filter; `allowed_roles` controls visibility at query time)
-3. Transforms each document via `transform.js` (flattens nested fields, converts centroid, sets `allowed_roles`)
-4. Switches the `projects` alias to the new collection atomically
-5. Drops the old collection
+1. **Purges orphan collections** — deletes any timestamped collections for each alias prefix left by previous failed syncs (prevents accumulation that causes slow Typesense startup)
+2. Creates a new collection with a timestamped name (e.g. `projects_20260514180753`)
+3. Streams **all non-deleted** documents from MongoDB (see [Access Control](#access-control) — `isDeleted` is the only filter; `allowed_roles` controls visibility at query time)
+4. Transforms each document via `transform.js` (flattens nested fields, converts centroid, sets `allowed_roles` — constrained by parent project visibility)
+5. Switches the alias to the new collection atomically
+6. Drops the old collection
 
-**Why full sync**: Avoids managing partial updates for schema migrations or bulk
-field changes. The alias swap is zero-downtime.
+**Why full sync**: Avoids managing partial updates for schema migrations or bulk field changes. The alias swap is zero-downtime.
+
+**Schemas synced in order**: Document → Project → RecentActivity → ProjectNotification → DocumentChunk
+
+**DocumentChunk note**: With 350K+ chunks on environments where content-extract has run, the DocumentChunk sync takes ~10 minutes. Batch size is 100 (not 500) and heap is capped at 512 MB via `NODE_OPTIONS` to avoid OOM.
 
 ### Real-Time Change Stream (`typesense-sync/index.js`)
 
@@ -603,6 +606,37 @@ Server-side role filter injection may have failed. Check:
 3. `allowed_roles` field is populated on documents — run a full sync if documents were indexed before the `extractRoles` fix
 4. Verify `extractRoles()` defaults to `['sysadmin']` (not `['public']`) — documents without `read` array should be invisible to public
 
+### Unpublished project appears in search results
+
+**Root cause**: The `projects` collection stores **all** non-deleted projects. `allowed_roles` correctly limits access, but Activities and Documents for an unpublished project can still surface the project name via `projectName` field — leaking the project's existence to public search.
+
+**Fix** (`transform.js` @ `61d3cd7`): `constrainToProject(doc, projectLookup)` is called in `transformDocument` and `transformDocumentChunk`. It sets `allowed_roles` to the intersection of the document's own roles and the parent project's roles. If the project is unpublished (roles do not include `public`), the document is also hidden from public search regardless of its own `read` array.
+
+```javascript
+// transform.js — constrainToProject enforces parent project visibility
+function constrainToProject(doc, projectLookup) {
+  const project = projectLookup.get(doc.project?.toString());
+  if (!project) return;                    // no project ref — leave roles as-is
+  const projectRoles = new Set(project.read ?? []);
+  doc.read = (doc.read ?? []).filter(r => projectRoles.has(r));
+}
+```
+
+After deploying this fix, **run a full re-index** so existing indexed documents pick up the updated roles.
+
+Verify the fix:
+
+```bash
+# Search for the unpublished project by name — should return 0 via public endpoint
+curl "https://eagle-{env}.apps.silver.devops.gov.bc.ca/api/public/typesense/collections/projects/documents/search\
+?q=<project-name>&query_by=name&per_page=5&filter_by=isPublished:true" | python3 -c \
+  "import sys,json; print('found:', json.load(sys.stdin).get('found'))"
+
+curl "https://eagle-{env}.apps.silver.devops.gov.bc.ca/api/public/typesense/collections/activities/documents/search\
+?q=<project-name>&query_by=projectName&per_page=5" | python3 -c \
+  "import sys,json; print('found:', json.load(sys.stdin).get('found'))"
+```
+
 ### Scoped key returns 401 on search (deprecated path)
 
 If still using the old scoped key endpoint: parent key not registered in Typesense keystore. Migrate to the server-side proxy — the `/api/public/search/key` endpoint is deprecated.
@@ -619,12 +653,133 @@ The change stream requires a MongoDB replica set. Verify the replica set is init
 oc exec deploy/eagle-api -n 6cdc9e-{env} -- mongo --eval "rs.status()"
 ```
 
+### Typesense crash loop on startup (orphan collections)
+
+**Symptom**: Typesense pod repeatedly killed during startup, never reaches `1/1 Ready`. Startup probe (or liveness probe) kills the pod before it finishes loading.
+
+**Root cause**: Each failed full-sync leaves a timestamped orphaned collection (e.g. `document_chunks_20260508020142`) because the alias swap is not reached. These collections are never dropped. On restart, Typesense loads all collections in memory — with many orphans this takes 10+ minutes, exceeding the startup probe budget. The `document_chunks` collection is especially large (357K+ documents on test).
+
+**Fix in code** (`full-sync.js` @ `dc41c34`): `purgeOrphanCollections()` runs at the start of each schema sync and deletes any timestamped collections for that alias prefix that are not the current live or new collection. This prevents future accumulation.
+
+**Emergency cleanup** (if orphans already accumulated):
+
+```bash
+# 1. Extend startup probe to 20 min so Typesense can load without being killed
+oc patch deployment/typesense-typesense -n 6cdc9e-{env} --type=json \
+  -p='[{"op":"replace","path":"/spec/template/spec/containers/0/startupProbe/failureThreshold","value":120}]'
+
+# 2. Wait for pod to become ready (may take 10–15 min with many orphans)
+oc wait --for=condition=available deployment/typesense-typesense -n 6cdc9e-{env} --timeout=1200s
+
+# 3. Once ready, delete orphan collections via port-forward
+TSKEY=$(oc get secret typesense-api-key -n 6cdc9e-{env} -o jsonpath='{.data.TYPESENSE_API_KEY}' | base64 -d)
+oc port-forward deploy/typesense-typesense 19108:8108 -n 6cdc9e-{env} &
+sleep 4
+
+# List collections — orphans are timestamped copies of alias names
+curl -s "http://localhost:19108/collections" -H "X-TYPESENSE-API-KEY: $TSKEY" | \
+  python3 -c "import sys,json; [print(c['name']) for c in json.load(sys.stdin)]"
+
+# Delete each orphan (alias-name_YYYYMMDDHHMMSS pattern, NOT the live alias target)
+curl -X DELETE "http://localhost:19108/collections/document_chunks_20260508020142" \
+  -H "X-TYPESENSE-API-KEY: $TSKEY"
+```
+
+**Nuclear option** — if Typesense cannot start at all (Raft snapshot too old, or probe keeps killing before load finishes):
+
+> **Warning:** This permanently deletes the Typesense Raft log and snapshot. All indexed data is lost. A full re-index from MongoDB is required afterward.
+
+```bash
+# 1. Scale down Typesense
+oc scale deployment/typesense-typesense -n 6cdc9e-{env} --replicas=0
+oc wait --for=delete pod -n 6cdc9e-{env} -l app.kubernetes.io/name=typesense --timeout=60s
+
+# 2. Mount PVC and delete Raft state
+PVC=$(oc get pvc -n 6cdc9e-{env} | grep typesense | awk '{print $1}')
+cat <<EOF | oc create -n 6cdc9e-{env} -f -
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ts-raft-cleanup
+spec:
+  restartPolicy: Never
+  containers:
+  - name: cleanup
+    image: busybox:1.36
+    command: ["sh", "-c", "rm -rf /data/state/log/* /data/state/snapshot/* && echo done"]
+    volumeMounts:
+    - name: data
+      mountPath: /data
+  volumes:
+  - name: data
+    persistentVolumeClaim:
+      claimName: ${PVC}
+EOF
+oc wait pod/ts-raft-cleanup -n 6cdc9e-{env} --for=condition=Ready --timeout=60s
+oc logs ts-raft-cleanup -n 6cdc9e-{env}
+oc delete pod ts-raft-cleanup -n 6cdc9e-{env} --grace-period=0
+
+# 3. Scale Typesense back up
+oc scale deployment/typesense-typesense -n 6cdc9e-{env} --replicas=1
+
+# 4. Run full re-index (no collections exist after Raft wipe)
+oc create job typesense-reindex-clean --from=cronjob/typesense-typesense-reindex -n 6cdc9e-{env}
+oc logs -f job/typesense-reindex-clean -n 6cdc9e-{env}
+```
+
+### OOM on DocumentChunk full sync
+
+**Symptom**: Reindex job crashes with `JavaScript heap out of memory` after indexing ~200K+ DocumentChunks.
+
+**Root cause**: Default Typesense import batch (500 docs) × average chunk content size (~3.4 KB) = ~1.7 MB per batch plus JSONL buffer overhead, exceeding the 256 MB Node.js default heap.
+
+**Fix in code** (`full-sync.js` @ `dc41c34`):
+- `BATCH_SIZES.DocumentChunk = 100` — smaller batches reduce peak heap
+- `NODE_OPTIONS=--max-old-space-size=512` — raises heap to 512 MB (set in `sync-cronjob.yaml`)
+- `cursor.batchSize(batchSize)` — MongoDB driver fetches in matching chunks (reduces driver-side buffering)
+- `setImmediate` yield between batches — allows V8 GC to run between imports
+
+**Data scale reference** (test environment):
+- Documents: ~56,500
+- DocumentChunks: ~357,665 (~6.3 chunks/doc average)
+- Prod: 0 chunks (content-extract has not run on prod)
+
+### Startup probe too short for large environments
+
+With `document_chunks` fully indexed, Typesense startup takes roughly:
+- 4 aliased collections (no chunks): **< 30 seconds**
+- 4 aliased collections + 357K chunks (new snapshot): **< 30 seconds** (snapshot loads fast)
+- No snapshot (Raft log replay of 357K chunk imports): **10–15 minutes**
+
+`values.yaml` sets `startupProbe.failureThreshold: 120` (120 × 10s = 20 min) to handle the worst case (fresh pod with no snapshot, or snapshot predating the chunk collection). Once Typesense auto-snapshots (default: 1 hour interval), future restarts are fast.
+
+### Force a Typesense snapshot (compact Raft log)
+
+After a large re-index, the Raft log contains all import entries. Force a snapshot immediately so the next restart loads the snapshot instead of replaying the log:
+
+```bash
+TSKEY=$(oc get secret typesense-api-key -n 6cdc9e-{env} -o jsonpath='{.data.TYPESENSE_API_KEY}' | base64 -d)
+oc port-forward deploy/typesense-typesense 19108:8108 -n 6cdc9e-{env} &
+sleep 4
+# Note: snapshot_path must be writable inside the container; /tmp works
+curl -X POST "http://localhost:19108/operations/snapshot?snapshot_path=/tmp/ts-snap" \
+  -H "X-TYPESENSE-API-KEY: $TSKEY"
+```
+
+Typesense also auto-snapshots every 3600 seconds by default. Verify a snapshot exists:
+
+```bash
+oc exec -n 6cdc9e-{env} deploy/typesense-typesense -- ls /data/state/snapshot/
+# Should show: snapshot_NNNNN
+# If empty: no snapshot yet; startup will replay Raft log (slow)
+```
+
 ### Force a full re-index
 
 ```bash
 # Trigger the CronJob manually
 oc create job typesense-fullsync-manual \
-  --from=cronjob/typesense-full-sync \
+  --from=cronjob/typesense-typesense-reindex \
   -n 6cdc9e-{env}
 
 # Watch progress

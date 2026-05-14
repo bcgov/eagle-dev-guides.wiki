@@ -2,6 +2,99 @@
 
 Common issues and solutions for Eagle deployments.
 
+## Penguin Analytics / Metabase
+
+### Metabase CrashLoopBackOff — Database Disk Full
+
+**Symptom**: OpenShift alert `KubePodCrashLooping` for `penguin-analytics-metabase-*` pod.
+Metabase pod repeatedly restarts. Logs show:
+
+```
+Connection to penguin-analytics-database:5432 refused. Check that the hostname and port are correct
+```
+
+**Diagnosis**:
+
+1. Check DB pod logs for the actual error:
+   ```bash
+   oc logs deploy/penguin-analytics-database -n 6cdc9e-{env} --previous 2>&1 | tail -20
+   ```
+   Look for: `PANIC: could not create file "pg_logical/replorigin_checkpoint.tmp": No space left on device`
+
+2. Check PVC capacity:
+   ```bash
+   oc exec deploy/penguin-analytics-database -n 6cdc9e-{env} -- df -h /home/postgres/pgdata
+   ```
+   If 100% full, this is the root cause.
+
+**Immediate Fix** (PVC expansion):
+
+1. Expand the PVC (StorageClass `netapp-block-standard` supports live expansion):
+   ```bash
+   oc patch pvc penguin-analytics-database-pvc -n 6cdc9e-{env} \
+     -p '{"spec":{"resources":{"requests":{"storage":"20Gi"}}}}'
+   ```
+
+2. Restart the DB pod to pick up new volume size:
+   ```bash
+   oc delete pod -n 6cdc9e-{env} -l app.kubernetes.io/name=penguin-analytics-database
+   ```
+
+3. Verify DB is running, then restart Metabase:
+   ```bash
+   oc delete pod -n 6cdc9e-{env} -l app.kubernetes.io/name=penguin-analytics-metabase
+   ```
+
+4. Update `helm/penguin-analytics/clusters/eagle.yaml` to match new size so
+   the next Helm deploy doesn't revert:
+   ```yaml
+   database:
+     persistence:
+       size: 20Gi
+       storageClass: netapp-block-standard
+   ```
+
+**Root Cause Fix** (enable compression):
+
+TimescaleDB compression reduces storage by 2.5–3x. Run the compression migration
+once disk pressure is resolved:
+
+```bash
+# Find the DB pod
+PASS=$(oc get secret penguin-analytics-secrets -n 6cdc9e-{env} \
+  -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)
+POD=$(oc get pods -n 6cdc9e-{env} -l app.kubernetes.io/name=penguin-analytics-database \
+  -o jsonpath='{.items[0].metadata.name}')
+
+# Port-forward and run migration
+oc port-forward pod/$POD 5433:5432 -n 6cdc9e-{env} &
+
+PGPASSWORD="$PASS" psql "postgresql://analytics_user@localhost:5433/analytics" \
+  -f /path/to/penguin-analytics/db/migrations/002_enable_compression.sql
+
+kill %1  # Stop port-forward
+```
+
+Migration is idempotent (safe to re-run). Existing chunks are compressed immediately;
+new chunks compress automatically after 7 days.
+
+**Verify compression result**:
+```bash
+oc exec deploy/penguin-analytics-database -n 6cdc9e-{env} -- psql -U analytics_user -d analytics -c "
+SELECT
+  pg_size_pretty(hypertable_size('events'::regclass)) as total_size,
+  (SELECT COUNT(*) FROM timescaledb_information.chunks WHERE hypertable_name='events' AND is_compressed = true) as compressed,
+  (SELECT COUNT(*) FROM timescaledb_information.chunks WHERE hypertable_name='events') as total;
+"
+```
+
+**Prevention**: The heartbeat interval was reduced from 30s to 120s with an idle guard
+in eagle-public and eagle-admin (deployed 2026-05-14). This reduces `User Active`
+event ingest by ~75%. `Page Viewed` events no longer include full browser fingerprints
+(path + title only). See [[Analytics Architecture|Analytics-Architecture]] for details.
+
+---
+
 ## Deployment Issues
 
 ### Trivy Scan Blocking Deployment

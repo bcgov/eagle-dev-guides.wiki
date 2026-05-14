@@ -95,7 +95,7 @@ Prior to v2.4.1, `env.js` defaulted to `ANALYTICS_API_URL = '/api/analytics'`. T
 | **Database** | MongoDB | TimescaleDB (PostgreSQL) |
 | **Request Pattern** | Read/write CRUD operations | Write-heavy event ingestion |
 | **Response Time** | 100-500ms (database queries) | < 50ms (fire-and-forget) |
-| **Data Retention** | Permanent (project records) | Time-series (compressed after 30 days) |
+| **Data Retention** | Permanent (project records) | Time-series (compressed after 7 days) |
 
 ## EPIC Application Integration
 
@@ -161,7 +161,7 @@ Standard events tracked across EPIC applications:
 | `Page Viewed` | Route navigation | `page_name`, `path`, `url` |
 | `Button Clicked` | Button clicks | `button_text`, `section` |
 | `Link Clicked` | Link clicks | `link_url`, `link_text` |
-| `User Active` | 30-second heartbeat | `is_active`, `seconds_since_activity` |
+| `User Active` | 2-minute heartbeat (skipped if idle >5 min) | `is_active`, `seconds_since_activity` |
 | `Session Ended` | Logout (eagle-admin only) | `session_end` |
 
 **Traffic source properties** (included in `Page Viewed` when `ANALYTICS_TRAFFIC_TRACKING=true`):
@@ -248,9 +248,9 @@ flowchart TB
 |-------------|---------------------------|----------------------------|------------------------|
 | **Dev** | `true` | `true` | `true` |
 | **Test** | `true` | `true` | `true` |
-| **Prod** | `true` | `false` | `false` |
+| **Prod** | `true` | `true` | `false` |
 
-**Important**: Production defaults are privacy-safe. Enabling enhanced tracking requires explicit approval.
+**Important**: `ANALYTICS_ENHANCED_TRACKING=true` is currently set in prod (`eao-nginx/helm/rproxy/values-prod.yaml`). Browser context is captured once per session on `Session Started` (eagle-public) and `User Identified` (eagle-admin); `Page Viewed` sends path and title only.
 
 ### Data Collected
 
@@ -332,9 +332,91 @@ Penguin Analytics is deployed as a separate OpenShift application in the same na
 
 For deployment procedures, see [Penguin Analytics Deployment](https://github.com/digitalspace/penguin-analytics/wiki/Deployment).
 
+## Storage Management
+
+### TimescaleDB Compression
+
+The `events` hypertable uses TimescaleDB column compression to reduce disk usage.
+Compression is enabled via `db/migrations/002_enable_compression.sql` and applies
+to chunks older than 7 days, achieving ~2.5–3x compression ratio.
+
+**Status check:**
+```bash
+oc exec deploy/penguin-analytics-database -n 6cdc9e-{env} -- psql -U analytics_user -d analytics -c "
+SELECT
+  pg_size_pretty(hypertable_size('events'::regclass)) as total_size,
+  (SELECT COUNT(*) FROM timescaledb_information.chunks WHERE hypertable_name='events' AND is_compressed = true) as compressed_chunks,
+  (SELECT COUNT(*) FROM timescaledb_information.chunks WHERE hypertable_name='events') as total_chunks;
+"
+```
+
+**Run migration (via port-forward):**
+```bash
+PASS=$(oc get secret penguin-analytics-secrets -n 6cdc9e-{env} -o jsonpath='{.data.POSTGRES_PASSWORD}' | base64 -d)
+POD=$(oc get pods -n 6cdc9e-{env} -l app.kubernetes.io/name=penguin-analytics-database -o jsonpath='{.items[0].metadata.name}')
+oc port-forward pod/$POD 5433:5432 -n 6cdc9e-{env} &
+PGPASSWORD="$PASS" psql "postgresql://analytics_user@localhost:5433/analytics" \
+  -f db/migrations/002_enable_compression.sql
+```
+
+Migration is idempotent — safe to re-run.
+
+### Event Volume Reduction
+
+As of 2026-05-14, the following optimizations are in place to reduce ingest rate:
+
+| Change | Before | After | Impact |
+|--------|--------|-------|--------|
+| `User Active` heartbeat interval | 30s | 120s | ~75% fewer pings |
+| Idle guard on heartbeat | None | Skip if idle >5 min | Eliminates inactive tab spam |
+| `Page Viewed` payload | Full browser fingerprint (~1.2 KB) | Path + title only (~100 B) | ~92% per-event reduction |
+| Browser context on session | Once (Session Started) | Once (always enhanced) | No change, correct behaviour |
+
+**Root cause of 2026-05-14 disk-full incident**: 6.4M `User Active` pings in 2.5 months
+(67% of all events), plus 1.9M `Page Viewed` events each carrying full browser
+fingerprint. Combined with no compression, filled 10 GB PVC in 77 days.
+
+### PVC Sizing (Eagle Cluster)
+
+Eagle cluster (`6cdc9e`) uses `netapp-block-standard` storage class.
+
+| Component | PVC Size | Notes |
+|-----------|----------|-------|
+| `penguin-analytics-database` | 20 Gi | Expanded from 10 Gi after disk-full (2026-05-14) |
+| `penguin-analytics-metabase` | 200 Mi | Metabase uses PostgreSQL back-end, minimal local storage |
+
+With compression (~2.6x) and reduced ingest rate, 20 Gi PVC should last 1–2 years
+before needing expansion.
+
+### Disk Usage Monitoring
+
+```bash
+# Check current disk usage
+oc exec deploy/penguin-analytics-database -n 6cdc9e-prod -- df -h /home/postgres/pgdata
+
+# Check table size
+oc exec deploy/penguin-analytics-database -n 6cdc9e-prod -- psql -U analytics_user -d analytics -c "
+SELECT
+  MIN(timestamp)::date as oldest,
+  MAX(timestamp)::date as newest,
+  COUNT(*) as total_events,
+  pg_size_pretty(hypertable_size('events'::regclass)) as size
+FROM events;
+"
+
+# Event volume by source app
+oc exec deploy/penguin-analytics-database -n 6cdc9e-prod -- psql -U analytics_user -d analytics -c "
+SELECT source_app, event_type, COUNT(*) as cnt
+FROM events
+GROUP BY source_app, event_type
+ORDER BY cnt DESC LIMIT 15;
+"
+```
+
 ## Related Pages
 
 - [[API Architecture|API-Architecture]] - EPIC platform architecture
 - [[Configuration Management|Configuration-Management]] - ConfigService pattern
 - [[Local Development]] - Local development setup
+- [[Troubleshooting]] - Metabase crash loop, disk-full recovery
 - [Penguin Analytics Wiki](https://github.com/digitalspace/penguin-analytics/wiki) - Complete analytics documentation

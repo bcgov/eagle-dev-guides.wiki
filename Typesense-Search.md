@@ -32,7 +32,6 @@ flowchart TB
     end
 
     subgraph eagle-public["eagle-public (browser)"]
-        ProjWrapper["ProjectListWrapperComponent\nHealth check + fallback"]
         SearchWrapper["SearchWrapperComponent\nRoutes tab=content → UnifiedSearch\nAll other tabs → SearchTable"]
         SearchTable["SearchTableComponent\nProjects/Documents/Updates/Notifications\nPaginated table with facets"]
         UnifiedSearch["UnifiedSearchComponent\nPDF content search (hidden)"]
@@ -46,7 +45,6 @@ flowchart TB
     ChangeStream -->|projects + documents + chunks| TSNode
     ContentExtract -->|download PDFs| ObjectStore
     ContentExtract -->|insert DocumentChunks| MongoDB
-    ProjWrapper -->|checkHealth via proxy| Proxy
     SearchWrapper -->|checkHealth via proxy| Proxy
     SearchTable --> Service
     UnifiedSearch --> Service
@@ -411,15 +409,9 @@ curl -s "https://$ENV_HOST/api/public/typesense/collections/projects/documents/s
 
 ## eagle-public Integration
 
-### Health Check and Fallback
+### Health Check
 
-Both `ProjectListWrapperComponent` (projects map) and `SearchWrapperComponent` (`/search` route) share the same pattern:
-
-1. Check `TYPESENSE_ENABLED` config flag
-2. Call `TypesenseService.checkHealth()` which hits `/api/public/typesense/health`
-3. If healthy → render Typesense-powered component; if health check fails → fallback to legacy component
-
-Both use a cached result so only one health check fires per page session.
+`SearchWrapperComponent` (`/search` route) calls `TypesenseService.checkHealth()` on init, which hits `/api/public/typesense/health`. Result is cached so only one health check fires per page session. There is no MongoDB fallback — Typesense is the sole search engine in eagle-public.
 
 ### SearchWrapperComponent — Tab Routing
 
@@ -513,7 +505,7 @@ searchCollection(collection: string, params: Record<string, string>): Observable
 }
 ```
 
-**Tab visibility count queries** (`ProjectComponent.initTabLinks`): When `TYPESENSE_ENABLED=true`, the project page checks optional tab visibility using `searchCollection` with `per_page=0` — only the `found` count is returned. This is much faster than the MongoDB search fallback and avoids competing with the document-table `multi_search` for proxy connections.
+**Tab visibility count queries** (`ProjectComponent.initTabLinks`): The project page checks optional tab visibility using `searchCollection` with `per_page=0` — only the `found` count is returned. This avoids competing with the document-table `multi_search` for proxy connections.
 
 **Date fields**: Typesense stores dates as Unix seconds (int64). multiply by 1000 before
 passing to Angular's `DatePipe` or `new Date()`.
@@ -609,7 +601,6 @@ connectRefinementList(renderOptions => {
 
 | Variable | Set In | Description |
 |----------|--------|-------------|
-| `TYPESENSE_ENABLED` | `/api/config` | Feature flag — enables Typesense search in eagle-public |
 | `TYPESENSE_API_KEY` | eagle-api env (secret) | Admin API key — typesense-sync write operations only. Never exposed to browser. |
 | `TYPESENSE_SEARCH_KEY` | eagle-api env (secret) | Search-only key — used by `typesenseProxy.js` to forward queries. Never exposed to browser. |
 | `TYPESENSE_HOST` | eagle-api env | Internal Kubernetes hostname for typesense-sync and proxy |

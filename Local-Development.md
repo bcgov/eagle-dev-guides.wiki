@@ -57,7 +57,7 @@ Application available at: http://localhost:4200
 
 > **Note**: You can only run one Angular dev server on port 4200 at a time. To run both, configure different ports.
 >
-> **Node Version**: eagle-admin uses Node.js 22.x (same as eagle-api), not Node 24.x.
+> **Node Version**: All EPIC apps use Node.js 24.x.
 
 ### eagle-api
 
@@ -74,11 +74,17 @@ yarn install
 cp .env.example .env
 # .env.example defaults work out of the box with yarn db:up
 
-# Start MongoDB (Docker required)
+# Start MongoDB and Typesense (Docker required)
 yarn db:up
+
+# First time only: initialise MongoDB replica set (required for Typesense sync)
+docker compose exec mongodb mongosh --eval "rs.initiate()"
 
 # Restore data (first time only — volume persists across restarts)
 yarn db:restore < epic-prod-dump.archive
+
+# First time only: populate Typesense search index
+cd typesense-sync && cp .env.example .env && node src/full-sync.js && cd ..
 
 # Start the API
 yarn start
@@ -125,16 +131,29 @@ No credentials are needed against the local Docker MongoDB. For running migratio
 | `yarn db:down` | Stop MongoDB |
 | `yarn db:logs` | Tail MongoDB logs |
 | `yarn db:restore` | Restore data from stdin (mongodump archive) |
-| `yarn test` | Run unit tests |
+| `yarn test` | Run unit tests once |
+| `yarn test:watch` | Run unit tests in watch mode |
 | `yarn test:smoke` | Run smoke tests against running API |
 
-### eagle-admin / eagle-public
+### eagle-admin
 
 | Command | Description |
 |---------|-------------|
 | `yarn start` | Start dev server with hot reload |
 | `yarn build` | Build production bundle |
-| `yarn test` | Run unit tests |
+| `yarn test` | Run unit tests (watch mode) |
+| `yarn test-ci` | Run unit tests once (headless/CI) |
+| `yarn lint` | Run ESLint |
+
+### eagle-public
+
+| Command | Description |
+|---------|-------------|
+| `yarn start` | Start dev server with hot reload |
+| `yarn build` | Build production bundle |
+| `yarn test` | Run unit tests (single run/CI) |
+| `yarn test:watch` | Run unit tests in watch mode |
+| `yarn test:coverage` | Run unit tests with coverage |
 | `yarn lint` | Run ESLint |
 
 ## Connecting to API
@@ -142,9 +161,19 @@ No credentials are needed against the local Docker MongoDB. For running migratio
 The Angular dev server proxies API requests to the backend. `proxy.conf.js` reads
 `API_LOCATION` from `env.js` automatically — **only edit `env.js`**.
 
-### Option 1: Run Local API (Default)
+### Option 1: Use Test Environment API (Default)
 
-`env.js` defaults to `http://localhost:3000`. Start eagle-api locally:
+`env.js` defaults to the test environment — no local eagle-api needed. Just `yarn start`.
+
+### Option 2: Run Local API
+
+To develop against a local eagle-api, update `API_LOCATION` in `src/env.js`:
+
+```javascript
+window.__env.API_LOCATION = 'http://localhost:3000';
+```
+
+Then start eagle-api locally:
 
 ```bash
 cd eagle-api
@@ -152,9 +181,9 @@ yarn install && cp .env.example .env
 yarn start
 ```
 
-No proxy changes needed — `proxy.conf.js` reads `API_LOCATION` from `env.js`.
+Restart the dev server — `proxy.conf.js` picks up the new target automatically.
 
-### Option 2: Use Dev Environment API
+### Option 3: Use Dev Environment API
 
 Point `API_LOCATION` in `src/env.js` to the dev environment and enable `configEndpoint`
 so config (banner, environment label, etc.) is fetched from the remote `/api/config`:
@@ -166,7 +195,7 @@ window.__env.API_LOCATION = 'https://eagle-dev.apps.silver.devops.gov.bc.ca';
 
 Restart the dev server. The proxy picks up the new target automatically.
 
-### Option 3: Mock Data
+### Option 4: Mock Data
 
 For UI-only development, configure `configEndpoint = false` in `src/env.js` and provide mock configuration.
 
@@ -184,10 +213,10 @@ The `src/env.js` file is the **single source of truth** for local dev configurat
   // false = local dev (use env.js values), true = deployed (fetch /api/config)
   window.__env.configEndpoint = false;
   
-  // proxy.conf.js reads this to route /api and /analytics
-  // To use the dev environment: change to 'https://eagle-dev.apps.silver.devops.gov.bc.ca'
-  // and set configEndpoint = true above so config is fetched from /api/config
-  window.__env.API_LOCATION = 'http://localhost:3000';
+  // proxy.conf.js reads this to route /api and /analytics.
+  // Default: test environment (no local eagle-api needed).
+  // To use a local API: change to 'http://localhost:3000'
+  window.__env.API_LOCATION = 'https://<test-host>';  // see team for URL
   window.__env.API_PATH = '/api';
   
   // Analytics (routed through eagle-api, which proxies to penguin-analytics)
@@ -203,17 +232,40 @@ The `src/env.js` file is the **single source of truth** for local dev configurat
 
 ## Running Tests
 
-### Unit Tests
+### eagle-api (Mocha + Chai)
+
+```bash
+# Run unit tests once
+yarn test
+
+# Watch mode (re-runs on changes)
+yarn test:watch
+
+# Smoke tests (requires running API at localhost:3000)
+yarn test:smoke
+```
+
+### eagle-admin (Karma + Jasmine)
 
 ```bash
 # Watch mode (re-runs on file changes)
 yarn test
 
-# CI mode (single run, exits)
+# Single run (headless/CI)
 yarn test-ci
+```
+
+### eagle-public (Vitest)
+
+```bash
+# Watch mode (re-runs on file changes)
+yarn test:watch
+
+# Single run (CI)
+yarn test
 
 # With coverage
-yarn test --coverage
+yarn test:coverage
 ```
 
 ### Linting
@@ -261,7 +313,7 @@ docker run -p 8080:8080 eagle-public:local
 ├── angular.json             # Angular CLI config
 ├── package.json             # Dependencies
 ├── tsconfig.json            # TypeScript config
-└── vitest.config.ts         # Test configuration
+└── vitest.config.ts         # Test configuration (eagle-public only; eagle-admin uses Karma)
 ```
 
 ## IDE Setup
@@ -375,9 +427,44 @@ window.__env.configEndpoint = true;
 window.__env.API_LOCATION = 'https://eagle-dev.apps.silver.devops.gov.bc.ca';
 ```
 
-### Option 2: Run eagle-api locally with Typesense port-forward
+### Option 2: Full local stack (MongoDB + Typesense + eagle-api)
 
-If running eagle-api locally, set the Typesense env vars and port-forward:
+Run everything locally — no OpenShift access required. Uses `docker-compose.yml` which starts both MongoDB and Typesense.
+
+```bash
+cd eagle-api
+
+# Start MongoDB and Typesense
+yarn db:up
+
+# First time only: initialise MongoDB replica set
+docker compose exec mongodb mongosh --eval "rs.initiate()"
+
+# Restore data (first time only)
+yarn db:restore < epic-prod-dump.archive
+
+# Populate Typesense search index from MongoDB (first time, or after data changes)
+cd typesense-sync && cp .env.example .env && node src/full-sync.js && cd ..
+
+# Start the API
+yarn start
+```
+
+Point eagle-public or eagle-admin at the local API — edit `src/env.js`:
+
+```js
+window.__env.API_LOCATION = 'http://localhost:3000';
+```
+
+Typesense health check: `curl http://localhost:8108/health`
+
+To re-sync Typesense after data changes: `cd typesense-sync && node src/full-sync.js`
+
+> **Typesense keys**: `.env.example` defaults (`local-dev-key`) match `docker-compose.yml` — no manual key configuration needed.
+
+### Option 3: Run eagle-api locally with Typesense port-forward
+
+If running eagle-api locally against OpenShift data (requires `oc login`):
 
 ```bash
 export TYPESENSE_HOST=localhost

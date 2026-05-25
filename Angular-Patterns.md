@@ -8,35 +8,85 @@ Both apps share these patterns. eagle-admin adopted them during the modernizatio
 
 Make API calls in the **constructor**, not `ngOnInit`. The constructor runs one change-detection cycle earlier, which eliminates the blank-state flash before data arrives.
 
+Use `takeUntilDestroyed` (Angular 16+) instead of a manual `destroy$` Subject — no `ngOnDestroy` needed.
+
 ```typescript
-// ✅ Correct — fetch in constructor
-export class MyComponent implements OnDestroy {
+// ✅ Correct — fetch in constructor with takeUntilDestroyed
+import { DestroyRef, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+
+export class MyComponent {
   private service = inject(MyService);
-  private destroy$ = new Subject<void>();
+  private destroyRef = inject(DestroyRef);
 
   public data = signal<Item[] | null>(null);
 
   constructor() {
     this.service.getAll()
-      .pipe(takeUntil(this.destroy$))
+      .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: items => this.data.set(items),
         error: () => this.data.set([])
       });
   }
+}
 
+// ❌ Avoid — manual Subject teardown is boilerplate
+export class MyComponent implements OnDestroy {
+  private destroy$ = new Subject<void>();
+  constructor() {
+    this.service.getAll().pipe(takeUntil(this.destroy$)).subscribe(...);
+  }
   ngOnDestroy() { this.destroy$.next(); this.destroy$.complete(); }
 }
 
 // ❌ Avoid — fetching in ngOnInit is one lifecycle tick later
 export class MyComponent implements OnInit {
-  ngOnInit() {
-    this.service.getAll().subscribe(...);
-  }
+  ngOnInit() { this.service.getAll().subscribe(...); }
 }
 ```
 
 **Reserve `ngOnInit`** for DOM-dependent setup (e.g., `L.DomEvent.disable*` on Leaflet nodes) that genuinely requires the view to be rendered first.
+
+## Input-Reactive Loading — `toObservable` + `takeUntilDestroyed`
+
+When a component receives a required input and must fetch data from it, convert the input signal to an observable with `toObservable`, then pipe through `switchMap`. This replaces `ngOnInit` + manual URL guards and automatically re-fetches if the input changes.
+
+```typescript
+import { Component, input, signal, inject, DestroyRef } from '@angular/core';
+import { toObservable } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { filter, switchMap } from 'rxjs';
+
+export class EngageBannerComponent {
+  private service = inject(EngageApiService);
+  private destroyRef = inject(DestroyRef);
+
+  // Required string input — Angular enforces non-null at template level
+  engagementUrl = input.required<string>();
+
+  engagement = signal<EngageEngagement | null>(null);
+  loading = signal(true);
+
+  constructor() {
+    toObservable(this.engagementUrl).pipe(
+      filter(url => !!url),          // guard against empty string
+      switchMap(url => this.service.getEngagementByUrl(url)),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: data => { this.engagement.set(data); this.loading.set(false); },
+      error: ()   => this.loading.set(false),
+    });
+  }
+}
+```
+
+**Why `toObservable` + `switchMap`** over `ngOnInit`:
+- Input changes (e.g., parent updates the URL) automatically cancel the in-flight request and start a new one
+- No `if (!url) return;` guard scattered across lifecycle hooks
+- Works with `shareReplay(1)` caches in the service — if another caller already started the request, `switchMap` subscribes to the same shared observable
+
+This pattern is used by `EngageBannerComponent` (`src/app/project/engage-banner/`).
 
 ## Null-Sentinel Loading Pattern
 

@@ -50,6 +50,7 @@ flowchart TB
     subgraph External["External Services"]
         Keycloak["🔐 BC Gov Keycloak<br/>loginproxy.gov.bc.ca"]
         NRS[("NRS Object Store<br/>nrs.objectstore.gov.bc.ca")]
+        Engage["💬 EPIC Engage<br/>epic-engage-web-*.apps.gold.devops.gov.bc.ca"]
     end
 
     User --> Route
@@ -66,6 +67,8 @@ flowchart TB
     
     Staff -.->|OIDC login|Keycloak
     Admin & API -.->|token validation|Keycloak
+    
+    Public -.->|"engage banner"|Engage
     
     API --> MongoDB
     ChangeStream -->|watch epic collection| MongoDB
@@ -90,6 +93,7 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
 | `/admin/` | eagle-admin | Staff administration portal |
 | `/api/` | eagle-api | REST API endpoints |
 | `/analytics` | penguin-analytics | Event tracking API |
+| `/engage-api` | EPIC Engage API (proxied) | Engage banner data for eagle-public |
 
 **Repository**: [bcgov/eao-nginx](https://github.com/bcgov/eao-nginx)
 
@@ -104,7 +108,8 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
 - **Node Version**: Node.js 24.x
 - **Purpose**: Public-facing interface for viewing environmental assessments
 - **Config Pattern**: Fetches runtime configuration from `/api/public/config`
-- **Features**: Project search, document viewing, comment submission
+- **Features**: Project search, document viewing, comment submission, Engage banner
+- **Engage Integration**: When a project has an active comment period with an Engage URL (`commentPeriodForBanner.metURL`), eagle-public displays an `EngageBannerComponent` that fetches engagement data from EPIC Engage via the `/engage-api` proxy. The Engage API URL is configured per environment in the rproxy ConfigMap (`ENGAGE_API_URL`). See [[Configuration Management]] for values.
 
 ### eagle-admin
 

@@ -60,6 +60,7 @@ graph LR
 | `ANALYTICS_DEBUG` | boolean | Debug logging |
 | `ANALYTICS_ENHANCED_TRACKING` | boolean | Browser fingerprinting (privacy) |
 | `ANALYTICS_TRAFFIC_TRACKING` | boolean | Page navigation tracking |
+| `ENGAGE_API_URL` | string | Engage API base URL (eagle-public only; see [[Engage Banner]]) |
 | `SURVEY_URL` | string | External survey link |
 | `SHOW_SURVEY_BANNER` | boolean | Display survey banner |
 
@@ -114,6 +115,8 @@ config:
     debug: true
     enhancedTracking: true
     trafficTracking: true
+  engage:
+    apiUrl: "https://epic-engage-web-dev.apps.gold.devops.gov.bc.ca/api"
   survey:
     url: null
     showBanner: false

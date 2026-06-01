@@ -109,7 +109,10 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
 - **Purpose**: Public-facing interface for viewing environmental assessments
 - **Config Pattern**: Fetches runtime configuration from `/api/public/config`
 - **Features**: Project search, document viewing, comment submission, Engage banner
-- **Engage Integration**: When a project has an active comment period with an Engage URL (`commentPeriodForBanner.metURL`), eagle-public displays an `EngageBannerComponent` that fetches engagement data from EPIC Engage via the `/engage-api` proxy. The Engage API URL is configured per environment in the rproxy ConfigMap (`ENGAGE_API_URL`). See [[Configuration Management]] for values.
+- **Engage Integration**: eagle-public integrates with EPIC Engage in two ways:
+  1. **Engage Banner** (`EngageBannerComponent`): When a project has an open comment period with `isMet=true` and a `metURL`, a banner is displayed at the top of the project page. Fetches engagement metadata from EPIC Engage via the `/engage-api` proxy.
+  2. **Commenting Tab** (`CommentingTabComponent`): All public comment periods (both native eagle PCPs and Engage-managed PCPs) appear in a single unified list. PCPs with `isMet=true` render with Engage metadata (name, status, dates from `EngageEngagement`) fetched in parallel via `forkJoin`. Clicking an Engage PCP card opens the engagement in a new tab. PCPs sharing the same `metURL` are deduplicated to one card.
+  - The Engage API URL is configured per environment in the rproxy ConfigMap (`ENGAGE_API_URL`). See [[Configuration Management]] for values.
 
 ### eagle-admin
 

@@ -465,6 +465,104 @@ oc get cronjob eagle-cron-hot -n 6cdc9e-dev -o jsonpath='{.spec.jobTemplate.spec
 # Must contain: {"app":"eagle-cron-hot","role":"api-eagle-epic"}
 ```
 
+## Search Endpoint — Access Control and Pagination
+
+The `/api/public/search` and `/api/search` endpoints (routed through `api/controllers/search.js → executeQuery`) enforce two independent security controls: document-level ACL and role-aware pagination caps.
+
+### Document ACL (`read[]` array)
+
+Every MongoDB document has a `read` array listing the roles permitted to see it:
+
+| `read` value | Visible to |
+|---|---|
+| `['public']` | Everyone (unauthenticated + staff) |
+| `['sysadmin', 'staff']` | Staff and sysadmin only |
+| `['sysadmin']` | Sysadmin only |
+
+Enforcement is done at query time in `api/aggregators/searchAggregator.js` via a MongoDB `$redact` stage:
+
+```js
+$redact: {
+  $cond: {
+    if: {
+      $and: [
+        { $cond: { if: '$read', then: true, else: false } },
+        {
+          $anyElementTrue: {
+            $map: {
+              input: '$read',
+              as: 'fieldTag',
+              in: { $setIsSubset: [['$$fieldTag'], rolesWithPublic] }
+            }
+          }
+        }
+      ]
+    },
+    then: '$$KEEP',
+    else: { $cond: { if: '$read', then: '$$PRUNE', else: '$$DESCEND' } }
+  }
+}
+```
+
+`rolesWithPublic` is the caller's Keycloak roles merged with `['public']`. `$$PRUNE` removes the document from results; `$$DESCEND` recurses into sub-documents (for documents that have no `read` field at all).
+
+### Detecting Real vs. Synthetic Authentication
+
+**Critical subtlety**: `api/middleware/swagger-security.js` always sets `auth_payload` on `req.swagger.params` — even for unauthenticated public routes. It injects a synthetic payload `{ realm_access: { roles: ['public'] }, preferred_username: 'public' }` so downstream controllers always have something to read.
+
+This means checking `!!auth_payload` to determine whether a user is logged in **always returns `true`** and cannot be used as an auth signal.
+
+The correct check (in `executeQuery`):
+
+```js
+const roles = args.swagger.params.auth_payload.realm_access.roles;
+// Synthetic public payload has exactly ['public'].
+// Real Keycloak tokens always have additional roles.
+const isAuthenticated = !(roles.length === 1 && roles[0] === 'public');
+```
+
+### Pagination Caps (PUBLIC-49)
+
+To prevent bulk data extraction, page size is capped by caller role:
+
+| Caller | `pageSize` cap | Default |
+|---|---|---|
+| Public (unauthenticated) | 100 | 25 |
+| Authenticated (staff/sysadmin) | 1000 | 25 |
+| `dataset=List` (any caller) | 500 | 25 |
+
+Negative `pageSize` values are rejected immediately with `HTTP 400 {"message":"pageSize must be a positive integer"}` before the aggregation runs.
+
+Constants are defined at module level in `api/controllers/search.js`:
+
+```js
+const PAGE_SIZE_DEFAULT  = 25;
+const PAGE_SIZE_MAX_PUBLIC = 100;
+const PAGE_SIZE_MAX_AUTH   = 1000;
+const PAGE_SIZE_MAX_LIST   = 500;
+```
+
+### Smoke Tests
+
+`test/smoke/read-access-control.test.js` verifies these controls against a live environment:
+
+- Public results contain only `read: ['public']` documents
+- Staff results contain only `read` arrays that include `'public'` or `'staff'`
+- `pageSize=999` from an unauthenticated caller returns ≤ 100 results
+- `pageSize=-1` returns HTTP 400 for both public and authenticated callers
+
+Run without a token (public tests only):
+
+```bash
+npx mocha test/smoke/read-access-control.test.js --timeout 30000
+```
+
+Run full suite including staff role isolation tests:
+
+```bash
+SMOKE_TEST_TOKEN=<staff-bearer-token> npx mocha test/smoke/read-access-control.test.js --timeout 30000
+```
+
 ## Related Pages
 
 - [[Configuration Management|Configuration-Management]] - ConfigService pattern and environment variables

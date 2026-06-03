@@ -10,6 +10,126 @@ Full-text search for eagle-public powered by [Typesense](https://typesense.org/)
 | Project Notifications | `notifications` | `SearchTableComponent` (table view) |
 | PDF Content | `document_chunks` | `UnifiedSearchComponent` (card view, hidden — not ready) |
 
+## Collection Schemas (`typesense-sync/src/collections.js`)
+
+All schemas are defined in `collections.js`. The nightly full-sync creates a new timestamped collection per schema and swaps the alias — schema changes take effect automatically on the next nightly run without manual migration.
+
+### Schema Design Decisions
+
+| Setting | Value | Rationale |
+|---|---|---|
+| `default_sorting_field` | `popularity` (documents, projects) / `dateAdded` (activities) / `notificationReceivedDate` (notifications) | Controls ranking when no `sort_by` clause is given and disambiguates prefix/typo matches |
+| `token_separators` | `['.', '_', '-']` on `documents` only | Tokenizes filenames like `EA_Report_2022.pdf` into searchable terms (`EA`, `Report`, `2022`, `pdf`) |
+| `range_index: true` | All `int64` date fields | Optimized index for `>`, `<`, `..` range filter operators — used by date-range UI filters |
+| `optional: true` | All non-`id` fields | Partial documents (e.g. from change stream) don't fail import |
+| `index: false` | `contentHtml` (activities), `chunkIndex` (document_chunks) | Display-only fields stored on disk but excluded from in-memory search index to save RAM |
+
+### Field Reference by Collection
+
+#### `documents`
+
+| Field | Type | Flags | Notes |
+|---|---|---|---|
+| `id` | `string` | — | MongoDB `_id` hex |
+| `displayName` | `string` | index, sort | Primary search field (weight 8500) |
+| `documentFileName` | `string` | index | Tokenized by `.`, `_`, `-` (weight 5000) |
+| `description` | `string` | index | Weight 8000 |
+| `projectName` | `string` | index, sort | Weight 3000 |
+| `type` | `string` | facet, sort | Document type List value |
+| `milestone` | `string` | facet, sort | Milestone List value |
+| `documentAuthorType` | `string` | facet | Author type List value |
+| `projectPhase` | `string` | facet | Phase List value |
+| `legislation` | `int32` | facet | Year integer (2002, 2018) |
+| `projectId` | `string` | facet | Parent project ObjectId hex |
+| `datePosted` | `int64` | sort, range_index | Unix seconds |
+| `dateUploaded` | `int64` | sort, range_index | Unix seconds |
+| `isFeatured` | `bool` | — | Featured Documents tab filter |
+| `documentSource` | `string` | facet | `COMMENT` or `DOCUMENT` |
+| `popularity` | `int32` | sort | 30-day weighted click score (see [Search Popularity Ranking](#search-popularity-ranking)) |
+| `allowed_roles` | `string[]` | facet | RBAC — mirrors MongoDB `read` array |
+
+#### `projects`
+
+| Field | Type | Flags | Notes |
+|---|---|---|---|
+| `id` | `string` | — | MongoDB `_id` hex |
+| `name` | `string` | index, sort | Weight 9000 |
+| `displayName` | `string` | index | Weight 8500 |
+| `description` | `string` | index | Weight 8000 |
+| `epicProjectId` | `string` | index | Weight 3000 |
+| `proponent` | `string` | index, sort | Weight 1000 |
+| `region` | `string` | facet, sort | — |
+| `status` | `string` | facet | — |
+| `currentPhaseName` | `string` | facet, sort | — |
+| `eacDecision` | `string` | facet, sort | — |
+| `type` | `string` | facet, sort | — |
+| `sector` | `string` | facet | — |
+| `updatedDate` | `int64` | sort, range_index | Unix seconds |
+| `decisionDate` | `int64` | sort, range_index | Unix seconds |
+| `centroid` | `float[]` | — | `[lng, lat]` — display only, not `geopoint` type |
+| `popularity` | `int32` | sort | 30-day click score |
+| `allowed_roles` | `string[]` | facet | RBAC |
+
+> **`centroid` note**: Stored as `float[]` (not Typesense `geopoint`) because coordinate order is `[lng, lat]` (GeoJSON), whereas `geopoint` requires `[lat, lng]`. Centroid is display-only — no geo-radius filtering is implemented. If geo-search is needed in future, both type and coordinate order must change.
+
+#### `activities`
+
+| Field | Type | Flags | Notes |
+|---|---|---|---|
+| `id` | `string` | — | — |
+| `headline` | `string` | index | Weight 9000 |
+| `content` | `string` | index | Stripped HTML — weight 8000 |
+| `contentHtml` | `string` | index: false | Raw HTML for display only |
+| `notificationName` | `string` | index | Weight 3000 |
+| `type` | `string` | facet | — |
+| `projectId` | `string` | facet | — |
+| `pinned` | `bool` | sort | Pinned items surface first |
+| `dateAdded` | `int64` | sort, range_index | Unix seconds — also `default_sorting_field` |
+| `pcpId` | `string` | — | Comment period routing |
+| `projectNotificationId` | `string` | — | Inline document fetch |
+| `allowed_roles` | `string[]` | facet | RBAC |
+
+#### `notifications`
+
+| Field | Type | Flags | Notes |
+|---|---|---|---|
+| `id` | `string` | — | — |
+| `name` | `string` | index, sort | Weight 9000 |
+| `description` | `string` | index | Weight 8000 |
+| `proponent` | `string` | index, sort | Weight 3000 |
+| `associatedProjectName` | `string` | index | Weight 2000 |
+| `region` | `string` | facet, index, sort | Weight 1500 |
+| `location` | `string` | index | Weight 1000 |
+| `type` | `string` | facet, sort | — |
+| `subType` | `string` | facet, sort | — |
+| `trigger` | `string` | facet | — |
+| `decision` | `string` | facet | — |
+| `pcp` | `string` | facet | — |
+| `dateStarted` | `int64` | sort, range_index | Unix seconds |
+| `dateCompleted` | `int64` | sort, range_index | Unix seconds |
+| `notificationReceivedDate` | `int64` | sort, range_index | Unix seconds — also `default_sorting_field` |
+| `decisionDate` | `int64` | sort, range_index | Unix seconds |
+| `allowed_roles` | `string[]` | facet | RBAC |
+
+#### `document_chunks`
+
+| Field | Type | Flags | Notes |
+|---|---|---|---|
+| `id` | `string` | — | `${documentId}_chunk_${chunkIndex}_p${pageNumber}` |
+| `content` | `string` | index | PDF page text — weight 9000 |
+| `documentId` | `string` | facet | Parent document ObjectId hex |
+| `projectId` | `string` | facet | Parent project ObjectId hex |
+| `pageNumber` | `int32` | sort | — |
+| `documentType` | `string` | facet, index | Weight alongside content |
+| `milestone` | `string` | facet, index | — |
+| `datePosted` | `int64` | sort, range_index | Unix seconds |
+| `chunkIndex` | `int32` | index: false | Sequence within document — not searchable |
+| `documentName` | `string` | index, sort | Display + search |
+| `projectName` | `string` | index | Display + search |
+| `allowed_roles` | `string[]` | facet | Inherited from parent document |
+
+> **No `default_sorting_field`** on `document_chunks` — chunk search is always keyword-driven with explicit `sort_by`, so the field is not applicable.
+
 ## Architecture
 
 ```mermaid

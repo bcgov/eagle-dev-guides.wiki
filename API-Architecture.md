@@ -49,6 +49,30 @@ The main backend API service providing RESTful endpoints for:
 - S3/Minio integration for document storage
 - Comprehensive search capabilities
 - RESTful API design following OpenAPI specification
+- Rate limiting via `express-rate-limit` (see below)
+
+**Rate Limiting**:
+
+eagle-api applies sliding-window rate limiting using `express-rate-limit` v8. All limits are per real client IP — `trust proxy: 1` is set so Express keys on the IP forwarded by nginx, not nginx's own address.
+
+| Limiter | Window | Limit | Paths |
+|---------|--------|-------|-------|
+| `searchLimiter` | 60 s | 60 req | `/api/public/typesense`, `/api/typesense` |
+| `globalLimiter` | 60 s | 200 req | `/api` (all routes) |
+
+- `globalLimiter` **skips** typesense paths — only `searchLimiter` applies there, so `RateLimit` headers correctly show `limit=60` on those responses
+- `globalLimiter` applies to all other `/api` routes (health check exempt)
+- Responses include `RateLimit-*` headers (IETF draft-7 format)
+- `X-RateLimit-*` legacy headers are suppressed (`legacyHeaders: false`)
+
+**Typesense Proxy Hardening** (`api/controllers/typesenseProxy.js`):
+
+| Guard | Limit | Behavior |
+|-------|-------|----------|
+| `per_page` cap | 100 results | Silently capped; warn logged when cap fires |
+| Multi-search batch | 10 searches | HTTP 400 returned if exceeded; warn logged |
+
+These guards protect Typesense from memory exhaustion and batch-amplification DoS independent of the nginx/Express rate limits.
 
 ### eagle-public (Public Frontend)
 

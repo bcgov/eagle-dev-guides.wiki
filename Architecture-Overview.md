@@ -133,8 +133,8 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
   - `GET /api/config` - Admin app configuration
   - `GET /api/project` - Project data
   - `GET /api/document` - Document management
-- **Search**: [Typesense](Typesense-Search) powers full-text search for projects, documents, and PDF content. `typesense-sync` (CronJob + change-stream Deployment) keeps indexes in sync with MongoDB.
-- **Content Search**: [Document Content Search](Document-Content-Search) — separate CronJob extracts text from PDFs every 2h, stores as `DocumentChunk` records in MongoDB, synced to Typesense automatically.
+- **Search**: [Typesense](Typesense-Search) powers full-text search for projects, documents, and PDF content. The sync service (Change Stream listener + CronJobs) lives in the standalone [eagle-typesense](https://github.com/digitalspace/eagle-typesense) repo. eagle-api only contains the search proxy (`typesenseProxy.js`) that forwards browser queries to Typesense with server-side role filtering.
+- **Content Search**: [Document Content Search](Document-Content-Search) — separate CronJob in eagle-typesense extracts text from PDFs every 2h, stores as `DocumentChunk` records in MongoDB, synced to Typesense automatically.
 
 ### penguin-analytics
 

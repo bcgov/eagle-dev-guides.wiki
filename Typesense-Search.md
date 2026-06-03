@@ -10,7 +10,7 @@ Full-text search for eagle-public powered by [Typesense](https://typesense.org/)
 | Project Notifications | `notifications` | `SearchTableComponent` (table view) |
 | PDF Content | `document_chunks` | `UnifiedSearchComponent` (card view, hidden — not ready) |
 
-## Collection Schemas (`typesense-sync/src/collections.js`)
+## Collection Schemas (`src/collections.js` in eagle-typesense)
 
 All schemas are defined in `collections.js`. The nightly full-sync creates a new timestamped collection per schema and swaps the alias — schema changes take effect automatically on the next nightly run without manual migration.
 
@@ -134,12 +134,15 @@ All schemas are defined in `collections.js`. The nightly full-sync creates a new
 
 ```mermaid
 flowchart TB
+    subgraph eagle-typesense["eagle-typesense (OpenShift)"]
+        FullSync["src/full-sync.js\nNightly full rebuild"]
+        ChangeStream["src/index.js\nChange stream listener"]
+        ContentExtract["src/content-extract.js\nPDF extraction CronJob (every 2h)"]
+        Config["src/config.js\nShared buildMongoUri()"]
+    end
+
     subgraph eagle-api["eagle-api (OpenShift)"]
         MongoDB[("MongoDB\nepic collection")]
-        FullSync["typesense-sync/full-sync.js\nNightly full rebuild"]
-        ChangeStream["typesense-sync/index.js\nChange stream listener"]
-        ContentExtract["typesense-sync/content-extract.js\nPDF extraction CronJob (every 2h)"]
-        Config["typesense-sync/config.js\nShared buildMongoUri()"]
         Proxy["typesenseProxy.js\nServer-side search gateway"]
     end
 
@@ -175,7 +178,7 @@ flowchart TB
 
 ## How Records Are Kept in Sync
 
-### Nightly Full Sync (`typesense-sync/full-sync.js`)
+### Nightly Full Sync (`src/full-sync.js` in eagle-typesense)
 
 Runs as a Kubernetes `CronJob` in the same namespace. Rebuilds all Typesense collections from scratch each night:
 
@@ -192,7 +195,7 @@ Runs as a Kubernetes `CronJob` in the same namespace. Rebuilds all Typesense col
 
 **DocumentChunk note**: With 350K+ chunks on environments where content-extract has run, the DocumentChunk sync takes ~10 minutes. Batch size is 100 (not 500) and heap is capped at 512 MB via `NODE_OPTIONS` to avoid OOM.
 
-### Real-Time Change Stream (`typesense-sync/index.js`)
+### Real-Time Change Stream (`src/index.js` in eagle-typesense)
 
 Runs as a `Deployment` (always-on). Consumes a MongoDB replica set change stream:
 
@@ -203,7 +206,7 @@ Runs as a `Deployment` (always-on). Consumes a MongoDB replica set change stream
 **Requires** MongoDB in replica set mode (enforced by the eagle-api Helm chart's
 `mongodb-deployment.yaml`).
 
-### Shared Config (`typesense-sync/config.js`)
+### Shared Config (`src/config.js` in eagle-typesense)
 
 `buildMongoUri()` is the single source of truth for constructing the MongoDB connection
 string. Both `full-sync.js` and `index.js` import from this module.
@@ -218,7 +221,7 @@ string. Both `full-sync.js` and `index.js` import from this module.
 | `MONGODB_AUTHSOURCE` | `admin` | Auth source database |
 | `MONGODB_DIRECT` | — | Set `true` for `directConnection` (port-forward) |
 
-## Document Transform (`typesense-sync/transform.js`)
+## Document Transform (`src/transform.js` in eagle-typesense)
 
 ### Project transform (`transformProject`)
 
@@ -403,14 +406,14 @@ The `/api/public/search/key` endpoint still exists but is no longer used by eagl
 
 ## Helm Deployment
 
-Typesense is deployed as a separate Helm chart in `helm/typesense/`. It runs in the same
-OpenShift namespace as eagle-api.
+Typesense is deployed from the standalone [eagle-typesense](https://github.com/digitalspace/eagle-typesense) repository. It runs in the same OpenShift namespace as eagle-api.
+
+**Repository**: [digitalspace/eagle-typesense](https://github.com/digitalspace/eagle-typesense)
 
 ```bash
-# Deploy / upgrade Typesense
-helm upgrade --install typesense ./helm/typesense \
-  -f ./helm/typesense/values-{env}.yaml \
-  --set secrets.apiKey=<key>
+# Deploy / upgrade Typesense (from eagle-typesense repo)
+helm upgrade --install typesense ./helm \
+  -f ./helm/values-{env}.yaml
 
 # Deploy eagle-api with Typesense env vars
 helm upgrade --install eagle-api ./helm/eagle-api \
@@ -419,8 +422,8 @@ helm upgrade --install eagle-api ./helm/eagle-api \
   --set secrets.typesenseSearchKey=<search-only-key>
 ```
 
-The `typesense-sync` CronJob and Deployment are included in the `helm/eagle-api` chart and
-share the same secrets.
+The `typesense-sync` CronJob and Deployment are part of the eagle-typesense Helm chart.
+eagle-api only contains the search proxy (`typesenseProxy.js`) that forwards browser queries.
 
 ### Required OpenShift Secret
 

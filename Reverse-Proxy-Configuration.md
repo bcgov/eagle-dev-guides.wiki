@@ -87,6 +87,44 @@ httpBasic:
 
 **Credentials are injected at deploy time** - never stored in values files.
 
+## Rate Limiting
+
+Multi-layer rate limiting is applied at the HAProxy (OCP4 Route) and nginx levels. Express-level limiting is handled by eagle-api — see [[API Architecture|API-Architecture]].
+
+### HAProxy (OCP4 Route)
+
+Configured via annotations in `helm/rproxy/templates/route.yaml`. Operates at the TCP connection level — cheapest possible rejection.
+
+| Annotation | Value | Meaning |
+|------------|-------|---------|
+| `haproxy.router.openshift.io/rate-limit-connections` | `"true"` | Enable HAProxy TCP rate control |
+| `haproxy.router.openshift.io/rate-limit-connections.concurrent-tcp` | `"100"` | Max simultaneous TCP connections per client IP |
+| `haproxy.router.openshift.io/rate-limit-connections.rate-tcp` | `"50"` | Max new TCP connections per second per client IP |
+
+> **Ops note**: After deploying, verify annotations are picked up by HAProxy:
+> ```bash
+> oc describe route rproxy -n 6cdc9e-dev | grep -i rate
+> ```
+
+**Implementation**: All three envs have `route.enabled: false` (Route pre-exists Helm). HAProxy annotations are applied by the GitHub Actions deploy workflows via an `oc patch route` step that runs after `helm upgrade`. The step is non-fatal (`|| echo "Warning..."`) — dev sometimes has no pre-existing Route; test and prod Routes do exist. A Helm post-upgrade hook (`helm/rproxy/templates/patch-route-annotations-hook.yaml`) exists in the chart but is disabled (`route.patchAnnotations.enabled: false`) in all env values files.
+
+### nginx (leaky bucket per IP)
+
+Zone definitions live at the top of `conf.d/server.conf.tmpl` — outside any `server {}` block but inside the `http {}` context (this file is included by `nginx.conf` which wraps it in `http {}`).
+
+| Zone | Rate | Burst | Applied to |
+|------|------|-------|------------|
+| `api_search` | 10 r/s | 20 nodelay | `/api/public/typesense`, `/api/typesense` |
+| `api_general` | 30 r/s | 50 nodelay | `/api` (all other) |
+| `analytics` | 20 r/s | 30 nodelay | `/analytics`, `/api/analytics` |
+| `conn_per_ip` | — | 50 concurrent | All locations (server-level `limit_conn`) |
+
+- All throttled requests get **HTTP 429** (not default 503)
+- Log level: **warn** (not error — throttling is expected, not a fault)
+- Typesense locations use `^~` prefix to take priority over the `/api` prefix block
+- `nodelay` strategy: burst requests pass immediately (no queuing), preventing latency spikes for legitimate traffic
+- Zone size: 10m ≈ 80k tracked client IPs per zone
+
 ## Deployment
 
 ### GitHub Actions Workflows

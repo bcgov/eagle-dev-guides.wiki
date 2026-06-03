@@ -19,6 +19,7 @@
 * [[Angular Patterns|Angular-Patterns]]
 * [[Typesense Search|Typesense-Search]]
 * [[Document Content Search|Document-Content-Search]]
+* [[Eagle Docling|Eagle-Docling]]
 
 ---
 
@@ -39,6 +40,7 @@
 * [eagle-admin](https://github.com/bcgov/eagle-admin)
 * [eagle-api](https://github.com/bcgov/eagle-api)
 * [eagle-typesense](https://github.com/digitalspace/eagle-typesense)
+* [eagle-docling](https://github.com/bcgov/eagle-docling)
 * [penguin-analytics](https://github.com/bcgov/penguin-analytics)
 * [eao-nginx](https://github.com/bcgov/eao-nginx)
 

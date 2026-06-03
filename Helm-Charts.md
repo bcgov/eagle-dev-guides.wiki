@@ -1,10 +1,10 @@
 # Helm Charts
 
-This document describes the Helm chart implementation for eagle-public, eagle-admin, and eagle-api deployments on OpenShift.
+This document describes the Helm chart implementation for Eagle applications on OpenShift. Covers eagle-public, eagle-admin, eagle-api, eagle-typesense, and eagle-docling.
 
 ## Overview
 
-All Eagle applications (eagle-public, eagle-admin, and eagle-api) use Helm charts for Kubernetes deployment management. Helm provides:
+All Eagle applications use Helm charts for Kubernetes deployment management. Helm provides:
 - **Version-controlled infrastructure** - Chart changes tracked in Git
 - **Environment-specific configuration** - Values files for dev/test/prod
 - **Declarative deployments** - Desired state defined in YAML
@@ -559,3 +559,107 @@ oc describe limitrange -n 6cdc9e-dev
 - [[Deployment Pipeline|Deployment-Pipeline]] - CI/CD workflow details
 - [[Rollback Procedures|Rollback-Procedures]] - How to rollback deployments
 - [[Architecture Overview|Architecture-Overview]] - System architecture
+
+## eagle-docling Helm Chart
+
+eagle-docling deploys [docling-serve](https://github.com/docling-project/docling-serve) as a cluster-internal document intelligence service. Unlike other Eagle apps, it has **no custom Docker image** — it deploys the upstream `ghcr.io/docling-project/docling-serve-cpu` directly.
+
+### Chart Structure
+
+```
+helm/
+├── Chart.yaml
+├── values.yaml             # All tunables (base defaults)
+├── values-dev.yaml         # Dev: DEBUG logging, lower resources
+├── values-test.yaml        # Test: INFO logging, full resources
+├── values-prod.yaml        # Prod: WARNING logging, full resources
+└── templates/
+    ├── _helpers.tpl
+    ├── deployment.yaml
+    ├── service.yaml        # ClusterIP only — no Route
+    └── networkpolicy.yaml  # Allow ingress from eagle-api only
+```
+
+### Key Differences from Other Eagle Charts
+
+| Feature | eagle-public/admin/api | eagle-docling |
+|---------|------------------------|---------------|
+| Docker image | Built by CI from repo | Upstream `ghcr.io/docling-project/docling-serve-cpu` |
+| OpenShift Route | Yes | **No** — ClusterIP only |
+| Caller | Browser/rproxy | eagle-api pods only |
+| Network | Public | Restricted by NetworkPolicy |
+| Startup time | ~10s | **~5 min** (ML model loading) |
+
+### Configuration Values
+
+| Key | Env var | Default | Notes |
+|-----|---------|---------|-------|
+| `config.maxFileSize` | `DOCLING_SERVE_MAX_FILE_SIZE` | `104857600` | **Bytes integer** — NOT "100MB" |
+| `config.maxDocumentTimeout` | `DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT` | `300` | Seconds |
+| `config.maxNumPages` | `DOCLING_SERVE_MAX_NUM_PAGES` | `500` | |
+| `config.numThreads` | `DOCLING_NUM_THREADS` | `4` | |
+| `config.numWorkers` | `DOCLING_SERVE_ENG_LOC_NUM_WORKERS` | `2` | |
+| `apiKeySecret.name` | — | `eagle-docling-api-key` | OpenShift Secret name |
+
+> **Warning**: `DOCLING_SERVE_MAX_FILE_SIZE` must be an integer string (bytes). The value `"100MB"` causes a pydantic `ValidationError` on startup. Use `"104857600"` for 100 MB.
+
+### Prerequisites
+
+Create the API key secret before first deploy (once per namespace):
+
+```bash
+oc create secret generic eagle-docling-api-key \
+  --from-literal=DOCLING_SERVE_API_KEY=$(openssl rand -hex 32) \
+  -n 6cdc9e-dev
+```
+
+### Deploy
+
+```bash
+# Dev (triggered automatically by GitHub Actions on push to main)
+helm upgrade --install eagle-docling ./helm \
+  --namespace 6cdc9e-dev \
+  --values ./helm/values-dev.yaml \
+  --wait --timeout=10m
+
+# Test / Prod — use GitHub Actions workflow_dispatch with version input
+```
+
+### Startup Probe
+
+The startup probe allows up to **10 minutes** for ML model loading (`failureThreshold: 60`, `periodSeconds: 10`). This is intentional — docling loads large NLP models on first start. The liveness and readiness probes become active only after startup succeeds.
+
+### NetworkPolicy
+
+```yaml
+podSelector:
+  matchLabels:
+    role: docling-eagle-epic
+ingress:
+  - from:
+      - podSelector:
+          matchLabels:
+            role: api-eagle-epic  # eagle-api pods only
+    ports:
+      - port: 5001
+```
+
+eagle-api pods must have the label `role: api-eagle-epic` on their pods for the NetworkPolicy to allow through.
+
+### Validate Deployment
+
+```bash
+# Port-forward and smoke test
+oc port-forward -n 6cdc9e-dev deploy/eagle-docling 5001:5001 &
+API_KEY=$(oc get secret eagle-docling-api-key -n 6cdc9e-dev \
+  -o jsonpath='{.data.DOCLING_SERVE_API_KEY}' | base64 -d)
+
+# Health check
+curl http://localhost:5001/health
+
+# Convert a PDF
+curl -X POST http://localhost:5001/v1/convert/file \
+  -H "X-Api-Key: $API_KEY" \
+  -F "files=@/path/to/document.pdf" \
+  -F 'options={"to_formats":["md"]};type=application/json'
+```

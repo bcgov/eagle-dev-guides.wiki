@@ -4,7 +4,7 @@ Document intelligence service for EPIC. Deploys [docling-serve](https://github.c
 
 **Status**: Deployed to dev. June 2026.
 
-**Repository**: [bcgov/eagle-demi](https://github.com/bcgov/eagle-demi)
+**Repository**: [digitalspace/eagle-demi](https://github.com/digitalspace/eagle-demi)
 
 ## What It Does
 

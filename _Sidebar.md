@@ -40,7 +40,7 @@
 * [eagle-admin](https://github.com/bcgov/eagle-admin)
 * [eagle-api](https://github.com/bcgov/eagle-api)
 * [eagle-typesense](https://github.com/digitalspace/eagle-typesense)
-* [eagle-demi](https://github.com/bcgov/eagle-demi)
+* [eagle-demi](https://github.com/digitalspace/eagle-demi)
 * [penguin-analytics](https://github.com/bcgov/penguin-analytics)
 * [eao-nginx](https://github.com/bcgov/eao-nginx)
 

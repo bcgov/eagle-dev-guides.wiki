@@ -47,7 +47,7 @@ flowchart TB
         end
 
         subgraph DocIntel["Document Intelligence"]
-            Docling["eagle-docling<br/>docling-serve CPU"]
+            Docling["eagle-demi<br/>docling-serve CPU"]
         end
     end
     
@@ -141,18 +141,18 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
   - `GET /api/document` - Document management
 - **Search**: [Typesense](Typesense-Search) powers full-text search for projects, documents, and PDF content. The sync service (Change Stream listener + CronJobs) lives in the standalone [eagle-typesense](https://github.com/digitalspace/eagle-typesense) repo. eagle-api only contains the search proxy (`typesenseProxy.js`) that forwards browser queries to Typesense with server-side role filtering.
 - **Content Search**: [Document Content Search](Document-Content-Search) — separate CronJob in eagle-typesense extracts text from PDFs every 2h, stores as `DocumentChunk` records in MongoDB, synced to Typesense automatically.
-- **Document Intelligence**: On document upload, eagle-api calls [eagle-docling](https://github.com/bcgov/eagle-docling) (`POST /v1/convert/file`) to extract text from PDFs and DOCX files using [docling-serve](https://github.com/docling-project/docling-serve). Cluster-internal only — no external exposure.
+- **Document Intelligence**: On document upload, eagle-api calls [eagle-demi](https://github.com/bcgov/eagle-demi) (`POST /v1/convert/file`) to extract text from PDFs and DOCX files using [docling-serve](https://github.com/docling-project/docling-serve). Cluster-internal only — no external exposure.
 
-### eagle-docling
+### eagle-demi
 
 - **Technology**: [docling-serve](https://github.com/docling-project/docling-serve) CPU image (no custom code)
 - **Image**: `ghcr.io/docling-project/docling-serve-cpu:v1.21.0`
 - **Purpose**: ML-powered PDF/DOCX text extraction for EPIC documents
-- **Access**: ClusterIP only — reachable as `http://eagle-docling:5001` from eagle-api pods
-- **Auth**: `X-Api-Key` header from `eagle-docling-api-key` OpenShift Secret
+- **Access**: ClusterIP only — reachable as `http://eagle-demi:5001` from eagle-api pods
+- **Auth**: `X-Api-Key` header from `eagle-demi-api-key` OpenShift Secret
 - **NetworkPolicy**: Only `role: api-eagle-epic` pods (eagle-api) may connect
 - **Status**: Deployed to dev. June 2026.
-- **Repository**: [bcgov/eagle-docling](https://github.com/bcgov/eagle-docling)
+- **Repository**: [bcgov/eagle-demi](https://github.com/bcgov/eagle-demi)
 
 ### penguin-analytics
 

@@ -1,6 +1,6 @@
 # Helm Charts
 
-This document describes the Helm chart implementation for Eagle applications on OpenShift. Covers eagle-public, eagle-admin, eagle-api, eagle-typesense, and eagle-docling.
+This document describes the Helm chart implementation for Eagle applications on OpenShift. Covers eagle-public, eagle-admin, eagle-api, eagle-typesense, and eagle-demi.
 
 ## Overview
 
@@ -560,9 +560,9 @@ oc describe limitrange -n 6cdc9e-dev
 - [[Rollback Procedures|Rollback-Procedures]] - How to rollback deployments
 - [[Architecture Overview|Architecture-Overview]] - System architecture
 
-## eagle-docling Helm Chart
+## eagle-demi Helm Chart
 
-eagle-docling deploys [docling-serve](https://github.com/docling-project/docling-serve) as a cluster-internal document intelligence service. Unlike other Eagle apps, it has **no custom Docker image** — it deploys the upstream `ghcr.io/docling-project/docling-serve-cpu` directly.
+eagle-demi deploys [docling-serve](https://github.com/docling-project/docling-serve) as a cluster-internal document intelligence service. Unlike other Eagle apps, it has **no custom Docker image** — it deploys the upstream `ghcr.io/docling-project/docling-serve-cpu` directly.
 
 ### Chart Structure
 
@@ -582,7 +582,7 @@ helm/
 
 ### Key Differences from Other Eagle Charts
 
-| Feature | eagle-public/admin/api | eagle-docling |
+| Feature | eagle-public/admin/api | eagle-demi |
 |---------|------------------------|---------------|
 | Docker image | Built by CI from repo | Upstream `ghcr.io/docling-project/docling-serve-cpu` |
 | OpenShift Route | Yes | **No** — ClusterIP only |
@@ -599,7 +599,7 @@ helm/
 | `config.maxNumPages` | `DOCLING_SERVE_MAX_NUM_PAGES` | `500` | |
 | `config.numThreads` | `DOCLING_NUM_THREADS` | `4` | |
 | `config.numWorkers` | `DOCLING_SERVE_ENG_LOC_NUM_WORKERS` | `2` | |
-| `apiKeySecret.name` | — | `eagle-docling-api-key` | OpenShift Secret name |
+| `apiKeySecret.name` | — | `eagle-demi-api-key` | OpenShift Secret name |
 
 > **Warning**: `DOCLING_SERVE_MAX_FILE_SIZE` must be an integer string (bytes). The value `"100MB"` causes a pydantic `ValidationError` on startup. Use `"104857600"` for 100 MB.
 
@@ -608,7 +608,7 @@ helm/
 Create the API key secret before first deploy (once per namespace):
 
 ```bash
-oc create secret generic eagle-docling-api-key \
+oc create secret generic eagle-demi-api-key \
   --from-literal=DOCLING_SERVE_API_KEY=$(openssl rand -hex 32) \
   -n 6cdc9e-dev
 ```
@@ -617,7 +617,7 @@ oc create secret generic eagle-docling-api-key \
 
 ```bash
 # Dev (triggered automatically by GitHub Actions on push to main)
-helm upgrade --install eagle-docling ./helm \
+helm upgrade --install eagle-demi ./helm \
   --namespace 6cdc9e-dev \
   --values ./helm/values-dev.yaml \
   --wait --timeout=10m
@@ -634,7 +634,7 @@ The startup probe allows up to **10 minutes** for ML model loading (`failureThre
 ```yaml
 podSelector:
   matchLabels:
-    role: docling-eagle-epic
+    role: demi-eagle-epic
 ingress:
   - from:
       - podSelector:
@@ -650,8 +650,8 @@ eagle-api pods must have the label `role: api-eagle-epic` on their pods for the 
 
 ```bash
 # Port-forward and smoke test
-oc port-forward -n 6cdc9e-dev deploy/eagle-docling 5001:5001 &
-API_KEY=$(oc get secret eagle-docling-api-key -n 6cdc9e-dev \
+oc port-forward -n 6cdc9e-dev deploy/eagle-demi 5001:5001 &
+API_KEY=$(oc get secret eagle-demi-api-key -n 6cdc9e-dev \
   -o jsonpath='{.data.DOCLING_SERVE_API_KEY}' | base64 -d)
 
 # Health check

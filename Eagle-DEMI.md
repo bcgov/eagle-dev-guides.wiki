@@ -1,10 +1,10 @@
-# Eagle Docling
+# Eagle DEMI
 
 Document intelligence service for EPIC. Deploys [docling-serve](https://github.com/docling-project/docling-serve) as a cluster-internal extraction endpoint. eagle-api calls this on document upload to extract structured text from PDFs and DOCX files.
 
 **Status**: Deployed to dev. June 2026.
 
-**Repository**: [bcgov/eagle-docling](https://github.com/bcgov/eagle-docling)
+**Repository**: [bcgov/eagle-demi](https://github.com/bcgov/eagle-demi)
 
 ## What It Does
 
@@ -22,7 +22,7 @@ flowchart LR
 
     subgraph OpenShift["OpenShift Cluster (6cdc9e-*)"]
         API["eagle-api\nrole: api-eagle-epic"]
-        Docling["eagle-docling\ndocling-serve CPU\nrole: docling-eagle-epic"]
+        Docling["eagle-demi\ndocling-serve CPU\nrole: demi-eagle-epic"]
         MongoDB[("MongoDB\nepic.DocumentChunk")]
         Typesense[("Typesense\ndocument_chunks")]
     end
@@ -43,7 +43,7 @@ flowchart LR
 
 ## API Endpoints
 
-Internal base URL (from eagle-api): `http://eagle-docling:5001`
+Internal base URL (from eagle-api): `http://eagle-demi:5001`
 
 | Endpoint | Method | Description |
 |----------|--------|-------------|
@@ -66,7 +66,7 @@ Wrong or missing key → `401 Unauthorized`.
 ### File Conversion
 
 ```bash
-curl -X POST http://eagle-docling:5001/v1/convert/file \
+curl -X POST http://eagle-demi:5001/v1/convert/file \
   -H "X-Api-Key: $DOCLING_API_KEY" \
   -F "files=@/path/to/document.pdf" \
   -F 'options={"to_formats":["md","text"]};type=application/json'
@@ -118,9 +118,9 @@ All tunables in `helm/values.yaml`, overrideable per environment:
 
 | Environment | Namespace | Internal URL |
 |-------------|-----------|-------------|
-| Dev | `6cdc9e-dev` | `http://eagle-docling:5001` |
-| Test | `6cdc9e-test` | `http://eagle-docling:5001` |
-| Prod | `6cdc9e-prod` | `http://eagle-docling:5001` |
+| Dev | `6cdc9e-dev` | `http://eagle-demi:5001` |
+| Test | `6cdc9e-test` | `http://eagle-demi:5001` |
+| Prod | `6cdc9e-prod` | `http://eagle-demi:5001` |
 
 ## Deployment
 
@@ -129,7 +129,7 @@ All tunables in `helm/values.yaml`, overrideable per environment:
 Create the API key secret before first deploy:
 
 ```bash
-oc create secret generic eagle-docling-api-key \
+oc create secret generic eagle-demi-api-key \
   --from-literal=DOCLING_SERVE_API_KEY=$(openssl rand -hex 32) \
   -n 6cdc9e-dev
 ```
@@ -147,7 +147,7 @@ The same key must be stored in eagle-api's deployment (e.g., as `DOCLING_API_KEY
 ### Manual Helm Deploy
 
 ```bash
-helm upgrade --install eagle-docling ./helm \
+helm upgrade --install eagle-demi ./helm \
   --namespace 6cdc9e-dev \
   --values ./helm/values-dev.yaml \
   --wait --timeout=10m
@@ -159,8 +159,8 @@ helm upgrade --install eagle-docling ./helm \
 
 ```bash
 # Port-forward and test
-oc port-forward -n 6cdc9e-dev deploy/eagle-docling 5001:5001 &
-API_KEY=$(oc get secret eagle-docling-api-key -n 6cdc9e-dev \
+oc port-forward -n 6cdc9e-dev deploy/eagle-demi 5001:5001 &
+API_KEY=$(oc get secret eagle-demi-api-key -n 6cdc9e-dev \
   -o jsonpath='{.data.DOCLING_SERVE_API_KEY}' | base64 -d)
 
 # Health
@@ -198,7 +198,7 @@ Liveness and readiness probes activate only after startup probe succeeds. If the
 ### CrashLoopBackOff on Start
 
 ```bash
-oc logs -n 6cdc9e-dev deploy/eagle-docling
+oc logs -n 6cdc9e-dev deploy/eagle-demi
 ```
 
 Common causes:
@@ -206,23 +206,23 @@ Common causes:
 | Log message | Fix |
 |-------------|-----|
 | `Input should be a valid integer` (pydantic ValidationError) | `DOCLING_SERVE_MAX_FILE_SIZE` is a string like `"100MB"`. Change to integer bytes: `"104857600"` |
-| `Secret "eagle-docling-api-key" not found` | Create secret: `oc create secret generic eagle-docling-api-key --from-literal=...` |
+| `Secret "eagle-demi-api-key" not found` | Create secret: `oc create secret generic eagle-demi-api-key --from-literal=...` |
 
 ### Helm Release Stuck ("another operation in progress")
 
 If a failed install leaves the release in pending state:
 
 ```bash
-helm uninstall eagle-docling -n 6cdc9e-dev
-helm upgrade --install eagle-docling ./helm --namespace 6cdc9e-dev --values ./helm/values-dev.yaml
+helm uninstall eagle-demi -n 6cdc9e-dev
+helm upgrade --install eagle-demi ./helm --namespace 6cdc9e-dev --values ./helm/values-dev.yaml
 ```
 
-### Service Name Collision (`eagle-docling-eagle-docling`)
+### Service Name Collision (`eagle-demi-eagle-demi`)
 
-The Helm chart uses `fullnameOverride: eagle-docling` in `values.yaml` to prevent the release-name + chart-name double prefix. If you see doubled names, verify `fullnameOverride` is set:
+The Helm chart uses `fullnameOverride: eagle-demi` in `values.yaml` to prevent the release-name + chart-name double prefix. If you see doubled names, verify `fullnameOverride` is set:
 
 ```bash
-helm get values eagle-docling -n 6cdc9e-dev | grep fullnameOverride
+helm get values eagle-demi -n 6cdc9e-dev | grep fullnameOverride
 ```
 
 ## Related

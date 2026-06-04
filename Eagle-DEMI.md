@@ -1,6 +1,6 @@
 # Eagle DEMI
 
-Document intelligence service for EPIC. Deploys [docling-serve](https://github.com/docling-project/docling-serve) as a cluster-internal extraction endpoint. eagle-api calls this on document upload to extract structured text from PDFs and DOCX files.
+DEMI (Document Extraction & Machine Intelligence) service for EPIC. Deploys [docling-serve](https://github.com/docling-project/docling-serve) as a cluster-internal extraction endpoint, plus a nightly worker that bulk-extracts text from documents into MongoDB `DocumentChunk` records, which eagle-typesense then syncs to Typesense.
 
 **Status**: Deployed to dev. June 2026.
 
@@ -8,38 +8,51 @@ Document intelligence service for EPIC. Deploys [docling-serve](https://github.c
 
 ## What It Does
 
-Converts uploaded PDF/DOCX files into structured text (Markdown, plain text, or JSON) using ML models (PDFium, DocTR, smoldocling). Results are returned to eagle-api for storage as `DocumentChunk` records in MongoDB and subsequent indexing in Typesense.
+Two components in one Helm release:
 
-**No custom application code** — pure Helm deployment of the upstream `ghcr.io/docling-project/docling-serve-cpu` image.
+1. **docling-serve pod** — cluster-internal HTTP API for document-to-markdown conversion (PDF, DOCX, PPTX, XLSX). Handles scanned PDFs via EasyOCR. Called only by the eagle-demi worker.
+
+2. **Extraction CronJob** (`eagle-demi-worker`, nightly 2 AM) — Node.js script that queries MongoDB for unextracted documents, downloads from MinIO, sends to docling-serve, chunks the markdown, and writes `DocumentChunk` records back to MongoDB.
+
+eagle-api never calls docling-serve directly — extraction is fully async and isolated.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Dev["Developer Upload"]
+    subgraph Upload["Document Upload"]
         Staff["👔 EAO Staff\n(eagle-admin)"]
     end
 
     subgraph OpenShift["OpenShift Cluster (6cdc9e-*)"]
-        API["eagle-api\nrole: api-eagle-epic"]
-        Docling["eagle-demi\ndocling-serve CPU\nrole: demi-eagle-epic"]
-        MongoDB[("MongoDB\nepic.DocumentChunk")]
+        API["eagle-api"]
+        MinIO[("MinIO / NRS\nObject Store")]
+        MongoDB[("MongoDB\nepic collection")]
+        Docling["eagle-demi\ndocling-serve CPU\nport 5001 (ClusterIP)"]
+        Worker["eagle-demi-worker\nCronJob (2 AM)"]
         Typesense[("Typesense\ndocument_chunks")]
+        TS["eagle-typesense\nChange Stream"]
     end
 
-    Staff -->|upload document| API
-    API -->|POST /v1/convert/file\nX-Api-Key: <secret>| Docling
-    Docling -->|extracted text + structure| API
-    API -->|store DocumentChunks| MongoDB
-    MongoDB -->|Change Stream| Typesense
+    Staff -->|upload file| API
+    API -->|store file| MinIO
+    API -->|save Document record| MongoDB
+    Worker -->|query unextracted docs| MongoDB
+    Worker -->|download file| MinIO
+    Worker -->|POST /v1/convert/file\nX-Api-Key| Docling
+    Docling -->|markdown| Worker
+    Worker -->|insert DocumentChunks| MongoDB
+    MongoDB -->|Change Stream| TS
+    TS -->|upsert| Typesense
 ```
 
 ### Key Design Decisions
 
-- **Cluster-internal only**: No OpenShift Route — ClusterIP service only. eagle-api is the sole caller.
-- **NetworkPolicy enforced**: Only pods with `role: api-eagle-epic` may reach port 5001.
-- **No custom image**: Upstream image deployed directly. Updates = bump `image.tag` in values.
-- **Isolated from eagle-api process**: Failures in docling don't affect eagle-api stability.
+- **Async extraction only** — eagle-api never blocks on docling. Upload completes instantly; text is indexed overnight.
+- **Cluster-internal only** — ClusterIP service, no OpenShift Route. Worker is the sole caller.
+- **NetworkPolicy enforced** — only pods with `role: worker-eagle-epic` may reach port 5001.
+- **Worker image separate from docling-serve** — `Dockerfile.worker` builds the Node.js extractor; docling-serve uses upstream `ghcr.io/docling-project/docling-serve-cpu` directly.
+- **OCR included** — docling-serve handles scanned PDFs via EasyOCR; no separate OCR step needed.
 
 ## API Endpoints
 

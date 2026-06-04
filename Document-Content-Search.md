@@ -1,25 +1,25 @@
 # Document Content Search
 
-Full-text search of PDF document contents via Typesense. Extracts text from digital PDFs page-by-page, stores as chunks in MongoDB, indexes in Typesense. Enables search within document bodies with page-level source attribution.
+Full-text search of document contents via Typesense. Extracts text from PDFs (including scanned/OCR), DOCX, PPTX, and XLSX via [eagle-demi](Eagle-DEMI), stores as chunks in MongoDB, indexes in Typesense. Enables search within document bodies with page-level source attribution.
 
-**Status**: Deployed to dev and test. Validated end-to-end May 2026.
+**Status**: Deployed to dev. June 2026.
 
-**No OCR, no AI** — plain text extraction from digital PDFs only. Architecture supports both later (see [Future: AI Extension](#future-ai-extension)).
+**OCR supported** — eagle-demi uses docling-serve (EasyOCR + PDFium) so scanned PDFs produce text. No more squares in search results.
 
 ## Architecture
 
-All PDF parsing runs in a **separate CronJob pod** — zero impact on eagle-api process. No inline extraction on upload.
+All extraction runs in a **nightly CronJob** in the eagle-demi service — zero impact on eagle-api. Documents uploaded during the day are indexed the following morning.
 
 ```mermaid
 flowchart TB
-    subgraph Extraction["Extraction Pipeline (CronJob, every 2h)"]
-        NRS[("NRS Object Store\nnrs.objectstore.gov.bc.ca")]
-        PDFParse["pdf-parse\n(per-page extract)"]
-        Chunker["Chunker\n(split/merge pages)"]
+    subgraph Extraction["eagle-demi Extraction Worker (CronJob, nightly 2 AM)"]
+        MinIO[("MinIO / NRS Object Store")]
+        Docling["docling-serve\n(OCR + text extraction)"]
+        Chunker["Markdown chunker\n(section/paragraph split)"]
         MongoDB[("MongoDB\nepic.DocumentChunk")]
     end
 
-    subgraph Sync["Sync Pipeline (existing)"]
+    subgraph Sync["eagle-typesense Sync Pipeline"]
         ChangeStream["Change Stream\n(real-time)"]
         FullSync["Full Sync\n(nightly 2 AM)"]
         TS[("Typesense\ndocument_chunks collection")]
@@ -31,9 +31,9 @@ flowchart TB
         DeepLink["PDF viewer at page N"]
     end
 
-    NRS -->|download PDF| PDFParse
-    PDFParse -->|page texts| Chunker
-    Chunker -->|upsert| MongoDB
+    MinIO -->|download file| Docling
+    Docling -->|markdown| Chunker
+    Chunker -->|insert chunks| MongoDB
     MongoDB --> ChangeStream
     MongoDB --> FullSync
     ChangeStream --> TS
@@ -43,14 +43,13 @@ flowchart TB
     Results -->|"#page=N"| DeepLink
 ```
 
-### Key Design Decision: CronJob-Only Extraction
+### Key Design Decisions
 
-No PDF parsing inside eagle-api process. Rationale:
-
-- All three frontends depend on eagle-api — parsing crash = platform down
-- Large PDFs (up to 277 MB) can OOM or block event loop
-- CronJob pod failure is isolated; eagle-api continues serving traffic
-- Every 2 hours is fast enough — documents aren't uploaded that frequently
+- **Nightly CronJob, not on-upload** — eagle-api never blocks waiting for extraction; failures are isolated
+- **eagle-demi owns extraction** — separate repo/pod, independent Helm release, independent failures
+- **OCR via docling-serve** — replaces `pdf-parse` which produced garbage for scanned documents
+- **Markdown-based chunking** — docling returns structured markdown; chunker splits on section/paragraph boundaries rather than fixed page offsets, producing more coherent search results
+- **Formats**: PDF (text + scanned), DOCX, DOC, PPTX, XLSX — all via docling-serve
 
 ## MongoDB Schema
 
@@ -242,18 +241,20 @@ Content extraction uses the `eagle-api-minio-keys` secret. Required keys:
 
 ## CronJob Schedule (Complete)
 
-| Time | Job | Purpose |
-|------|-----|---------|
-| Every 2h | `typesense-typesense-content-extract` | Extract text from new/unprocessed PDFs |
-| 2:00 AM | `typesense-typesense-reindex` | Full sync (all schemas including chunks) |
-| 3:30 AM | `typesense-typesense-cleanup` | Drop stale timestamped collections |
+| Time | Service | Job | Purpose |
+|------|---------|-----|----------|
+| 2:00 AM | eagle-demi | `eagle-demi-worker` | Extract text from new/unprocessed documents via docling-serve |
+| 2:00 AM | eagle-typesense | `typesense-typesense-reindex` | Full sync (all schemas including chunks) |
+| 3:00 AM | eagle-typesense | `typesense-typesense-popularity-sync` | Update popularity scores from penguin-analytics |
+| 3:30 AM | eagle-typesense | `typesense-typesense-cleanup` | Drop stale timestamped collections |
 
 Content extraction flow:
 
-1. CronJob runs every 2h, finds PDFs without `contentExtracted: true`
-2. Inserts `DocumentChunk` records to MongoDB
-3. Change Stream listener picks up new chunks → upserts to Typesense (live within seconds)
-4. Nightly reindex at 2 AM captures anything the change stream missed
+1. eagle-demi CronJob runs at 2 AM, finds documents without `contentExtracted: true`
+2. Downloads each file from MinIO, sends to docling-serve, receives markdown
+3. Chunks markdown, inserts `DocumentChunk` records to MongoDB, marks document extracted
+4. Change Stream listener in eagle-typesense picks up new chunks → upserts to Typesense within seconds
+5. Nightly full reindex at 2 AM captures anything the change stream missed
 
 ## Frontend Integration (eagle-public)
 

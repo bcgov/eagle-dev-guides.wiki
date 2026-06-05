@@ -20,6 +20,7 @@
 * [[Typesense Search|Typesense-Search]]
 * [[Document Content Search|Document-Content-Search]]
 * [[Eagle DEMI|Eagle-DEMI]]
+* [[Async Jobs API|Async-Jobs]]
 
 ---
 

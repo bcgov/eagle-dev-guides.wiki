@@ -1,6 +1,8 @@
 # Internal AI assistant notes
 .github/copilot-instructions.md
 .github/instructions/
+CLAUDE.md
 
 # VS Code workspace settings
 .vscode/
+GEMINI.md

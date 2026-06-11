@@ -18,6 +18,7 @@
 * [[Analytics Architecture|Analytics-Architecture]]
 * [[Angular Patterns|Angular-Patterns]]
 * [[Typesense Search|Typesense-Search]]
+* [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]]
 * [[Document Content Search|Document-Content-Search]]
 * [[Eagle DEMI|Eagle-DEMI]]
 * [[Async Jobs API|Async-Jobs]]

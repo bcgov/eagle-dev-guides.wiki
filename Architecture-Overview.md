@@ -72,7 +72,7 @@ flowchart TB
     Staff -.->|OIDC login|Keycloak
     Admin & API -.->|token validation|Keycloak
     
-    Public -.->|"engage banner"|Engage
+    Engage -.->|"CP push sync"|API
     
     API --> MongoDB
     ChangeStream -->|watch epic collection| MongoDB
@@ -99,7 +99,6 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
 | `/admin/` | eagle-admin | Staff administration portal |
 | `/api/` | eagle-api | REST API endpoints |
 | `/analytics` | penguin-analytics | Event tracking API |
-| `/engage-api` | EPIC Engage API (proxied) | Engage banner data for eagle-public |
 
 **Repository**: [bcgov/eao-nginx](https://github.com/bcgov/eao-nginx)
 
@@ -115,10 +114,7 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
 - **Purpose**: Public-facing interface for viewing environmental assessments
 - **Config Pattern**: Fetches runtime configuration from `/api/public/config`
 - **Features**: Project search, document viewing, comment submission, Engage banner
-- **Engage Integration**: eagle-public integrates with EPIC Engage in two ways:
-  1. **Engage Banner** (`EngageBannerComponent`): When a project has an open comment period with `isMet=true` and a `metURL`, a banner is displayed at the top of the project page. Fetches engagement metadata from EPIC Engage via the `/engage-api` proxy.
-  2. **Commenting Tab** (`CommentingTabComponent`): All public comment periods (both native eagle PCPs and Engage-managed PCPs) appear in a single unified list. PCPs with `isMet=true` render with Engage metadata (name, status, dates from `EngageEngagement`) fetched in parallel via `forkJoin`. Clicking an Engage PCP card opens the engagement in a new tab. PCPs sharing the same `metURL` are deduplicated to one card.
-  - The Engage API URL is configured per environment in the rproxy ConfigMap (`ENGAGE_API_URL`). See [[Configuration Management]] for values.
+- **Engage Integration**: When a project has a comment period with `isMet=true` and a `metURL`, the `EngageBannerComponent` displays a banner linking citizens to the engagement, and the `CommentingTabComponent` lists the CP alongside native PCPs. All CP data (dates, publish status, URLs) is read from eagle-api — eagle-public does **not** make live API calls to ENGAGE. See [ENGAGE → EAGLE Integration](#engage--eagle-integration) below.
 
 ### eagle-admin
 
@@ -127,6 +123,7 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
 - **Purpose**: Staff portal for managing projects and documents
 - **Config Pattern**: Fetches runtime configuration from `/api/config`
 - **Features**: Project management, document uploads, user administration
+- **Comment Periods**: Read-only for `isMet=true` CPs — all engagement management happens in ENGAGE. Staff can view and publish/unpublish isMet CPs from eagle-admin, but creation and editing goes through ENGAGE only.
 
 ### eagle-api
 
@@ -178,6 +175,14 @@ External authentication service provided by BC Government Common Services:
 - **Client ID (Admin)**: `eagle-admin-console`
 - **Client ID (API)**: `eagle-api-console`
 - **Protocol**: OpenID Connect (OIDC)
+
+## ENGAGE → EAGLE Integration
+
+ENGAGE (`epic-engage`, `c72cba` namespace) pushes engagement data into EAGLE as Comment Periods (`isMet: true`) via `POST/PUT/DELETE /api/commentperiod` on every create, edit, publish, unpublish, and delete event. eagle-public reads CP data from eagle-api only — no live calls to ENGAGE.
+
+See [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]] for the full push flow, payload fields, visibility gate, and auth details.
+
+---
 
 ## Request Flow
 

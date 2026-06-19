@@ -55,3 +55,10 @@ flowchart LR
 - **OpenShift Console**: [console.apps.silver.devops.gov.bc.ca](https://console.apps.silver.devops.gov.bc.ca)
 - **Namespace**: `6cdc9e-dev` / `6cdc9e-test` / `6cdc9e-prod` / `6cdc9e-tools`
 - **Image Registry**: `image-registry.apps.silver.devops.gov.bc.ca`
+
+## Stable Production Versions
+
+As of current deployment:
+- `eagle-api`: v2.10.42
+- `eao-nginx`: v2.7.8
+- `eagle-admin`: v2.5.7

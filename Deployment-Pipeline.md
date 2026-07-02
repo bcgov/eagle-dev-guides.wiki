@@ -298,6 +298,11 @@ This is normal for rollbacks. The workflow will:
 2. Verify the image tag exists
 3. Deploy the existing version
 
+### Smoke Test Job Fails (API returned 000)
+If the runner logs connection timeouts or SSL handshake errors (HTTP code `000`), it is due to untrusted private CA certificates used in the non-production cluster routes.
+* **Readiness Check**: The workflows use `curl -k` (insecure) to query `/api/health` without validation.
+* **Mocha Smoke Tests**: Runs with `NODE_TLS_REJECT_UNAUTHORIZED: '0'` env variable set to ignore certificate rejection.
+
 ## Related Documentation
 
 - [[Helm Charts|Helm-Charts]] - Kubernetes deployment configuration

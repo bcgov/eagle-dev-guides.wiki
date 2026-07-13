@@ -20,12 +20,14 @@ eagle-api never calls docling-serve directly — extraction is fully async and i
 
 ```mermaid
 flowchart LR
-    subgraph Upload["Document Upload"]
-        Staff["👔 EAO Staff\n(eagle-admin)"]
+    subgraph Ingestion["Document Ingestion"]
+        Staff["👔 EAO Staff\n(eagle-demi frontend)"]
+        Public["👥 Public / Submitter\n(epic.submit)"]
     end
 
     subgraph OpenShift["OpenShift Cluster (6cdc9e-*)"]
-        API["eagle-api"]
+        DEMI["demi-api\n(eagle-demi)"]
+        API["eagle-api\n(read-only cache)"]
         MinIO[("MinIO / NRS\nObject Store")]
         MongoDB[("MongoDB\nepic collection")]
         Docling["eagle-demi\ndocling-serve CPU\nport 5001 (ClusterIP)"]
@@ -34,9 +36,11 @@ flowchart LR
         TS["eagle-typesense\nChange Stream"]
     end
 
-    Staff -->|upload file| API
-    API -->|store file| MinIO
-    API -->|save Document record| MongoDB
+    Staff -->|upload document| DEMI
+    Public -->|upload document| DEMI
+    DEMI -->|store file| MinIO
+    DEMI -->|save Document record| MongoDB
+    DEMI -->|sync webhook| API
     Worker -->|query unextracted docs| MongoDB
     Worker -->|download file| MinIO
     Worker -->|POST /v1/convert/file\nX-Api-Key| Docling

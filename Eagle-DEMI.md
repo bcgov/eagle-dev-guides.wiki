@@ -60,25 +60,54 @@ flowchart LR
 
 ## API Endpoints
 
-Internal base URL (from eagle-api): `http://eagle-demi:5001`
+DEMI exposes a REST API via `demi-api` on port `5001`. Public read operations are open to unauthenticated users, while write operations (POST, PUT, DELETE) are strictly protected.
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/health` | GET | Health check — returns `{"status":"ok"}` |
-| `/metrics` | GET | Prometheus metrics |
-| `/docs` | GET | OpenAPI interactive documentation |
-| `/v1/convert/file` | POST | Convert uploaded file (multipart/form-data) |
-| `/v1/convert/source` | POST | Convert by URL *(disabled — `ENABLE_REMOTE_SERVICES=false`)* |
+### Endpoints Directory
+
+| Endpoint | Method | Security | Description |
+|----------|--------|----------|-------------|
+| `/api-docs` | GET | Public | Swagger interactive API documentation |
+| `/health` | GET | Public | API server health check — returns `{"status":"ok"}` |
+| `/api/search` | GET | Public* | Typesense search proxy. Dynamic publication gating applied if unauthenticated. |
+| `/api/projects` | GET | Public* | Returns active projects. Restricts to `isPublished: true` if unauthenticated. |
+| `/api/projects/:id` | GET | Public* | Returns specific project. Restricts to `isPublished: true` if unauthenticated. |
+| `/api/projects` | POST | Protected | Creates a new project in the master database. |
+| `/api/projects/:id` | PUT | Protected | Modifies project metadata/publication status. |
+| `/api/projects/:id` | DELETE | Protected | Deletes a project. |
+| `/api/documents` | GET | Public* | Returns documents. Restricts to `isPublished: true` under published projects if unauthenticated. |
+| `/api/documents/:id`| GET | Public* | Returns specific document details. Restricts to published documents if unauthenticated. |
+| `/api/documents` | POST | Protected | Registers new document details in the master database. |
+| `/api/documents/extract` | POST | Protected | Uploads and processes a document (splits to 10-pg batches, calls `docling-serve`). |
+| `/api/documents/:id`| PUT | Protected | Updates document metadata or publication state. |
+| `/api/documents/:id`| DELETE | Protected | Deletes document record. |
+| `/api/regions` | GET | Public | Lists administrative boundary regions. |
+| `/api/regions/:id` | GET | Public | Returns details of specific region boundary. |
+| `/api/regions` | POST | Protected | Registers a new boundary region. |
+| `/api/regions/:id` | PUT | Protected | Updates a boundary region. |
+| `/api/regions/:id` | DELETE | Protected | Deletes a boundary region. |
+
+*\* Note: Public read endpoints inspect incoming `Authorization: Bearer <token>` claims. Authenticated staff/admins bypass publication gating and view draft/unpublished records.*
 
 ### Authentication
 
-All endpoints (except `/health`, `/metrics`, `/docs`) require `X-Api-Key` header:
+The middleware `src/middleware/auth.js` enforces **dual-layered authentication** on all protected routes:
 
-```
-X-Api-Key: <DOCLING_SERVE_API_KEY from secret>
-```
+1. **System-to-System Header (`X-Api-Key`)**
+   - Used for daemon-to-daemon calls (e.g. from Track sync, Submit ingestion, or extraction workers).
+   - Value must match the environment variable `DOCLING_API_KEY`.
+   - Header format:
+     ```
+     X-Api-Key: <DOCLING_API_KEY from secret>
+     ```
 
-Wrong or missing key → `401 Unauthorized`.
+2. **User Authorization (`Authorization: Bearer <token>`)**
+   - Used for interactive dashboard/console actions.
+   - Standard Keycloak OAuth2 JWT signature is validated against the remote JWKS endpoint (`SSO_JWKSURI`).
+   - Requires the user to possess at least one of the roles: `sysadmin`, `staff`, or `demi-admin`.
+   - Local testing / bypass configuration: Setting `KEYCLOAK_ENABLED=false` turns off JWKS signature validation and dynamically decodes token payloads.
+
+Unauthorized or missing access credentials return a `401 Unauthorized` status. Insufficient role permissions return a `403 Forbidden` status.
+
 
 ### File Conversion
 

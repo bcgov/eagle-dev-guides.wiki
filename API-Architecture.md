@@ -42,6 +42,7 @@ The main backend API service providing RESTful endpoints for:
 - Runtime configuration for frontends (`/api/config`)
 - Document management and search
 - User management and authorization
+- Swagger UI interactive API documentation (`/api/docs`)
 
 **Key Features**:
 - Keycloak JWT authentication for admin endpoints

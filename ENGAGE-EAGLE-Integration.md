@@ -54,7 +54,7 @@ sequenceDiagram
 | Field | Type | Notes |
 |-------|------|-------|
 | `isMet` | `true` (bool) | Marks CP as ENGAGE-managed |
-| `isPublished` | bool | `true` only for Published/Closed status; controls `'public'` in `read[]` |
+| `isPublished` | bool | `true` for Scheduled/Published/Closed status; controls `'public'` in `read[]` |
 | `metURL` | string | Public ENGAGE engagement URL (shown to citizens) |
 | `metURLAdmin` | string | Staff ENGAGE admin URL (shown in eagle-admin) |
 | `dateStarted` | ISO date | Engagement start date (UTC) |
@@ -64,7 +64,7 @@ sequenceDiagram
 
 ## Visibility Gate
 
-eagle-api does not store `isPublished` as a field. On POST/PUT it maps `isPublished` to the `read` array:
+eagle-api does not store `isPublished` as a field on CommentPeriod. On POST/PUT it maps `isPublished` to the `read` array:
 
 - `isPublished: true` → `read` includes `'public'` → CP visible to citizens in eagle-public
 - `isPublished: false` → `read` = `['staff', 'sysadmin']` → staff-only
@@ -72,10 +72,20 @@ eagle-api does not store `isPublished` as a field. On POST/PUT it maps `isPublis
 | ENGAGE status | `isPublished` sent | CP visible publicly |
 |---------------|--------------------|---------------------|
 | Draft | `false` | No |
-| Scheduled | `false` | No |
-| Published | `true` | Yes |
-| Closed | `true` | Yes |
+| Scheduled | `true` | Yes (visible as pending) |
+| Published | `true` | Yes (visible as open) |
+| Closed | `true` | Yes (visible as closed) |
 | Unpublished | `false` | No |
+
+## Project Notification Sync
+
+For Project Notifications (PN), there is no separate `CommentPeriod` document. Instead, commenting fields are synced directly onto the corresponding `ProjectNotification` document in Eagle:
+
+- **Endpoint**: `/api/projectNotification/{project_id}`
+- **Sync Details**:
+  - Checks the project type by querying both Project and ProjectNotification endpoints.
+  - Updates dates, `isMet: true`, `metURL`, and calculates `pcp` state based on date range (`"pending"`, `"open"`, or `"closed"`).
+  - Unpublishes / clears commenting metadata on deletion of engagement by setting `publish=false` (query parameter) and setting `pcp: "none"`, `isMet: false`, without deleting the notification document itself.
 
 ## Authentication
 

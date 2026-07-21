@@ -143,6 +143,19 @@ The Trivy scan step blocks deployment if CRITICAL or HIGH severity vulnerabiliti
     severity: 'CRITICAL,HIGH'
 ```
 
+#### GitHub Container Registry (GHCR) Integration
+
+Modernized repos (such as `eagle-api` and `eagle-typesense`) leverage GitHub Container Registry (`ghcr.io`) for secure container package storage and background pull import inside OpenShift:
+
+1. **GitHub Runner Compilation**: The GHA workflow builds and scans the container image inside the GitHub Actions runner.
+2. **Registry Login**: It authenticates with `ghcr.io` using the highly privileged Personal Access Token `secrets.GH_CR_TOKEN` (replacing the default `secrets.GITHUB_TOKEN` which lacks cross-repository write access).
+3. **Push to GHCR**: It pushes the image with tags `dev` and `{SHA}` to `ghcr.io/${{ github.repository }}:dev`.
+4. **Scheduled OpenShift Import**: Inside the `6cdc9e-tools` namespace, the local OpenShift `ImageStream` tracks the remote GHCR repository dynamically using the `--scheduled` controller option:
+   ```bash
+   oc tag ghcr.io/${{ github.repository }}:dev ${IMAGE_NAME}:dev --reference-policy=local --scheduled
+   ```
+5. **No Authentication Overheads**: OpenShift automatically imports and synchronizes the remote layers into the cluster's internal registry without exposing secrets or requiring `docker login` configurations in the namespace workloads.
+
 ### 3. Deploy to Test (`deploy-to-test.yaml`)
 
 **Trigger**: Manual workflow dispatch with version input

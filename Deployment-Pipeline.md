@@ -145,16 +145,37 @@ The Trivy scan step blocks deployment if CRITICAL or HIGH severity vulnerabiliti
 
 #### GitHub Container Registry (GHCR) Integration
 
-Modernized repos (such as `eagle-api` and `eagle-typesense`) leverage GitHub Container Registry (`ghcr.io`) for secure container package storage and background pull import inside OpenShift:
+Modernized repos (such as `eagle-api`, `eagle-public`, `eagle-admin`, and `eao-nginx`) leverage GitHub Container Registry (`ghcr.io`) for secure container package storage and background pull import inside OpenShift:
 
 1. **GitHub Runner Compilation**: The GHA workflow builds and scans the container image inside the GitHub Actions runner.
 2. **Registry Login**: It authenticates with `ghcr.io` using the highly privileged Personal Access Token `secrets.GH_CR_TOKEN` (replacing the default `secrets.GITHUB_TOKEN` which lacks cross-repository write access).
-3. **Push to GHCR**: It pushes the image with tags `dev` and `{SHA}` to `ghcr.io/${{ github.repository }}:dev`.
-4. **Scheduled OpenShift Import**: Inside the `6cdc9e-tools` namespace, the local OpenShift `ImageStream` tracks the remote GHCR repository dynamically using the `--scheduled` controller option:
+3. **Push to GHCR**: It pushes the image with tags `dev`, `ci-latest`, and `{SHA}` to GHCR.
+4. **Scheduled OpenShift Import**: Inside the `6cdc9e-tools` namespace, the local OpenShift `ImageStream` tracks the remote GHCR repository dynamically using the `--scheduled` controller option for both `dev` and `ci-latest` tags:
    ```bash
    oc tag ghcr.io/${{ github.repository }}:dev ${IMAGE_NAME}:dev --reference-policy=local --scheduled
+   oc tag ghcr.io/${{ github.repository }}:ci-latest ${IMAGE_NAME}:ci-latest --reference-policy=local --scheduled
    ```
-5. **No Authentication Overheads**: OpenShift automatically imports and synchronizes the remote layers into the cluster's internal registry without exposing secrets or requiring `docker login` configurations in the namespace workloads.
+   Setting both tags to track GHCR with the `--scheduled` flag is CRITICAL to ensure that background OpenShift controllers keep local ImageStreamTags synchronized, preventing test deployments (which tag from `ci-latest`) from deploying stale images.
+5. **Authentication Handling (Public vs. Private Repos)**:
+   - **Public Packages (`eagle-public`, `eagle-admin`, `eao-nginx`)**: OpenShift automatically imports and synchronizes layers without exposing secrets.
+   - **Private Packages (`eagle-api`)**: Because `eagle-api` is private, background imports require pull credentials. The "Deploy to Dev" workflow automatically creates a pull secret named `ghcr-pull-secret` in the `6cdc9e-tools` namespace and links it to the `builder` and `default` service accounts:
+     ```bash
+     oc create secret docker-registry ghcr-pull-secret ...
+     oc secrets link builder ghcr-pull-secret --for=pull
+     oc secrets link default ghcr-pull-secret --for=pull
+     ```
+     This allows OpenShift's background controller to safely and automatically authenticate and pull private images without manual overhead.
+
+#### Synchronous GHA ImageStream Import Verification (Failure Visibility)
+
+To prevent the GHA pipeline from falsely reporting "success" while OpenShift's background image-importer fails asynchronously (such as due to private package authorization issues), the workflows implement synchronous verification:
+
+1. **Explicit Import Trigger**: Workflows run `oc import-image` immediately after tagging to force OpenShift background controllers to start processing the image pull.
+2. **Verification Loop**: The GHA workflow executes a validation loop (up to 120 seconds, checking every 5 seconds) querying the `ImageStreamTag` JSON structure:
+   - It extracts the `conditions` status for the `ImportSuccess` condition.
+   - If the status is `True`, the pipeline proceeds to deployment.
+   - If the status is `False` and contains a non-empty error message (such as `unauthorized`, `not found`, or `failed`), the GHA pipeline immediately fails the run and prints the error message in the logs.
+   - This verification check is implemented in **Dev (import validation)**, **Test (validation of version/ci-latest tags)**, and **Prod (validation of version tag before deployment)** across all key services to guarantee absolute pipeline determinism.
 
 ### 3. Deploy to Test (`deploy-to-test.yaml`)
 

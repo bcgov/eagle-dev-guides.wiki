@@ -588,6 +588,17 @@ Run full suite including staff role isolation tests:
 SMOKE_TEST_TOKEN=<staff-bearer-token> npx mocha test/smoke/read-access-control.test.js --timeout 30000
 ```
 
+### List Collection Architecture & Metadata (PUBLIC-125)
+
+The EAGLE platform uses a central `List` collection (`_schemaName: 'List'`) in MongoDB to maintain UI dropdown options, status codes, and regulatory metadata.
+
+**Key Design Principles**:
+- **Normalized References**: Relational entities in `Project` (such as `eacDecision`, `CEAAInvolvement`, `currentPhaseName`, and `applicableRegulation`) store MongoDB `ObjectId` references pointing to documents in the `List` collection rather than hardcoded string values.
+- **Dynamic Metadata Storage**: Fields like `item` on a `List` document hold metadata associated with the option (for example, the regulatory agency URL `https://www.bc-er.ca/data-reports/data-centre/` stored on the `applicableRegulations` list item).
+- **Aggregation Lookups**: Backend aggregators (`api/helpers/aggregators.js`) perform `$lookup` and `$unwind` pipeline stages to populate `List` item objects when returning project details to frontends.
+- **Form Data & Validation**: Admin forms (`eagle-admin`) load lists lazily via `ConfigService` (`dataset=List`), dynamically render selection options, and require selection of dependent fields (e.g. `applicableRegulation` when `eacDecision` is "Regulatory Transfer").
+- **Public Display**: Public frontends (`eagle-public`) display the resolved `List` item properties (`applicableRegulation.name`, `applicableRegulation.item`) dynamically without hardcoded URLs.
+
 ## Related Pages
 
 - [[Configuration Management|Configuration-Management]] - ConfigService pattern and environment variables

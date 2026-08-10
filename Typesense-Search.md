@@ -1,5 +1,10 @@
 # Typesense Search
 
+> **SUPERSEDED, August 2026.** Typesense was replaced by [[Eagle Search|Eagle-Search]], which runs
+> on Azure AI Search. This page is kept because the dev cronjobs `eagle-typesense-reindex` and
+> `eagle-typesense-cleanup` are still running in `6cdc9e-dev` and eagle-api still carries the proxy
+> code; both are removed at cutover. Do not build anything new against this.
+
 Full-text search for eagle-public powered by [Typesense](https://typesense.org/). Five indexes are maintained:
 
 | Index | Collection alias | Frontend component |

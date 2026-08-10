@@ -20,8 +20,10 @@
 * [[Angular Patterns|Angular-Patterns]]
 * [[Typesense Search|Typesense-Search]]
 * [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]]
+* [[Eagle Search|Eagle-Search]]
 * [[Document Content Search|Document-Content-Search]]
 * [[Eagle DEMI|Eagle-DEMI]]
+* [[Project Data Models|Project-Data-Models]]
 * [[Async Jobs API|Async-Jobs]]
 
 ---

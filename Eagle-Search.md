@@ -1,0 +1,174 @@
+# Eagle Search
+
+Azure AI Search backend for EPIC. Replaces [eagle-typesense](Typesense-Search), and adds document
+**content** search that eagle-api has never had.
+
+Repo: [digitalspace/eagle-search](https://github.com/digitalspace/eagle-search) (private).
+
+**Status**: dev only, August 2026. 369 projects, 61,539 documents and 1,128,733 chunks indexed.
+eagle-public reaches it from a preview branch, not from `develop`.
+
+## Why it is shaped this way
+
+Two facts rule out the obvious designs, and everything else follows from them:
+
+1. **eagle-api cannot reach Azure AI Search.** BC Gov landing-zone policy forces
+   `publicNetworkAccess: Disabled`, and there is no ExpressRoute, VPN or peering between OpenShift
+   Silver `6cdc9e-*` and the `c4b0a8` VNet. The only public surface is App Service.
+2. **AI Search indexers cannot pull Eagle's MongoDB.** It is not a Cosmos, Blob or SQL datasource,
+   and it is not reachable from Azure. The indexer pattern eagle-demi uses does not port.
+
+So an App Service inside the VNet owns the indexes and is the only thing that talks to the search
+data plane. Everything else pushes to it over public HTTPS with a shared key.
+
+```mermaid
+flowchart TB
+    subgraph OS["OpenShift 6cdc9e-*"]
+        Mongo[("MongoDB epic")]
+        Worker["eagle-search worker\nchange stream + nightly full sync"]
+        API["eagle-api"]
+    end
+
+    subgraph AZ["Azure c4b0a8-dev"]
+        Svc["eagle-search-api-dev\nApp Service, VNet-integrated"]
+        Search[("eagle-search-dev\nAzure AI Search, Basic")]
+        Fn["extractor\nAzure Functions"]
+    end
+
+    Public["eagle-public"]
+
+    API --> Mongo
+    Mongo -->|change stream| Worker
+    Worker -->|"POST /ingest, shared key"| Svc
+    Fn -->|"POST /ingest/markdown"| Svc
+    Svc -->|private endpoint, UAMI| Search
+    Public -->|"GET /api/search, anonymous"| Svc
+    Public -->|everything else| API
+```
+
+## Indexes
+
+| Index | Rows on dev | Source |
+|-------|-------------|--------|
+| `eagle-projects` | 369 | worker, from MongoDB |
+| `eagle-documents` | 61,539 | worker, from MongoDB |
+| `eagle-chunks` | 1,128,733 | migrated from eagle-demi; net-new via the extractor |
+
+`RecentActivity` and `ProjectNotification` stay on eagle-api. Definitions live in
+`azure/search/indexes/*.json` and are applied through `POST /admin/apply-indexes` on the service —
+the data plane is unreachable from any workstation or from CI, so there is nowhere else to apply
+them from.
+
+## Access control
+
+**Denormalised twice**, which is the single most important thing to know before changing anything:
+
+```
+Project.read ──constrainToProject──▶ Document.read ──stampChunks──▶ chunk.read
+```
+
+Unpublishing a *project* therefore narrows nothing on its own. Every document under it must be
+re-transformed and every chunk re-stamped, or the document text stays publicly searchable. The
+worker decides when that is needed from `updateDescription.updatedFields`, so a title edit stays one
+push; `POST /admin/chunks/resync` does the chunk half.
+
+Everything fails closed. A missing or empty `read`, a parent that does not exist, a soft-deleted
+parent — all resolve to `['sysadmin']`. This is a deliberate difference from eagle-api, which never
+intersects a child's roles with its parent's.
+
+A chunk's `read[]` is **never** taken from the request body. `service/stamp.js` derives it from the
+parent row in `eagle-documents`, so a compromised or stale producer cannot widen access.
+
+Measured on dev, August 2026: unpublishing one document removed its 63 chunks from anonymous search;
+unpublishing its project removed 9,120 chunks across 213 documents; a hard delete cleared the text
+in 11 seconds.
+
+## Content search
+
+Chunk-per-row means one long report produces dozens of hits for a single query. Azure AI Search has
+no result collapsing, so `service/group.js` over-fetches and groups by document, letting each
+document's best chunk fix its rank. Recall@10 over the 81 content labels went 0.593 → 0.605.
+
+`searchResultsTotal` for `DocumentChunk` counts **passages, not documents** — `meta.countsPassages`
+flags it and the UI labels it rather than inventing a document count.
+
+**`pageNumber` is a passage sequence number, not a PDF page.** The chunker increments it per emitted
+block. It is not exposed in the UI, and "jump to page" links are not possible until the extractor
+emits per-page markdown.
+
+## Fuzzy matching
+
+eagle-api has a `fuzzy=` parameter that nothing sets, because its implementation explodes each word
+into 2-grams and destroys ordinary search — measured on real traffic, Project recall@1 falls 25/26 to
+11/26 when enabled.
+
+eagle-search emits `(term OR term~1^0.5)` per token under `queryType: 'full'`: the exact term is
+unweighted and keeps winning, the fuzzy variant only surfaces when nothing exact matches. It is
+always on and there is no toggle, because there is no trade-off left to expose. Real misspellings
+from the query log — `patullo` (458 searches), `tillbury` (259) — returned nothing at all in
+eagle-api at any setting and now find their project.
+
+## Environments
+
+Azure is staging plus prod; the OpenShift dev/test/prod split is not mirrored, because a third
+search service is a monthly bill for a copy nobody queries.
+
+| | |
+|---|---|
+| Staging | `eagle-search-dev` in `c4b0a8-dev-rg`. The name says dev and stays that way — renaming an Azure search service means recreating it, and recreating it means re-running the chunk migration |
+| Prod | Not yet created |
+
+Deploy instructions for the service, the worker and the extractor are in the repo's `README.md`;
+they are environment-specific commands rather than architecture and are not duplicated here.
+
+## The eagle-public preview
+
+`https://eagle-public-preview-dev.azurewebsites.net` serves eagle-public from an Azure App Service,
+to make the Azure-first end state something you can click on. It is built from the
+`azure-search-preview` branch of `bcgov/eagle-public`, which is deliberately not merged: it carries
+absolute URLs baked into `env.js` that must never follow an image into test or prod.
+
+It is behind **HTTP Basic Auth with the same credentials rproxy uses on OpenShift dev**
+(see [Reverse Proxy Configuration](Reverse-Proxy-Configuration)), because an `*.azurewebsites.net`
+host is guessable and this one serves unreleased UI. `/health` is exempt so the platform probe still
+passes. The gate blocks headless browser tooling that cannot send credentials; Playwright can, via
+`browser.new_context(http_credentials={...})`.
+
+This is a preview, not a production pattern — it puts a WAN hop in front of every existing `/api`
+call and adds a second public entry point for a site whose DNS, TLS and WAF story lives with
+`projects.eao.gov.bc.ca`.
+
+## eagle-public integration
+
+One file. `api.ts` picks a base URL by dataset:
+
+```ts
+private static readonly AZURE_DATASETS = new Set(['Project', 'Document', 'DocumentChunk']);
+get searchPath(): string {
+  return this.configService.config().SEARCH_API_PATH || this.apiPath;
+}
+```
+
+Everything else — `search.service.ts`, `SearchResults`, `SearchParamObject`, all ~40 other call
+sites — is untouched, because the service speaks eagle-api's query language and returns its
+envelope: `[{ searchResults, meta: [{ searchResultsTotal }] }]`.
+
+**`SEARCH_API_PATH` empty means eagle-api, and that is the kill switch** — clear it and search
+reverts with no redeploy. It must resolve to something ending in `/api`: it is a base path, not a
+host.
+
+## Relevance labels
+
+`labels/` holds 114 labels — 36 metadata queries taken verbatim from eagle-api's audit log of real
+searches, 11 mined misspellings, and 78 content labels inherited from eagle-demi keyed by Eagle's own
+document ids. `scripts/score-retrieval.js` scores them over HTTP, so the same set runs against
+eagle-api and against eagle-search.
+
+The gate that matters is **both numbers at once**: correctly-spelled Project recall@1 must not
+regress (eagle-api scores 0.962, and there is nothing to win there) while the misspellings improve.
+
+## See also
+
+- [[Document Content Search|Document-Content-Search]] — the user-facing feature
+- [[Typesense Search|Typesense-Search]] — what this replaced
+- [[Eagle DEMI|Eagle-DEMI]] — where the chunk corpus came from

@@ -45,6 +45,8 @@ flowchart LR
 ### Architecture & Development
 - [[Architecture Overview|Architecture-Overview]] - System components and request flow
 - [[Angular Patterns|Angular-Patterns]] - Signals, loading state, RxJS, reused components
+- [[Project Data Models|Project-Data-Models]] - Track, Eagle and DEMI project schemas
+- [[Eagle Search|Eagle-Search]] - Azure AI Search backend, replaces Typesense, adds content search
 - [[Local Development|Local-Development]] - Setting up your development environment
 
 ### Troubleshooting

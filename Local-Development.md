@@ -199,6 +199,85 @@ Restart the dev server. The proxy picks up the new target automatically.
 
 For UI-only development, configure `configEndpoint = false` in `src/env.js` and provide mock configuration.
 
+## Headless and Agent-Driven Sessions
+
+Running a frontend under Playwright, in CI, or in an AI coding session hits two **separate** gates.
+Solving one and not the other is the usual source of confusion — the symptoms look nothing alike.
+
+| | Client gate | Server gate |
+|---|---|---|
+| What blocks you | keycloak-js `login-required` redirect, then `AuthGuard` | the API verifies the JWT signature |
+| Symptom | page never renders, browser leaves the origin | page renders, every panel empty or 403 |
+| Solution | synthetic session (`?devAuth=1`) | API key injected by the dev-server proxy |
+| Runs in | the browser | the dev server's Node process |
+
+```mermaid
+graph LR
+    A[Playwright] -->|"?devAuth=1"| B[Angular app]
+    B -->|"synthetic session<br/>unlocks the UI"| B
+    B -->|"/api, /demi"| C[proxy.conf.js]
+    C -->|"injects X-Api-Key"| D[eagle-api / demi-api]
+```
+
+### Client gate — `?devAuth=1`
+
+`eagle-admin` boots keycloak-js with `onLoad: 'login-required'`, so without a session the page
+redirects to the IDP before any route resolves. Appending `?devAuth=1` mints a synthetic session
+instead, remembered in `sessionStorage` for the tab. A red **DEV AUTH** banner shows whenever it is
+active, so it can never be mistaken for a real login.
+
+It is gated twice and both gates must pass: Angular's `isDevMode()` (false in every production
+build) **and** the explicit query parameter. Nothing in a committed file turns it on.
+
+The token it mints is unsigned, so it unlocks the UI and nothing else. Any API that verifies
+signatures rejects it — which is exactly what the server gate is for.
+
+### Server gate — a key injected by the proxy
+
+Both APIs already accept an `X-Api-Key`, and both check it **before** the Bearer token, so an
+injected key deterministically wins over the synthetic one:
+
+| API | Credential | Grants |
+|---|---|---|
+| eagle-api | `INTERNAL_API_KEY` / `SMOKE_API_KEY` | `project-admin-staff`, `project-team`, `public` |
+| demi-api | registry key, `demi_<env>_<keyId>_<secret>` | whatever roles it was minted with — ask for `demi-service-read` |
+
+Put them in `proxy.local.js` at the repo root — git-ignored, and read **only** by `proxy.conf.js`:
+
+```javascript
+module.exports = {
+  EAGLE_API_KEY: '...',
+  DEMI_API_KEY:  'demi_dev_...'
+};
+```
+
+Shell environment variables of the same names take precedence, so CI can supply them with no file
+on disk. Restart the dev server after creating it.
+
+### Rules
+
+- **Never put a key in `env.js`.** It is git-tracked *and* served to the browser, so a key there is
+  one `git add -A` from a commit and readable by any script on the page. That matters more than
+  usual here: an agent screenshots, HARs and logs the page, and anything the page can read can end
+  up in a transcript. The proxy process is the one place in a dev session the browser cannot reach.
+- **Ask for the least privilege that works** — `demi-service-read` for DEMI, so a key that escapes
+  cannot write. See [[Eagle DEMI|Eagle-DEMI]].
+- **Client roles decide rendering; server roles decide truth.** `?devAuth=1` claims `sysadmin`
+  because the admin UI is gated on it, while the eagle-api key grants less. So the UI will offer
+  actions the server refuses. Never report a permissions bug from a `devAuth` session — reproduce
+  it with a real login first.
+- **Dev-server only.** `proxy.conf.js` is loaded by the `serve` target and never by `build`, so
+  none of this can reach a deployed image. Deployed frontends carry the signed-in user's own token
+  and need no key.
+
+### Per-frontend
+
+| App | Client gate | Server gate |
+|---|---|---|
+| `eagle-admin` | `?devAuth=1` | `EAGLE_API_KEY`, plus `DEMI_API_KEY` for the map |
+| `eagle-public` | not needed — no Keycloak | not needed — public endpoints |
+| `demi-frontend` | not needed — `onLoad: 'check-sso'`, degrades to public | `DEMI_API_KEY`, once its `API_PATH` is relative |
+
 ## Environment Configuration
 
 ### env.js

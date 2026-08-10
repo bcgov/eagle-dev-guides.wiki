@@ -154,8 +154,17 @@ sites — is untouched, because the service speaks eagle-api's query language an
 envelope: `[{ searchResults, meta: [{ searchResultsTotal }] }]`.
 
 **`SEARCH_API_PATH` empty means eagle-api, and that is the kill switch** — clear it and search
-reverts with no redeploy. It must resolve to something ending in `/api`: it is a base path, not a
-host.
+reverts with no redeploy.
+
+It is a base path, not a host, and the two deployments supply it differently:
+
+| | value | why |
+|---|---|---|
+| OpenShift | `/eagle-search` | rproxy rewrites `/eagle-search/` to the service's `/api/`, so the path is same-origin and the CSP never sees an Azure hostname. See [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] |
+| Azure preview | `https://eagle-search-api-dev.azurewebsites.net/api` | no rproxy in front of it, so the full path including `/api` is baked into the branch's `env.js` |
+
+Get it wrong and every search requests `/search`, 404s, and surfaces as the toast "No data was
+returned from the server".
 
 ## Relevance labels
 

@@ -30,7 +30,7 @@ flowchart TB
     end
 
     subgraph AZ["Azure c4b0a8-dev"]
-        Svc["eagle-search-api-dev\nApp Service, VNet-integrated"]
+        Svc["eagle-search-api-test\nApp Service, VNet-integrated"]
         Search[("eagle-search-dev\nAzure AI Search, Basic")]
         Fn["extractor\nAzure Functions"]
     end
@@ -121,9 +121,43 @@ search service is a monthly bill for a copy nobody queries.
 Deploy instructions for the service, the worker and the extractor are in the repo's `README.md`;
 they are environment-specific commands rather than architecture and are not duplicated here.
 
+## Deploys
+
+Pushing to `main` deploys staging. Two workflows in `digitalspace/eagle-search`, split by platform
+because eagle-search straddles both:
+
+| workflow | target | fires on |
+|---|---|---|
+| `deploy-staging-api.yaml` | Azure App Service `eagle-search-api-test` | `service/**`, `azure/search/indexes/**`, `package*.json` |
+| `deploy-staging-worker.yaml` | OpenShift `6cdc9e-test` | `worker/**`, `Dockerfile`, `helm/**` |
+
+The worker is on OpenShift because it tails eagle-api's MongoDB change stream, which is only
+reachable from inside the cluster; the API is on Azure because it holds the search service's data
+plane, which is only reachable from inside the VNet. Neither can move without the other losing its
+reason to exist.
+
+Azure authentication is **OIDC with no client secret**: the workflow declares a GitHub environment,
+which drives the OIDC subject, and that subject
+is registered as a federated credential on the managed identity `eagle-search-cicd-test`. Newly
+created GitHub repos present **immutable-ID subjects**
+(`repo:digitalspace@59700526/eagle-search@1327511356:environment:test`) — the federated credential
+must carry that exact string; older repos (eagle-demi) still present `repo:org/name:environment:env`. That
+identity holds Website Contributor on the one web app and nothing at resource-group scope, which is
+what keeps infrastructure out of CI — `az deployment group create` could not run from a workflow
+even if someone added the job. The same pattern is used by [[DEMI|Eagle-DEMI]] and by eagle-public's
+Azure preview, each with its own identity so one repo's credential cannot deploy another's app.
+
+Three things stay manual and should: applying the Bicep, deploying the extractor Function App, and
+PUTting the index definitions — the last can only be done from inside the VNet, and only while a
+temporary Search Service Contributor grant is in place.
+
+Renaming the GitHub environment breaks the deploy with `AADSTS700213`, because the subject claim is
+derived from it. Add the new federated credential first, switch, prove a deploy green, then remove
+the old one.
+
 ## The eagle-public preview
 
-`https://eagle-public-preview-dev.azurewebsites.net` serves eagle-public from an Azure App Service,
+`https://eagle-public-preview-test.azurewebsites.net` serves eagle-public from an Azure App Service,
 to make the Azure-first end state something you can click on. It is built from the
 `azure-search-preview` branch of `bcgov/eagle-public`, which is deliberately not merged: it carries
 absolute URLs baked into `env.js` that must never follow an image into test or prod.
@@ -133,6 +167,14 @@ It is behind **HTTP Basic Auth with the same credentials rproxy uses on OpenShif
 host is guessable and this one serves unreleased UI. `/health` is exempt so the platform probe still
 passes. The gate blocks headless browser tooling that cannot send credentials; Playwright can, via
 `browser.new_context(http_credentials={...})`.
+
+It deploys from `.github/workflows/deploy-azure-staging.yaml` on that branch, which is a **separate
+pipeline from the OpenShift one in the same repository** — different branch, different platform,
+different credential. The absolute `env.js` values are applied with `sed` at build time rather than
+committed, so the branch's own `env.js` stays merge-safe; the workflow verifies each rewrite,
+because `sed` exits 0 when it matches nothing. Its smoke test asserts `/health` is 200 **and `/` is
+401**: App Service `appSettings` is a full replace, so a deployment that dropped the basic-auth
+settings would silently open the site.
 
 This is a preview, not a production pattern — it puts a WAN hop in front of every existing `/api`
 call and adds a second public entry point for a site whose DNS, TLS and WAF story lives with
@@ -161,7 +203,7 @@ It is a base path, not a host, and the two deployments supply it differently:
 | | value | why |
 |---|---|---|
 | OpenShift | `/eagle-search` | rproxy rewrites `/eagle-search/` to the service's `/api/`, so the path is same-origin and the CSP never sees an Azure hostname. See [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] |
-| Azure preview | `https://eagle-search-api-dev.azurewebsites.net/api` | no rproxy in front of it, so the full path including `/api` is baked into the branch's `env.js` |
+| Azure preview | `https://eagle-search-api-test.azurewebsites.net/api` | no rproxy in front of it, so the full path including `/api` is baked into the branch's `env.js` |
 
 Get it wrong and every search requests `/search`, 404s, and surfaces as the toast "No data was
 returned from the server".

@@ -32,6 +32,28 @@ All Eagle repositories now use a consistent deployment pattern:
 
 **Note**: eagle-api (Feb 2026) and eao-nginx (Feb 2026) were migrated from DeploymentConfig + S2I builds to the modern Helm + Dockerfile pattern.
 
+### The Azure repositories are a different pipeline entirely
+
+Everything on this page describes OpenShift: image build, Trivy, imagestream tag promotion, three
+namespaces. The Azure-hosted services do none of that — no image, no registry, no `oc`. They zip a
+build and push it to an App Service, and they authenticate with **OIDC federated credentials rather
+than a long-lived `OPENSHIFT_TOKEN`**.
+
+| Repository | Target | Trigger |
+|---|---|---|
+| [eagle-search](Eagle-Search) | Azure App Service + one OpenShift worker | push to `main` |
+| [eagle-demi](Eagle-DEMI) | Azure App Service ×2 | push to `main` |
+| eagle-public (`azure-search-preview` branch) | Azure App Service | push to that branch |
+
+They also have **two stages, not three** — staging then prod, where prod does not exist yet.
+Staging lives in the `c4b0a8-test` subscription with `-test` resource names (`demi-api-test`,
+`eagle-search-api-test`, …) deployed via GitHub environments `test` / `azure-test`. The Azure dev
+estate was torn down 2026-08-11 — `c4b0a8-dev-rg` is an empty sandbox shell, redeployable from
+Bicep; never read a surviving `-dev` doc reference as a live host.
+
+eagle-public appears in both tables because it deploys to both. Its OpenShift workflows below are
+unchanged and remain the real deployment; the Azure one is a preview on an unmerged branch.
+
 ### Repository-Specific Details
 
 **eagle-api**:

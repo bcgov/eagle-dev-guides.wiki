@@ -47,7 +47,7 @@ graph LR
 
 ### Moving to a database read
 
-The ConfigMap is being replaced by a single MongoDB document served by eagle-api, so a config change is a document edit rather than a Helm deploy. In review: [eagle-api#838](https://github.com/bcgov/eagle-api/pull/838).
+The ConfigMap is being replaced by a single MongoDB document served by eagle-api, so a config change is a document edit rather than a Helm deploy. The code is merged ([eagle-api#838](https://github.com/bcgov/eagle-api/pull/838)); **the cutover has not happened**, so everything below still describes what is live.
 
 **Until the cutover lands, the ConfigMap is still what answers.** `eao-nginx/conf.d/server.conf.tmpl` declares `location = /api/config` — an *exact* match, which takes priority over the `location /api` proxy block. The eagle-api route is therefore unreachable through rproxy while that block exists, even after the code deploys and the document is seeded. A Mongo edit will appear to do nothing, with no error anywhere.
 
@@ -353,7 +353,7 @@ Two DEMI-specific notes that generalise:
 - **Booleans.** Values in a JSON document are real booleans. That closes the `string(bool)` trap where Bicep renders `true` as the string `'True'` while the code compares against `'true'` — the bug that had DEMI's summariser reporting itself switched off. Only a real boolean is accepted from the document; anything else falls through to the environment variable.
 - **`BUILD_ID` stays out of config.** It is read from a file stamped into the deploy package, never from an app setting or the database. An environment-sourced build id proves a *restart* happened, not that new code is answering — which is the exact failure it exists to catch.
 
-In review: [eagle-demi#95](https://github.com/digitalspace/eagle-demi/pull/95).
+Merged in [eagle-demi#95](https://github.com/digitalspace/eagle-demi/pull/95). The `config` container is created by Bicep; until it is seeded, the endpoint answers from app settings exactly as before.
 
 ---
 

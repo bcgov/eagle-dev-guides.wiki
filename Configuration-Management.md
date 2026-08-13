@@ -4,9 +4,9 @@ Runtime configuration for EPIC platform applications.
 
 ## Overview
 
-Frontend apps (eagle-admin, eagle-public) fetch configuration from `/api/config` at startup. This enables a single Docker image to work across all environments.
+Frontend apps (eagle-admin, eagle-public) fetch configuration from `/api/config` at startup. This enables a single Docker image to work across all environments: the build bakes in only enough to reach the API, and everything else arrives at runtime.
 
-**Config flow**:
+**Config flow today**:
 ```
 rproxy-config ConfigMap → nginx serves /api/config → frontends fetch on startup
 ```
@@ -20,25 +20,45 @@ graph LR
     subgraph OpenShift["OpenShift"]
         CM["rproxy-config<br/>ConfigMap"]
         Nginx["eao-nginx<br/>(rproxy)"]
+        API["eagle-api"]
+        Mongo[("MongoDB<br/>_schemaName: Config")]
         CM -->|mounted| Nginx
+        Mongo -.->|"pending cutover"| API
+        API -.-> Nginx
     end
-    
+
     subgraph Frontends["Browser"]
         Admin["eagle-admin"]
         Public["eagle-public"]
     end
-    
+
     Nginx -->|"/api/config"| Admin
     Nginx -->|"/api/config"| Public
-    
+
     style CM fill:#e8f5e9
     style Nginx fill:#e3f2fd
+    style Mongo fill:#fff3e0
 ```
 
 **Key points**:
-- Config served by nginx, not eagle-api (no API dependency for config)
+- Config is currently served by nginx from a mounted ConfigMap, not by eagle-api
 - Instant updates: `oc edit configmap rproxy-config` → immediate effect
 - Single source of truth across all frontends
+
+### Moving to a database read
+
+The ConfigMap is being replaced by a single MongoDB document served by eagle-api, so a config change is a document edit rather than a Helm deploy. In review: [eagle-api#838](https://github.com/bcgov/eagle-api/pull/838).
+
+**Until the cutover lands, the ConfigMap is still what answers.** `eao-nginx/conf.d/server.conf.tmpl` declares `location = /api/config` — an *exact* match, which takes priority over the `location /api` proxy block. The eagle-api route is therefore unreachable through rproxy while that block exists, even after the code deploys and the document is seeded. A Mongo edit will appear to do nothing, with no error anywhere.
+
+Cutover, in order:
+
+1. Deploy eagle-api. Nothing changes — the route is shadowed and the seed migration is opt-in (`--set migrations.enabled=true`).
+2. Run the migration, then **diff the seeded document against the rendered ConfigMap** for the retained keys, per environment. This is the gate; a delta here is a silent behaviour change waiting to happen.
+3. Delete the `location = /api/config` block from eao-nginx, dev → test → prod.
+4. Keep the ConfigMap mounted for one full release — re-adding nine lines of nginx config is the rollback.
+
+Three ConfigMap keys are deliberately **not** carried over: `API_LOCATION` (the frontend bootstraps from it, so a served value fights the one baked into `env.js`), `KEYCLOAK_CLIENT_ID` (eagle-admin overrides it locally and eagle-public has no Keycloak), and `ENGAGE_API_URL` (no consumer in either frontend).
 
 ---
 
@@ -63,6 +83,8 @@ graph LR
 | `ENGAGE_API_URL` | string | Engage API base URL (eagle-public only; see [[Engage Banner]]) |
 | `SURVEY_URL` | string | External survey link |
 | `SHOW_SURVEY_BANNER` | boolean | Display survey banner |
+
+`SEARCH_API_PATH` is also served, and is the kill switch for [[Eagle Search|Eagle-Search]]: empty means "use eagle-api", because `getSearchApiPath()` falls back to `getApiPath()`. That reverts search with no redeploy — and it is why any code touching this payload must preserve empty strings rather than filtering on truthiness.
 
 ---
 
@@ -128,17 +150,21 @@ config:
 
 Frontends use `ConfigService` to load and expose config. The service runs in two phases:
 
-**Phase 1 — Synchronous (blocks nothing)**:
+**Phase 1 — env.js, synchronous**:
 ```typescript
-configService.init();  // reads window.__env, returns immediately
+this._config.set({ ...(window.__env || {}) });  // already on window, set by a script tag
 ```
 
-**Phase 2 — Async, non-blocking (deployed only)**:
+**Phase 2 — `/api/config`, awaited (deployed only)**:
 ```typescript
-// Fires in background when configEndpoint = true
-// Fetches /api/config and merges into config signal
-// Components using config() signal auto-update when this completes
+if (this._config().configEndpoint === true) {
+  await this.fetchRemoteConfig();   // merges over env.js, server wins
+}
 ```
+
+**This blocks bootstrap, and it is meant to.** `init()` is `async` and the app initializer awaits it (`eagle-public/src/app/app.config.ts`), because dependent services — analytics, Keycloak — must start with the environment's real values rather than the build's defaults. The fetch carries `AbortSignal.timeout(5000)`, so the worst case is a five-second delay to first paint.
+
+**Failure is silent by design.** A timeout or non-2xx is caught, logged to the console, and env.js defaults stand — `init()` still resolves and the app still renders. That keeps a config outage from being a white screen, but it means *"the page loaded"* proves nothing about whether config arrived. See [Troubleshooting](#troubleshooting) for a check that can actually fail.
 
 **Lists** (filter dropdowns) are lazy-loaded on first component subscription — not during init:
 ```typescript
@@ -153,9 +179,14 @@ configService.lists.subscribe(lists => { ... });
 ## Adding a New Variable
 
 1. **eao-nginx**: Add to `helm/rproxy/templates/configmap.yaml` and `values*.yaml`
-2. **eagle-admin**: Add to `EnvConfig` interface in `config.service.ts`
-3. **eagle-public**: Add to `EnvConfig` interface in `config.service.ts`
-4. Update this wiki page
+2. **eagle-api**: Add to the schema in `api/helpers/models/config.js` **and** to `PUBLIC_KEYS` in `api/controllers/config.js`
+3. **eagle-admin**: Add to `EnvConfig` interface in `config.service.ts`
+4. **eagle-public**: Add to `EnvConfig` interface in `config.service.ts`
+5. Update this wiki page
+
+Step 2 is two edits on purpose. `/api/config` is unauthenticated, so the key set is declared twice: the schema drops undeclared fields on write, the controller's allowlist drops them on read. A key added to the collection is not published until it appears in both. That is what stops an operator pasting a secret into the document and having it served to the public.
+
+**Choose the schema default carefully — it is a served value, not a fallback.** The controller hydrates rather than using `.lean()`, so a key the stored document lacks answers with its declared default, and the frontends merge the payload *over* `env.js` with the server winning. A careless default therefore overwrites whatever the build baked in.
 
 ---
 
@@ -265,6 +296,22 @@ ConfigMap changes are instant. If not seeing changes:
 1. Check you're editing the correct namespace
 2. Hard refresh browser (Ctrl+Shift+R) to bypass cache
 3. Verify nginx pod has the ConfigMap mounted
+4. If you edited **MongoDB** rather than the ConfigMap, the `location = /api/config` exact-match block is still winning — see [Moving to a database read](#moving-to-a-database-read)
+
+### Did config actually reach the app?
+
+The fetch fails silently and falls back to `env.js`, so a rendered page is not evidence. Check for a key that **only** the server sends — `LOG_LEVEL` is uppercase in the payload and appears in no `env.js`:
+
+```javascript
+// browser console
+'LOG_LEVEL' in window.__configService.config()   // true = the merge ran
+```
+
+`ENVIRONMENT` is a poor choice for this check: several build pipelines already bake it in, so it reads the same whether the fetch succeeded or not.
+
+### Which source answered?
+
+After cutover, distinguish eagle-api from a still-shadowing ConfigMap by seeding a key into the document that never existed in `configmap.yaml` and asserting it comes back. That answers in one request, with no cache timing to reason about — unlike changing a value and waiting, where eagle-api's `max-age=60` and nginx's `proxy_cache` can hold a stale copy for up to ~2 minutes.
 
 ### env.js Caching
 
@@ -291,8 +338,28 @@ The `location = /env.js` exact match takes priority over the regex pattern.
 
 ---
 
+## DEMI
+
+eagle-demi follows the same pattern on a different stack, and is worth reading as the reference implementation — it has no rproxy, so it shows what the pattern looks like without one.
+
+| | Eagle | DEMI |
+|---|---|---|
+| Served by | nginx from a ConfigMap (eagle-api from MongoDB after cutover) | `demi-api`, from a Cosmos `config` container overlaid on App Service settings |
+| Frontend reaches it at | a **relative** `/api/config` — same origin, via rproxy | an **absolute** URL derived from `API_PATH` / `API_LOCATION` — the frontend and API are separate hosts |
+| When the source fails | env.js defaults stand | app settings answer, exactly as before the container existed |
+
+Two DEMI-specific notes that generalise:
+
+- **Booleans.** Values in a JSON document are real booleans. That closes the `string(bool)` trap where Bicep renders `true` as the string `'True'` while the code compares against `'true'` — the bug that had DEMI's summariser reporting itself switched off. Only a real boolean is accepted from the document; anything else falls through to the environment variable.
+- **`BUILD_ID` stays out of config.** It is read from a file stamped into the deploy package, never from an app setting or the database. An environment-sourced build id proves a *restart* happened, not that new code is answering — which is the exact failure it exists to catch.
+
+In review: [eagle-demi#95](https://github.com/digitalspace/eagle-demi/pull/95).
+
+---
+
 ## Related Pages
 
 - [[Keycloak Configuration|Keycloak-Configuration]] - Authentication setup
 - [[Analytics Architecture|Analytics-Architecture]] - Tracking and privacy
 - [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] - nginx routing
+- [[Eagle DEMI|Eagle-DEMI]] - Document extraction platform

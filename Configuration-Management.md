@@ -164,7 +164,11 @@ if (this._config().configEndpoint === true) {
 
 **This blocks bootstrap, and it is meant to.** `init()` is `async` and the app initializer awaits it (`eagle-public/src/app/app.config.ts`), because dependent services — analytics, Keycloak — must start with the environment's real values rather than the build's defaults. The fetch carries `AbortSignal.timeout(5000)`, so the worst case is a five-second delay to first paint.
 
-**Failure is silent by design.** A timeout or non-2xx is caught, logged to the console, and env.js defaults stand — `init()` still resolves and the app still renders. That keeps a config outage from being a white screen, but it means *"the page loaded"* proves nothing about whether config arrived. See [Troubleshooting](#troubleshooting) for a check that can actually fail.
+**The two frontends handle failure differently, deliberately.**
+
+In **eagle-public** a timeout or non-2xx is caught, logged to the console, and env.js defaults stand — `init()` still resolves and the app still renders. Public is unauthenticated and its env.js defaults are all relative paths that stay correct, so a config outage costs a stale banner rather than a white screen. It does mean *"the page loaded"* proves nothing about whether config arrived; see [Troubleshooting](#troubleshooting) for a check that can actually fail.
+
+In **eagle-admin** the same failure throws. `init()` rejects, `bootstrapApplication` never completes, and the page shows one `role="alert"` sentence. Admin cannot fall back safely: its env.js carries a **dev** `KEYCLOAK_URL`, so a swallowed failure in production sends staff to the dev identity provider, decides the `sysadmin` check against dev's role assignments, and leaves the banner reading "dev" while the console writes to prod. A failed boot is the cheaper outcome. Both transport failures and a 200 whose payload has no `KEYCLOAK_URL`/`KEYCLOAK_REALM` reject — the model defaults both to `null`, so a partially seeded document is a valid 200 that would otherwise construct Keycloak with `url: null`.
 
 **Lists** (filter dropdowns) are lazy-loaded on first component subscription — not during init:
 ```typescript
@@ -273,9 +277,7 @@ The Dockerfile changes `configEndpoint` to `true` at build time:
 RUN sed -i 's/configEndpoint = false/configEndpoint = true/' src/env.js
 ```
 
-When `configEndpoint = true`, `ConfigService.init()` fires a non-blocking fetch to `/api/config` and merges the response over env.js defaults.
-
-**Important**: `ConfigService.init()` is **synchronous** — it reads `window.__env` and returns immediately. The `/api/config` fetch (deployed only) runs in the background and updates the config signal when it completes. No network I/O blocks app startup.
+When `configEndpoint = true`, `ConfigService.init()` awaits a fetch to `/api/config` and merges the response over env.js defaults — see [ConfigService Pattern](#configservice-pattern) for why it blocks bootstrap. Today nginx answers that request from the ConfigMap; after the cutover it is eagle-api reading MongoDB.
 
 ---
 
@@ -300,7 +302,7 @@ ConfigMap changes are instant. If not seeing changes:
 
 ### Did config actually reach the app?
 
-The fetch fails silently and falls back to `env.js`, so a rendered page is not evidence. Check for a key that **only** the server sends — `LOG_LEVEL` is uppercase in the payload and appears in no `env.js`:
+In **eagle-public** the fetch fails silently and falls back to `env.js`, so a rendered page is not evidence. Check for a key that **only** the server sends — `LOG_LEVEL` is uppercase in the payload and appears in no `env.js`:
 
 ```javascript
 // browser console
@@ -309,32 +311,36 @@ The fetch fails silently and falls back to `env.js`, so a rendered page is not e
 
 `ENVIRONMENT` is a poor choice for this check: several build pipelines already bake it in, so it reads the same whether the fetch succeeded or not.
 
+In **eagle-admin** the question does not arise. A failed fetch fails the boot, so a rendered console is itself the evidence — and when it fails there is no `window.__configService` to inspect, only the alert sentence and the error in the browser console.
+
 ### Which source answered?
 
 After cutover, distinguish eagle-api from a still-shadowing ConfigMap by seeding a key into the document that never existed in `configmap.yaml` and asserting it comes back. That answers in one request, with no cache timing to reason about — unlike changing a value and waiting, where eagle-api's `max-age=60` and nginx's `proxy_cache` can hold a stale copy for up to ~2 minutes.
 
 ### env.js Caching
 
-**Important**: `env.js` is a runtime config file but is served by angular's nginx as a static `.js` file. As of v2.4.1, the Dockerfile adds a specific `location = /env.js` block with `no-cache` headers to prevent browsers from caching it.
+**Important**: `env.js` is a runtime config file but is served by angular's nginx as a static `.js` file. Left to the general `.js` rule it is cached for a year (`max-age=31536000, immutable`), so clients keep old config values across deployments — a wrong `ANALYTICS_API_URL`, or a stale `configEndpoint`.
 
-Prior to v2.4.1, `env.js` was cached for 1 year (`max-age=31536000, immutable`) because it matched the general `.js` caching rule. This caused issues when `env.js` values changed between deployments — clients with stale cached copies would use old config values (e.g., wrong `ANALYTICS_API_URL`).
+Both Dockerfiles carry a dedicated no-cache block for it. **The two apps need different matchers**, because they are mounted differently:
 
-The fix in both eagle-public and eagle-admin Dockerfiles:
 ```nginx
-# Runtime config — must never be cached
-location = /env.js {
-    expires -1;
-    add_header Cache-Control "no-cache, no-store, must-revalidate";
-}
+# eagle-public — served at the root, so the request path is /env.js
+location = /env.js { ... }
 
-# Hashed static assets — safe to cache long-term
-location ~* \.(js|css|png|...)$ {
-    expires 1y;
-    add_header Cache-Control "public, immutable";
-}
+# eagle-admin — served under /admin/, so the request path is /admin/env.js
+location ~ ^/(admin/)?env\.js$ { ... }
+```
+```nginx
+# both, in either case
+expires -1;
+add_header Cache-Control "no-cache, no-store, must-revalidate";
 ```
 
-The `location = /env.js` exact match takes priority over the regex pattern.
+An exact `location = /env.js` was originally used in both. In eagle-admin it never fired: requests arrive as `/admin/env.js`, the exact match does not apply, and the sibling `location ~* \.(js|css|…)$ { expires 1y; immutable }` block won instead — so admin's env.js was served immutable for a year in every environment until this was corrected.
+
+**One ordering caveat that the exact match did not have.** nginx picks the *first matching regex in file order*, and prefix/exact matches are order-independent. Now that admin's rule is a regex, it must stay declared **above** the static-asset regex. Move it below and the one-year cache comes back silently.
+
+Verify with `curl -sI https://<host>/admin/env.js` — `no-store` is correct, `max-age=31536000` means the rule is not firing.
 
 ---
 
@@ -346,7 +352,7 @@ eagle-demi follows the same pattern on a different stack, and is worth reading a
 |---|---|---|
 | Served by | nginx from a ConfigMap (eagle-api from MongoDB after cutover) | `demi-api`, from a Cosmos `config` container overlaid on App Service settings |
 | Frontend reaches it at | a **relative** `/api/config` — same origin, via rproxy | an **absolute** URL derived from `API_PATH` / `API_LOCATION` — the frontend and API are separate hosts |
-| When the source fails | env.js defaults stand | app settings answer, exactly as before the container existed |
+| When the source fails | eagle-public: env.js defaults stand. eagle-admin: boot fails with an alert | app settings answer, exactly as before the container existed |
 
 Two DEMI-specific notes that generalise:
 

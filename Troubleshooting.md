@@ -299,7 +299,7 @@ oc label route eagle-admin -n 6cdc9e-dev \
 
 **Fix applied** (April 2026):
 1. **rproxy v1.0.5**: Added `location = /api/analytics` that proxies to penguin-analytics (immediate fix for cached clients)
-2. **eagle-public/admin Dockerfiles**: Added `location = /env.js` with `no-cache` headers (prevents future caching issues)
+2. **eagle-public/admin Dockerfiles**: Added a no-cache block for `env.js` (prevents future caching issues). Note the exact match `location = /env.js` only ever worked for eagle-public — admin is served under `/admin/`, so its rule had to become `location ~ ^/(admin/)?env\.js$`; until that was corrected admin's env.js was still served immutable for a year. See [[Configuration Management]] § env.js Caching.
 
 **Verification**:
 ```bash

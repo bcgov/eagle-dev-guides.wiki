@@ -8,7 +8,8 @@ Frontend apps (eagle-admin, eagle-public) fetch configuration from `/api/config`
 
 **Config flow today**:
 ```
-rproxy-config ConfigMap → nginx serves /api/config → frontends fetch on startup
+dev:       MongoDB Config document → eagle-api serves /api/config → frontends fetch on startup
+test/prod: rproxy-config ConfigMap  → nginx serves /api/config     → frontends fetch on startup
 ```
 
 ---
@@ -22,9 +23,9 @@ graph LR
         Nginx["eao-nginx<br/>(rproxy)"]
         API["eagle-api"]
         Mongo[("MongoDB<br/>_schemaName: Config")]
-        CM -->|mounted| Nginx
-        Mongo -.->|"pending cutover"| API
-        API -.-> Nginx
+        CM -->|"mounted (test, prod)"| Nginx
+        Mongo -->|"dev"| API
+        API --> Nginx
     end
 
     subgraph Frontends["Browser"]
@@ -41,22 +42,28 @@ graph LR
 ```
 
 **Key points**:
-- Config is currently served by nginx from a mounted ConfigMap, not by eagle-api
-- Instant updates: `oc edit configmap rproxy-config` → immediate effect
+- In **dev**, config is served by eagle-api from a MongoDB document. In **test** and **prod**, nginx still serves it from the mounted ConfigMap
+- Instant updates in test and prod: `oc edit configmap rproxy-config` → immediate effect. Dev propagates in up to ~2 min
 - Single source of truth across all frontends
 
-### Moving to a database read
+### Database-backed config (dev)
 
-The ConfigMap is being replaced by a single MongoDB document served by eagle-api, so a config change is a document edit rather than a Helm deploy. The code is merged ([eagle-api#838](https://github.com/bcgov/eagle-api/pull/838)); **the cutover has not happened**, so everything below still describes what is live.
+**Dev is cut over.** eagle-api serves `/api/config` from a single MongoDB document (`_schemaName: 'Config'`), so a config change there is a document edit rather than a Helm deploy. Test and prod still answer from the rproxy ConfigMap and get their own cutover after dev soaks.
 
-**Until the cutover lands, the ConfigMap is still what answers.** `eao-nginx/conf.d/server.conf.tmpl` declares `location = /api/config` — an *exact* match, which takes priority over the `location /api` proxy block. The eagle-api route is therefore unreachable through rproxy while that block exists, even after the code deploys and the document is seeded. A Mongo edit will appear to do nothing, with no error anywhere.
+**Seed the document before removing the nginx block, in that order.** `eao-nginx/conf.d/server.conf.tmpl` declared `location = /api/config` — an *exact* match, which takes priority over the `location /api` proxy block and made the eagle-api route unreachable through rproxy. Remove that block before the document exists and `/api/config` answers 404, which **fails eagle-admin's boot** — the console white-screens with an alert sentence rather than falling back. The gate between the two steps is to **diff the seeded document against the live ConfigMap** for the retained keys; a delta there is a silent behaviour change waiting to happen.
 
-Cutover, in order:
+Two things changed for dev operators:
 
-1. Deploy eagle-api. Nothing changes — the route is shadowed and the seed migration is opt-in (`--set migrations.enabled=true`).
-2. Run the migration, then **diff the seeded document against the rendered ConfigMap** for the retained keys, per environment. This is the gate; a delta here is a silent behaviour change waiting to happen.
-3. Delete the `location = /api/config` block from eao-nginx, dev → test → prod.
-4. Keep the ConfigMap mounted for one full release — re-adding nine lines of nginx config is the rollback.
+- **Propagation is up to ~2 min, not instant.** eagle-api serves `max-age=60`, and that is honoured twice — once by rproxy's `proxy_cache` and again by the browser. There is no `proxy_cache_valid` in eao-nginx to shorten the first hop. `oc edit configmap` no longer affects what dev serves.
+- **The edit surface is a Mongo document, not a ConfigMap.**
+
+**Rollback is re-tagging the previous rproxy image**, which restores the exact-match block:
+
+```bash
+oc tag rproxy:<prev> rproxy:dev -n 6cdc9e-tools
+```
+
+The ConfigMap and its mount stay in place for one full release so that rollback still has something to serve.
 
 Three ConfigMap keys are deliberately **not** carried over: `API_LOCATION` (the frontend bootstraps from it, so a served value fights the one baked into `env.js`), `KEYCLOAK_CLIENT_ID` (eagle-admin overrides it locally and eagle-public has no Keycloak), and `ENGAGE_API_URL` (no consumer in either frontend).
 
@@ -90,14 +97,26 @@ Three ConfigMap keys are deliberately **not** carried over: `API_LOCATION` (the 
 
 ## Updating Configuration
 
-### Quick Update (Instant)
+### Dev — edit the document
+
+```bash
+# Reach MongoDB, then edit the single _schemaName: 'Config' document
+oc --context epic-dev port-forward -n 6cdc9e-dev svc/eagle-api-mongodb 27017:27017
+
+# Verify — allow up to ~2 min: max-age=60 is honoured by rproxy's cache and again by the browser
+curl -s https://eagle-dev.apps.silver.devops.gov.bc.ca/api/config | jq .
+```
+
+No pod restart needed. Editing `rproxy-config` in dev changes nothing.
+
+### Test and prod — edit the ConfigMap (instant)
 
 ```bash
 # Edit ConfigMap directly
-oc edit configmap rproxy-config -n 6cdc9e-dev
+oc edit configmap rproxy-config -n 6cdc9e-test
 
 # Verify
-curl -s https://eagle-dev.apps.silver.devops.gov.bc.ca/api/config | jq .
+curl -s https://eagle-test.apps.silver.devops.gov.bc.ca/api/config | jq .
 ```
 
 Changes take effect immediately - no pod restart needed.
@@ -108,11 +127,13 @@ Update Helm values files for the change to persist across deployments:
 
 ```bash
 # Edit values file
-vim eao-nginx/helm/rproxy/values-dev.yaml
+vim eao-nginx/helm/rproxy/values-test.yaml
 
 # Deploy
-helm upgrade rproxy ./helm/rproxy -f ./helm/rproxy/values-dev.yaml -n 6cdc9e-dev
+helm upgrade rproxy ./helm/rproxy -f ./helm/rproxy/values-test.yaml -n 6cdc9e-test
 ```
+
+In dev the Mongo document *is* the persistent store; `values-dev.yaml`'s `config:` block is kept only so the rollback above has a ConfigMap to serve.
 
 ---
 
@@ -182,7 +203,7 @@ configService.lists.subscribe(lists => { ... });
 
 ## Adding a New Variable
 
-1. **eao-nginx**: Add to `helm/rproxy/templates/configmap.yaml` and `values*.yaml`
+1. **eao-nginx**: Add to `helm/rproxy/templates/configmap.yaml` and `values*.yaml` — still the source for test and prod. For dev, set the key on the Mongo document instead
 2. **eagle-api**: Add to the schema in `api/helpers/models/config.js` **and** to `PUBLIC_KEYS` in `api/controllers/config.js`
 3. **eagle-admin**: Add to `EnvConfig` interface in `config.service.ts`
 4. **eagle-public**: Add to `EnvConfig` interface in `config.service.ts`
@@ -277,7 +298,7 @@ The Dockerfile changes `configEndpoint` to `true` at build time:
 RUN sed -i 's/configEndpoint = false/configEndpoint = true/' src/env.js
 ```
 
-When `configEndpoint = true`, `ConfigService.init()` awaits a fetch to `/api/config` and merges the response over env.js defaults — see [ConfigService Pattern](#configservice-pattern) for why it blocks bootstrap. Today nginx answers that request from the ConfigMap; after the cutover it is eagle-api reading MongoDB.
+When `configEndpoint = true`, `ConfigService.init()` awaits a fetch to `/api/config` and merges the response over env.js defaults — see [ConfigService Pattern](#configservice-pattern) for why it blocks bootstrap. In dev, eagle-api answers that request from MongoDB; in test and prod, nginx still answers it from the ConfigMap.
 
 ---
 
@@ -288,17 +309,16 @@ When `configEndpoint = true`, `ConfigService.init()` awaits a fetch to `/api/con
 curl -s https://eagle-dev.apps.silver.devops.gov.bc.ca/api/config | jq .
 ```
 
-### Verify ConfigMap
+### Verify ConfigMap (test, prod)
 ```bash
-oc get configmap rproxy-config -n 6cdc9e-dev -o jsonpath='{.data.config\.json}' | jq .
+oc get configmap rproxy-config -n 6cdc9e-test -o jsonpath='{.data.config\.json}' | jq .
 ```
 
 ### Config not updating?
-ConfigMap changes are instant. If not seeing changes:
-1. Check you're editing the correct namespace
-2. Hard refresh browser (Ctrl+Shift+R) to bypass cache
-3. Verify nginx pod has the ConfigMap mounted
-4. If you edited **MongoDB** rather than the ConfigMap, the `location = /api/config` exact-match block is still winning — see [Moving to a database read](#moving-to-a-database-read)
+1. Check you're editing the correct namespace, **and the right source for that environment** — the Mongo document in dev, the ConfigMap in test and prod. See [Database-backed config (dev)](#database-backed-config-dev)
+2. In dev, wait up to ~2 min: `max-age=60` is honoured by rproxy's cache and again by the browser
+3. Hard refresh browser (Ctrl+Shift+R) to bypass cache
+4. In test and prod, ConfigMap changes are instant — verify the nginx pod has the ConfigMap mounted
 
 ### Did config actually reach the app?
 
@@ -315,7 +335,18 @@ In **eagle-admin** the question does not arise. A failed fetch fails the boot, s
 
 ### Which source answered?
 
-After cutover, distinguish eagle-api from a still-shadowing ConfigMap by seeding a key into the document that never existed in `configmap.yaml` and asserting it comes back. That answers in one request, with no cache timing to reason about — unlike changing a value and waiting, where eagle-api's `max-age=60` and nginx's `proxy_cache` can hold a stale copy for up to ~2 minutes.
+Read the response headers — the two sources set different ones, so one request settles it with no cache timing to reason about:
+
+```bash
+curl -sI https://eagle-dev.apps.silver.devops.gov.bc.ca/api/config
+```
+
+| Reading | Answered by |
+|---|---|
+| `vary: origin` **and** `x-content-type-options: nosniff` | eagle-api |
+| neither, plus a strong `etag` (no `W/`) | the nginx alias, from the ConfigMap |
+
+**Do not use "no ETag" as the eagle-api signal.** Express does not disable etags, so eagle-api sends a **weak** one (`W/"…"`) on every JSON 200. Reading that as the alias is how a healthy cutover gets rolled back.
 
 ### env.js Caching
 
@@ -350,7 +381,7 @@ eagle-demi follows the same pattern on a different stack, and is worth reading a
 
 | | Eagle | DEMI |
 |---|---|---|
-| Served by | nginx from a ConfigMap (eagle-api from MongoDB after cutover) | `demi-api`, from a Cosmos `config` container overlaid on App Service settings |
+| Served by | eagle-api from MongoDB in dev; nginx from a ConfigMap in test and prod | `demi-api`, from a Cosmos `config` container overlaid on App Service settings |
 | Frontend reaches it at | a **relative** `/api/config` — same origin, via rproxy | an **absolute** URL derived from `API_PATH` / `API_LOCATION` — the frontend and API are separate hosts |
 | When the source fails | eagle-public: env.js defaults stand. eagle-admin: boot fails with an alert | app settings answer, exactly as before the container existed |
 

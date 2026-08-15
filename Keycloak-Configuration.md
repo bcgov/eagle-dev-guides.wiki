@@ -23,7 +23,7 @@ EPIC applications use Keycloak for authentication:
 
 ### Problem
 
-The `/api/config` endpoint returns the API's client ID (`eagle-api-console`), but eagle-admin needs its own (`eagle-admin-console`).
+Where `/api/config` is still served from the rproxy ConfigMap — test and prod — it returns the API's client ID (`eagle-api-console`), but eagle-admin needs its own (`eagle-admin-console`). In dev, eagle-api serves the payload and `KEYCLOAK_CLIENT_ID` is not in its allowlist at all, so nothing is returned to override. The preservation below is what makes both cases come out right.
 
 ### Solution
 

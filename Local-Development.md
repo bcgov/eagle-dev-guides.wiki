@@ -309,6 +309,13 @@ The `src/env.js` file is the **single source of truth** for local dev configurat
 - `configEndpoint = true`
 - Values come from `/api/config` at runtime
 
+**Leave `PREVIEW_GATE` alone.** eagle-public's `src/env.js` carries `PREVIEW_GATE = false` and an
+empty `PREVIEW_GATE_PASSPHRASE`; turning it on locally puts a passphrase dialog in front of the
+whole app, and with no passphrase configured it fails closed and never opens. It exists only for the
+Azure preview, which is served from blob storage and so cannot authenticate at the edge the way
+rproxy's `auth_basic` does on OpenShift — see [[Eagle Search|Eagle-Search]]. Both values are set by
+that pipeline with `sed` at build time; the committed defaults are meant to stay harmless.
+
 ## Running Tests
 
 ### eagle-api (Mocha + Chai)

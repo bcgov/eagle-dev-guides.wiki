@@ -145,7 +145,10 @@ must carry that exact string; older repos (eagle-demi) still present `repo:org/n
 identity holds Website Contributor on the one web app and nothing at resource-group scope, which is
 what keeps infrastructure out of CI — `az deployment group create` could not run from a workflow
 even if someone added the job. The same pattern is used by [[DEMI|Eagle-DEMI]] and by eagle-public's
-Azure preview, each with its own identity so one repo's credential cannot deploy another's app.
+Azure preview, each with its own identity so one repo's credential cannot deploy another's app —
+though since both frontends moved to blob storage, *their* CI identities hold **Storage Blob Data
+Contributor** on one storage account instead. That is a data-plane grant; Website Contributor gives
+nothing on a storage account, and a workflow still carrying it just 403s at upload.
 
 Three things stay manual and should: applying the Bicep, deploying the extractor Function App, and
 PUTting the index definitions — the last can only be done from inside the VNet, and only while a
@@ -157,24 +160,68 @@ the old one.
 
 ## The eagle-public preview
 
-`https://eagle-public-preview-test.azurewebsites.net` serves eagle-public from an Azure App Service,
-to make the Azure-first end state something you can click on. It is built from the
-`azure-search-preview` branch of `bcgov/eagle-public`, which is deliberately not merged: it carries
-absolute URLs baked into `env.js` that must never follow an image into test or prod.
+The preview serves eagle-public from Azure, to make the Azure-first end state something you can
+click on. It is built from the `azure-search-preview` branch of `bcgov/eagle-public`, which is
+deliberately not merged: it carries absolute URLs baked into `env.js` that must never follow an
+image into test or prod.
 
-It is behind **HTTP Basic Auth with the same credentials rproxy uses on OpenShift dev**
-(see [Reverse Proxy Configuration](Reverse-Proxy-Configuration)), because an `*.azurewebsites.net`
-host is guessable and this one serves unreleased UI. `/health` is exempt so the platform probe still
-passes. The gate blocks headless browser tooling that cannot send credentials; Playwright can, via
-`browser.new_context(http_credentials={...})`.
+**It is static files, not an App Service** (changed 2026-08-14). `eagle-public-preview-test` and
+the plan it shared with DEMI's frontend were deleted. The bundle is blobs in the `$web` container of
+a storage account, published through a shared **Azure Front Door Standard** profile — the
+CloudFront→S3 pattern. Both live in `digitalspace/eagle-search`'s Bicep
+(`azure/modules/static-site.bicep`, `azure/modules/front-door.bicep`); one profile carries both this
+preview and DEMI's frontend, because the AFD base charge is per profile.
+
+The App Service existed to run a hand-written `node server.js` that read files off disk and set six
+response headers. Storage does the first. Front Door does the second, plus the SPA fallback: a rule
+set rewrites any request with **no file extension** to `/index.html` on the way to the origin, so
+deep links return **200**. (Storage's own `errorDocument404Path` serves the same bytes with a 404
+status, which breaks anything that reads the status.)
+
+**Azure Static Web Apps was rejected**, and it is worth knowing why so it does not get re-proposed:
+`Microsoft.Web/staticSites` has no region in common with the enforced `Resource-Locations` deny on
+`bcgov-managed-lz-live` (CanadaCentral / CanadaEast / global only), and separately an SWA *linked
+backend* locks the linked App Service to SWA-proxied traffic with a 45 s request cap.
+
+**The hostname is not predictable.** An AFD endpoint is `<name>-<hash>.z01.azurefd.net` with the
+hash assigned at deploy time, so it can only be read out of the deployment's `edgeEndpointHostNames`
+output. Three things are filled in from it *after* the first deploy: `allowedOrigins` in the
+`.bicepparam` (leave it out and every search is blocked by CORS), and the `AZURE_FRONTDOOR_ENDPOINT`
+and `AZURE_STORAGE_ACCOUNT` repository variables the deploy workflow refuses to run without. There
+is also one manual `az storage blob service-properties update --static-website` per account, because
+static website hosting is a blob data-plane setting with no ARM property.
 
 It deploys from `.github/workflows/deploy-azure-staging.yaml` on that branch, which is a **separate
 pipeline from the OpenShift one in the same repository** — different branch, different platform,
-different credential. The absolute `env.js` values are applied with `sed` at build time rather than
-committed, so the branch's own `env.js` stays merge-safe; the workflow verifies each rewrite,
-because `sed` exits 0 when it matches nothing. Its smoke test asserts `/health` is 200 **and `/` is
-401**: App Service `appSettings` is a full replace, so a deployment that dropped the basic-auth
-settings would silently open the site.
+different credential (`eagle-public-cicd-test`, now holding Storage Blob Data Contributor on the one
+account). The absolute `env.js` values are applied with `sed` at build time rather than committed,
+so the branch's own `env.js` stays merge-safe; the workflow verifies each rewrite, because `sed`
+exits 0 when it matches nothing. `Cache-Control` is stamped **per blob at upload** — `no-store` for
+`env.js`, `*.html` and `*.json`, `immutable` for the content-hashed bundles only — because `$web`
+cannot add a response header. The smoke test asserts the six headers, a 200 on a deep link, and that
+Cache-Control pair.
+
+### What the gate is now
+
+The basic auth `server.js` applied is gone: `$web` cannot authenticate, and an AFD rule-set rule can
+only rewrite and set headers. In its place the bundle ships `src/app/preview-gate/`, a passphrase
+dialog driven by `window.__env.PREVIEW_GATE` / `PREVIEW_GATE_PASSPHRASE` (set at build time from a
+repository secret, so it is not in the public repo's history).
+
+**That is obfuscation, not access control**, and it should never be described as more. The
+passphrase is in the deployed bundle in plain text and the dialog can be deleted from the DOM; the
+data behind it is already public, since `eagle-search-api-test` answers anonymous callers regardless.
+It also no longer blocks headless browser tooling, so the old
+`browser.new_context(http_credentials={...})` workaround is unnecessary. Real enforcement without
+changing SKU is an AFD **WAF custom rule** (match + Block, e.g. an IP CIDR) — Standard supports
+custom rules, only *managed* rule sets are Premium.
+
+### The origin stays reachable
+
+The `$web` endpoint is public, so a request straight to `<account>.z13.web.core.windows.net` returns
+the same bundle without the headers or the rewrite. Accepted, with no fix on this SKU: AFD Standard
+cannot reach an origin over Private Link (Premium only), storage `networkAcls` has no
+resource-instance rule for `Microsoft.Cdn/profiles`, and storage cannot inspect `X-Azure-FDID`.
 
 This is a preview, not a production pattern — it puts a WAN hop in front of every existing `/api`
 call and adds a second public entry point for a site whose DNS, TLS and WAF story lives with
@@ -203,7 +250,7 @@ It is a base path, not a host, and the two deployments supply it differently:
 | | value | why |
 |---|---|---|
 | OpenShift | `/eagle-search` | rproxy rewrites `/eagle-search/` to the service's `/api/`, so the path is same-origin and the CSP never sees an Azure hostname. See [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] |
-| Azure preview | `https://eagle-search-api-test.azurewebsites.net/api` | no rproxy in front of it, so the full path including `/api` is baked into the branch's `env.js` |
+| Azure preview | `https://eagle-search-api-test.azurewebsites.net/api` | no rproxy in front of it, so the full path including `/api` is baked into the branch's `env.js`. Front Door does **not** proxy this either — its route serves the static bundle only, so the browser calls the search API cross-origin and the AFD endpoint hostname has to be in the service's `allowedOrigins` |
 
 Get it wrong and every search requests `/search`, 404s, and surfaces as the toast "No data was
 returned from the server".

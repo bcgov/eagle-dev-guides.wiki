@@ -20,8 +20,8 @@ Update this page as steps land. It is the answer to "where did we get to".
 | 0b · typesense sweep | **part done** | docs and skills done; live objects outstanding |
 | 1a · rehearse cross-service grant | **done** | 404 not 403 — see below |
 | 1b · stand up `demi-search-prod` | **done** | `rg-demi-prod` created 2026-08-20 — see below |
-| 1c · deploy to prod | **in progress** | `v0.2.0` tagged; blocked on one `oc tag` — see below |
-| 1d · repoint prod, refill | not started | Daniel's |
+| 1c · deploy to prod | **done** | `v0.2.0` on both halves, 2026-08-20 — see below |
+| 1d · repoint prod, refill | **next** | four guards below; `/health` now names the service |
 | 2 · backfill chunk corpus | not started | prod holds **0 chunks** today |
 | 3 · leak-suite gate | **rehearsed** | 6 pass / 0 fail / 3 skip against test, 2026-08-20 |
 | flip | **not this round** | deliberately out of scope |
@@ -144,80 +144,49 @@ Pointing prod Eagle at the existing `demi-search-test` is not available: it is
 the test and prod landing zones. And Azure AI Search cannot be moved between subscriptions, so
 "promote the existing one" is create-new-and-populate either way.
 
-## 1c — what it ships, and the one blocked command
+## 1c — done
 
-`v0.2.0` is tagged at `729c93a`, and the image built from it has been verified on test as digest
-`sha256:67459d98…`. What is in it, and why prod wants it:
+`v0.2.0` is on both halves of production as of 2026-08-20.
 
-- **The worker can currently lose a change silently.** On an ingest failure the deployed code logs,
-  carries on, and the *next* success writes a later resume token over the failed one. That event is
-  gone and the index drifts from Mongo with nothing to show it. `v0.2.0` freezes the token at the
-  failure instead. An App Service restart — which is exactly what 1d does — is the trigger.
-- **The service's ACL refusal is missing.** `resync.js` now refuses to widen a chunk's audience from
-  a stale parent and deletes instead. Inert while prod holds 0 chunks; load-bearing the moment
-  phase 2 pushes a corpus in.
-- **Prod cannot tell a wedged change stream from a healthy one**, and cannot notice a hard delete
-  that landed while the worker was down. `v0.2.0` adds the liveness probe and the nightly drift
-  check.
+**Worker**, by dispatch: `:prod` moved off `sha256:34249027…` (v0.1.0) to the digest verified on test,
+`sha256:67459d98…`. The workflow recorded the previous digest first, so the rollback is one `oc tag`.
+The log shows what matters — `Resuming change stream from the stored token`, not a full re-sync — and
+the pod is 1/1 with 0 restarts.
 
-So 1c does not make anything work today — it is what makes 1d, 2 and 3 mean anything. Phase 3 run
-against the deployed prod service would otherwise be grading code that is not being shipped.
+**Service**, by hand: there is no prod API workflow and no `eagle-search-cicd-prod` identity to build
+one on, so it is `az webapp deploy` with a zip built from `main`. The zip must carry `node_modules`
+**and** `azure/search/indexes` — `service/query.js` reads the index definitions at module load, so a
+package without them does not degrade, it fails to start.
 
-**One command needs a human credential.** The image is promoted, never rebuilt, and creating the
-versioned tag in `6cdc9e-tools` is a deliberate release step:
+Counts unchanged either side: **358 / 61,581 / 0**, and prod `/api/config` still has no
+`SEARCH_API_PATH`.
 
-```bash
-digest=$(oc get istag eagle-search:test -n 6cdc9e-test -o jsonpath='{.image.metadata.name}')
-oc tag 6cdc9e-test/eagle-search@$digest 6cdc9e-tools/eagle-search:v0.2.0
-```
+### What it ships, and why prod wanted it
 
-Never `:test` itself — it floats, and resolving it at release time ships whatever landed on `main`
-since the version was verified. After that the worker deploys by dispatch
-(`Deploy eagle-search worker to prod -f version=v0.2.0`), and the service by hand, in that order:
-the worker's token freeze is what protects the App Service restart that follows it.
+- **The deployed worker could lose a change silently.** On an ingest failure the old code logged,
+  carried on, and the *next* success wrote a later resume token over the failed one. That event was
+  gone and the index drifted from Mongo with nothing to show it. `v0.2.0` freezes the token at the
+  failure. An App Service restart — which is what 1d does — is the trigger.
+- **The ACL refusal.** `resync.js` refuses to widen a chunk's audience from a stale parent and deletes
+  instead. Inert while prod holds 0 chunks; load-bearing the moment phase 2 pushes a corpus in.
+- **Liveness and drift.** Prod could not tell a wedged change stream from a healthy one, nor notice a
+  hard delete that landed while the worker was down.
+- **`/health` now names the search service it is talking to.** Index names are identical on every
+  estate, so the payload could not previously distinguish production's service from one it had been
+  repointed away from. Prod currently reports `eagle-search-prod`; after 1d it must report
+  `demi-search-prod`. That is the cutover's verification, and it did not exist this morning.
 
-The service has no prod workflow and there is no `eagle-search-cicd-prod` identity to build one on,
-so it is a hand-run `az webapp deploy`. The zip must carry `node_modules` **and**
-`azure/search/indexes` — `service/query.js` reads the index definitions at module load, so a package
-without them does not degrade, it fails to start.
+### Two things worth knowing for next time
 
-## Pre-flight on the repoint — four guards 1d needs
+**The prod worker workflow failed once on a network timeout, not a credential.**
+`dial tcp 142.34.194.119:6443: i/o timeout`, ten attempts, from a GitHub-hosted runner — while the
+same API answered in 53 ms from here. It failed at the login gate, so the tag never moved and every
+later step skipped; a straight retry went green. Read the failing step before assuming a token
+expired.
 
-Run adversarially against the code and the live Azure state before touching anything. **The repoint
-itself is safe as planned** — the network path is not new (both private endpoints sit in the *same*
-subnet of the same VNet, and the app integrates outbound into that VNet), and the two services match
-exactly on tier, replicas, partitions, `publicNetworkAccess`, `disableLocalAuth` and
-`semanticSearch`. Four things came out of it that the runbook did not have:
-
-**1. Scale the worker to 0 for the whole window — this is the one that can corrupt the refill.**
-`worker/full-sync.js:188` builds `projectLookup` **once**, before the schema loop at `:193`, and
-`transform.js:190` intersects every document against that frozen snapshot. Unpublish a project early
-in a ~98-second refill and every one of its documents — Site C alone is ~20k — is written back with
-the pre-unpublish ACL for the rest of the run. `worker/index.js` rebuilds the lookup per event
-precisely to avoid this; full-sync does not. The same scale-down also covers the window between the
-restart and `apply-indexes`, when the change stream is pushing into a search service that has no
-indexes at all: those pushes fail and freeze the resume token, which is correct but needs a pod
-restart afterwards or the token stops advancing.
-
-**2. Suspend the nightly reindex.** `values-prod.yaml:24` — `30 2 * * *`. The manual refill runs as a
-standalone Job, which the CronJob's `concurrencyPolicy: Forbid` does not govern, so the nightly can
-fire on top of it: two concurrent full syncs, both `mergeOrUpload`, both with independently frozen
-project lookups. Or simply do not start 1d after 01:00.
-
-**3. Scope the temporary grant to the service, not the group.** `Search Index Data Contributor`
-cannot create an index, so `PUT /indexes/{name}` against the *wrong* service 403s — and a 403 is not
-retried, so `apply-indexes` returns 207 `{applied:0,failed:3}`. That makes the step self-verifying:
-success is only reachable on the service the elevation was made on. A grant at resource-group or
-subscription scope covers **both** services and throws that property away.
-
-**4. `SEARCH_ENDPOINT` had to stop being a derived value** — eagle-search#19, merged into the same
-change as the repoint. The template wired it to its own search service, so any later redeploy would
-silently move production back; and because ingest rides the same setting, reads and writes move
-together, so the abandoned service keeps filling and looks healthy while the live one stops receiving
-writes. `/health` cannot tell them apart — it reports index names, and both carry the same three.
-
-After `apply-indexes`, `GET /admin/index-stats` must read **0 / 0 / 0**. Reading 358 / 61,581 means
-the app is still talking to the old service.
+**`az` does not hold a subscription across calls here.** A deploy aimed at prod came back
+`ResourceGroupNotFound` because the context had drifted back to test. Pass `--subscription`
+explicitly on anything touching prod.
 
 ## Leak suite, rehearsed against test
 

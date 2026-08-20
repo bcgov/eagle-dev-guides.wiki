@@ -27,7 +27,8 @@ Update this page as steps land. It is the answer to "where did we get to".
 | prod deploy 1 · eagle-api | **part done** | `v2.10.64` image live; helm blocked on the Route, Config seeded by hand |
 | prod deploy 2 · eao-nginx | **done** | `v2.7.12`, 2026-08-20 — `/api/config` now from eagle-api, `/eagle-search/` open |
 | prod deploy 3 · eagle-public | **done** | `v2.7.28`, 2026-08-20 — `v2.7.27` was withdrawn, see below |
-| flip | **not started** | one Mongo field, after the three deploys |
+| flip | **waiting on business** | one Mongo field; business evaluating on the Azure preview |
+| Azure preview | **live** | dark endpoint pinned to eagle-search, prod data — see below |
 
 ## Production, as measured
 
@@ -725,6 +726,103 @@ to allow-only-eagle-public and cut off the OpenShift router.
 
 **All three deploys are done. The only step left is the flip**, and it is one Mongo field.
 
+## The Azure preview business is testing on — 2026-08-20
+
+**https://eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net**
+
+This is the dark Azure estate, wired up so business can evaluate DEMI-backed search **before** the
+prod flip. Real production data, real DEMI index, and `projects.eao.gov.bc.ca` stays on Mongo
+throughout. Verified by driving it, not by asserting it:
+
+```
+caribuu (misspelled) -> 1 result      caribou -> 3      site c -> 43
+search calls go to /eagle-search/search ; dataset=List stays on /api/search ; 0 console errors
+```
+
+`caribuu` returning anything is the point — Mongo returns nothing for it. That single query is the
+clearest demo of what the cutover buys.
+
+### What had to change to make it work
+
+The estate was built to sit BEHIND rproxy, so its bundle uses relative `/api`, `/analytics` and
+`/admin/` and Front Door served static files only. Standalone, every API call fell through to the
+`default` route's `spafallback` rule — which rewrites any extension-less URL to `/index.html` — so
+`/api/config` came back as HTML and Angular died on `Unexpected token '<'`.
+
+**1. A passthrough route on the Front Door profile** (`eagle-edge-prod` / endpoint
+`eagle-public-prod`, `rg-eagle-public-prod`):
+
+```
+origin group og-eagle-backend -> projects.eao.gov.bc.ca, originHostHeader projects.eao.gov.bc.ca
+route api-passthrough -> /api  /api/*  /analytics  /analytics/*  /eagle-search  /eagle-search/*
+  caching disabled, HttpsOnly, linked to the default domain
+```
+
+Same-origin from the browser, so no CORS and the CSP's `connect-src 'self'` still holds. **The exact
+paths matter**: `/analytics/*` alone does not match a POST to `/analytics`, which fell through to the
+static origin and returned **405** on every analytics event. Add both forms for every path.
+
+Front Door propagation took **~20 minutes**, and during it the endpoint flapped between old and new
+config. Do not diagnose a Front Door route in the first half hour.
+
+**2. A bundle with the search path baked in.** Even with the route working, the published bundle has
+`configEndpoint = true` and fetches `/api/config`, which returns prod's `SEARCH_API_PATH: ''` — the
+kill switch — so it would use eagle-api. Rebuilt from `release/prod-search-no-public124` (the exact
+code running in prod) with two lines changed:
+
+```js
+window.__env.configEndpoint  = false;   // do not fetch /api/config; it hands back the kill switch
+window.__env.SEARCH_API_PATH = '/eagle-search';
+```
+
+**This endpoint is therefore PINNED.** It does not follow prod's kill switch: flipping prod will not
+change it, and rolling prod back will not turn it off.
+
+Publishing needs `Storage Blob Data Contributor` on `eaglepubprodrhj3zycszo6j` —
+`allowSharedKeyAccess: false`, so there is no account-key path and only CI's service principal held
+the role. A user grant at storage-account scope was added for the upload.
+
+### Teardown checklist, once business has decided
+
+1. Republish the stock bundle (CI: push to `azure-prod-preview`) or re-upload one built with
+   `configEndpoint = true`, so the estate goes genuinely dark again.
+2. `az afd route delete ... --route-name api-passthrough` and
+   `az afd origin-group delete ... --origin-group-name og-eagle-backend`.
+3. Remove the `Storage Blob Data Contributor` assignment on `eaglepubprodrhj3zycszo6j`.
+
+None of this is in `eagle-search/azure/main.publicprod.bicep`, which still documents an `/api/*`
+route as "deliberately absent". That remains the intended end state — this is scaffolding.
+
+## Cleanup while business evaluates — 2026-08-20
+
+**The route landmine, fixed on both mainlines.** eagle-api's prod deploy failed on a Route the chart
+wanted to own, and the same setting was still on both `develop` branches: the next person to deploy
+either app to prod would hit a failed `helm upgrade` while the OpenShift image trigger rolled the
+image anyway. eagle-public PR #799, eagle-api PR #847 — both set `route.enabled: false` for prod
+only, verified by rendering rather than reading:
+
+```
+prod Route count: 0        dev: 1        test: 1
+```
+
+**Prod typesense scaled to zero.** Nothing reads it — the running prod nginx config contains **0**
+occurrences of `typesense`, eagle-api `v2.10.64` dropped the integration, and eagle-admin `v2.5.17`
+mentions it only in comments. `statefulset/eagle-typesense` (3 pods) and `deploy/eagle-typesense-sync`
+are at 0; the three 10Gi PVCs are deliberately left `Bound`. Prod verified healthy after: site 200,
+`/api/config` 200, 358 projects.
+
+**Still to do after a quiet week**: `helm uninstall typesense -n 6cdc9e-prod`, then delete
+`data-eagle-typesense-{0,1,2}` explicitly — StatefulSet PVCs survive a helm uninstall and keep
+billing. Restore with `oc scale statefulset/eagle-typesense --replicas=3` and
+`deploy/eagle-typesense-sync --replicas=1`.
+
+**Dev and test restored to the mainline builds** (`v2.10.63` / `v2.7.26`), so PUBLIC-124 and
+PUBLIC-125 are reviewable again in the environments that are meant to show them. This also puts
+`ci-latest` back on `develop` in both repos — while it pointed at the release branches, any
+`Deploy to Test` would have tagged the wrong image.
+
+**`alwaysOn` back to `false`** on `demi-api-test`.
+
 ## Open
 
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while
@@ -733,6 +831,10 @@ to allow-only-eagle-public and cut off the OpenShift router.
 - Cases 8 and 9 of the leak suite — the round-trip and the positive half of the cascade. Neither can
   be done anonymously; both want a throwaway project and an eagle-admin session. They do not block
   the exit code, but nobody has run them.
-- **`eagle-typesense-sync` is still running in `6cdc9e-prod`** — 1/1, 55 days old, writing to a
-  Typesense that the rest of the platform has stopped reading. Answers the old question of whether
-  prod still runs typesense workloads: it does. Part of the 0b sweep, not of the cutover.
+- **Prod typesense is scaled to zero, not yet deleted.** After a quiet week: `helm uninstall
+  typesense -n 6cdc9e-prod` and delete the three PVCs explicitly.
+- **The Azure preview is scaffolding and must be torn down** once business decides — see its
+  teardown checklist above. Front Door route, the pinned bundle, and the storage role grant.
+- **PUBLIC-124/125 are held**, so prod runs a trimmed line: eagle-api `v2.10.64`, eagle-public
+  `v2.7.28`. Do not "catch prod up" to `v2.10.63` / `v2.7.26`, and do not deploy eagle-admin past
+  `v2.5.17`.

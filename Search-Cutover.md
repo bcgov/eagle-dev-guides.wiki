@@ -21,7 +21,7 @@ Update this page as steps land. It is the answer to "where did we get to".
 | 1a · rehearse cross-service grant | **done** | 404 not 403 — see below |
 | 1b · stand up `demi-search-prod` | **done** | `rg-demi-prod` created 2026-08-20 — see below |
 | 1c · deploy to prod | **done** | `v0.2.0` on both halves, 2026-08-20 — see below |
-| 1d · repoint prod, refill | **next** | four guards below; `/health` now names the service |
+| 1d · repoint prod, refill | **done** | prod queries `demi-search-prod`, 368 / 62,474 / 0, 2026-08-20 |
 | 2 · backfill chunk corpus | not started | prod holds **0 chunks** today |
 | 3 · leak-suite gate | **rehearsed** | 6 pass / 0 fail / 3 skip against test, 2026-08-20 |
 | flip | **not this round** | deliberately out of scope |
@@ -73,9 +73,9 @@ where they disagreed with each other and with the code. [[Local Development|Loca
 search section is rewritten: it had been telling developers to `docker compose` a Typesense container
 and port-forward a Service that no longer exists.
 
-## Two findings that change how phase 1d must be done
+## Two findings that shaped phase 1d
 
-Both came out of the rehearsal, and the plan was wrong about both.
+Both came out of the rehearsal, and the plan was wrong about both. Both held on the real run.
 
 **1. An app-setting change does not take effect until the app is restarted.** `SEARCH_ENDPOINT` was
 changed and ARM showed the new value immediately, but the app served the *old* endpoint's data for
@@ -84,11 +84,14 @@ holds a stale environment until it is restarted.
 
 **2. After a restart there is a ~60-second window where the app lies.** Reproducible:
 
-| window | behaviour |
-|---|---|
-| 0–20s | the **old** worker still answers, with old data |
-| ~20–40s | nothing at all — HTTP 000, not an error |
-| ~40–60s | new configuration in effect |
+| window | rehearsal (test) | real run (prod) |
+|---|---|---|
+| first seconds | the **old** worker still answers, with old data | old endpoint at t=10s |
+| middle | nothing at all — HTTP 000, not an error | HTTP 000 from t=20s to t=80s |
+| after | new configuration in effect by ~60s | new endpoint at **t=90s** |
+
+Prod's dead window was **~70 seconds**, longer than test's. Budget for it rather than for the number
+above: a fixed 60-second sleep would have measured the old service and called it success.
 
 `/health` returns 200 throughout, because it is local and never touches the network. **It is not a
 readiness signal for search.**
@@ -97,7 +100,7 @@ This was caught by a control experiment — setting `SEARCH_ENDPOINT` to a delib
 service and still getting results back, which proved the reads were stale. Two earlier readings of
 "it works" were wrong.
 
-**So phase 1d is:** scale the worker to 0 → change the setting → **restart explicitly** → wait for the
+**So phase 1d was:** scale the worker to 0 → change the setting → **restart explicitly** → wait out the
 000 transition → verify. Verification inside the first minute is meaningless, and would show the old
 counts and read as success.
 
@@ -188,6 +191,57 @@ expired.
 `ResourceGroupNotFound` because the context had drifted back to test. Pass `--subscription`
 explicitly on anything touching prod.
 
+## 1d — done
+
+Production's search API queries `demi-search-prod` as of 2026-08-20. **Nothing user-facing changed:**
+prod `/api/config` still has no `SEARCH_API_PATH`, so eagle-api/Mongo still serves public search.
+This was an internal repoint of an API nothing calls yet.
+
+Order, and why each step sits where it does:
+
+| # | step | why |
+|---|---|---|
+| 1 | `oc scale deploy/eagle-search-sync --replicas=0` | see the ACL note below |
+| 2 | grant Search Service Contributor, **scoped to the service** | the standing grant cannot create an index |
+| 3 | `az webapp config appsettings set SEARCH_ENDPOINT=…` + **explicit restart** | the CLI merges one key; ARM would rewrite `INGEST_KEY` |
+| 4 | wait out the dead window, gate on `/health` | ~70s here; a timer would have lied |
+| 5 | `POST /admin/apply-indexes` | 200 `{"applied":3,"failed":0}` |
+| 6 | revoke the elevated grant | back to `Search Index Data Contributor` alone |
+| 7 | `oc create job --from=cronjob/eagle-search-reindex` | full sync, 109s, `read 62474, written 62474, failed 0` |
+| 8 | scale the worker back to **1** | last, not before the refill |
+
+**The worker stays at 0 for the whole refill, not just for the setting change.** `worker/full-sync.js`
+builds `projectLookup` once, before the schema loop, and every document is stamped from that frozen
+snapshot. With the worker live, a change-stream unpublish can narrow a project's ACL *while* the
+refill is re-widening it from the snapshot — and the event is already consumed, so nothing corrects
+it. At 0 the unpublish waits in the resume token and replays **after** the refill, on top. The
+earlier plan had the worker restarted before the reindex; that was wrong.
+
+Counts either side, and the distinction that matters:
+
+| view | before | after |
+|---|---|---|
+| raw index totals (`/admin/index-stats`) | 368 / 62,474 / 0 | **368 / 62,474 / 0** |
+| anonymous through the API | 358 / 61,581 / 0 | **358 / 61,581 / 0** |
+
+Those are two different measurements, not drift. The index holds non-public rows and filters them at
+query time on `read[]`; the anonymous view is what survives that filter. Comparing one against the
+other reads as a 10-project discrepancy that does not exist.
+
+Right after step 5 the stats read **0 / 0 / 0** — proof the API was talking to the new, empty service
+rather than returning a stale read of the old one. That check exists only because `/health` and
+`/admin/index-stats` were taught to name their endpoint in `v0.2.0`.
+
+`azure/main.searchprod.bicepparam` moved in the same change, so the next ARM deployment cannot
+silently revert production search to `eagle-search-prod`.
+
+### Two corrections to the plan
+
+- **The admin header is `x-ingest-key`**, not `x-api-key` — `service/helpers/api-key.js`. The wrong
+  header returns `401 {"error":"unauthorised"}`, which reads exactly like a bad key.
+- Reading `INGEST_KEY` back from the live app settings is a **read**, never a regeneration.
+  Re-running the `openssl` line would rotate the key out from under the worker's secret.
+
 ## Leak suite, rehearsed against test
 
 Run 2026-08-20 against `eagle-search-api-test` with `--diff`: **6 pass, 0 fail, 3 skip.**
@@ -262,8 +316,25 @@ Docs are done. Live objects are not:
 
 ## Rolling back
 
-At every point before the flip, the rollback is that **nothing in production has changed**. After the
-flip it is one Mongo field with no deploy either way:
+Two layers, and they are independent.
+
+**The 1d repoint** rolls back to `eagle-search-prod` with one app setting plus a restart — that
+service is still standing, still holds 368 / 62,474, and is deliberately kept as the rollback target
+until the public flip:
+
+```bash
+az webapp config appsettings set -g rg-eagle-search-prod -n eagle-search-api-prod \
+  --subscription be5924ac-1083-4a1b-be92-7b444882cfd9 \
+  --settings SEARCH_ENDPOINT=https://eagle-search-prod.search.windows.net
+az webapp restart -g rg-eagle-search-prod -n eagle-search-api-prod --subscription be5924ac-…
+```
+
+Allow the ~70-second dead window before believing anything it says, and revert
+`main.searchprod.bicepparam` in the same change.
+
+**The flip itself** has not happened, so for anything a member of the public can see, the rollback is
+that **nothing in production has changed**. After the flip it is one Mongo field with no deploy
+either way:
 
 ```js
 db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '' } })   // off
@@ -282,13 +353,8 @@ today, has no such location — so the exposure begins with `v2.7.11+`.
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while
   ARM keeps working, which reads as a permissions problem and is not one. Currently valid — role
   assignments list back at scope.
-- **OpenShift prod needs a human login.** The `daniel.t.truong` contexts are expired
-  (`Unauthorized`). A `6cdc9e-tools:github-cicd` ServiceAccount context can write imagestreamtags and
-  patch prod deployments, but prod is not its job. One `oc tag` is all that stands between here and
-  the worker deploy.
 - Running the leak suite's `--diff` against `projects.eao.gov.bc.ca` costs ~560 read-only GETs
   against the live public site.
-- Whether prod still runs typesense cronjobs — needs prod cluster access.
-- Whether the private DNS zone group lands on `pe-demi-search-prod` by itself. If policy remediation
-  has not attached one within an hour, it needs chasing with the platform team — the zone lives in a
-  DNS subscription this one cannot read, so it cannot be created here.
+- **`eagle-typesense-sync` is still running in `6cdc9e-prod`** — 1/1, 54 days old, writing to a
+  Typesense that the rest of the platform has stopped reading. Answers the old question of whether
+  prod still runs typesense workloads: it does. Part of the 0b sweep, not of the cutover.

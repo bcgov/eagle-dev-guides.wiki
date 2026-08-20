@@ -5,8 +5,13 @@ Azure AI Search backend for EPIC. Replaces [eagle-typesense](Typesense-Search), 
 
 Repo: [digitalspace/eagle-search](https://github.com/digitalspace/eagle-search) (private).
 
-**Status**: dev only, August 2026. 369 projects, 61,539 documents and 1,128,733 chunks indexed.
-eagle-public reaches it from a preview branch, not from `develop`.
+**Status**: deployed to test and to production, 2026-08-20.
+
+- **Test** — `eagle-search-api-test` querying `eagle-search-test`. `SEARCH_API_PATH=/eagle-search`
+  is set, so eagle-public on OpenShift test genuinely searches through it, from `develop`.
+- **Prod** — `eagle-search-api-prod` querying **`demi-search-prod`**: 368 projects, 62,474 documents
+  and all 1,128,733 chunks. `SEARCH_API_PATH` is still empty in prod, so eagle-api/Mongo continues to
+  serve public search — the estate is indexed and dark.
 
 ## Why it is shaped this way
 
@@ -29,9 +34,9 @@ flowchart TB
         API["eagle-api"]
     end
 
-    subgraph AZ["Azure c4b0a8-dev"]
+    subgraph AZ["Azure c4b0a8-test"]
         Svc["eagle-search-api-test\nApp Service, VNet-integrated"]
-        Search[("eagle-search-dev\nAzure AI Search, Basic")]
+        Search[("eagle-search-test\nAzure AI Search, Basic")]
         Fn["extractor\nAzure Functions"]
     end
 
@@ -115,8 +120,8 @@ search service is a monthly bill for a copy nobody queries.
 
 | | |
 |---|---|
-| Staging | `eagle-search-dev` in `c4b0a8-dev-rg`. The name says dev and stays that way — renaming an Azure search service means recreating it, and recreating it means re-running the chunk migration |
-| Prod | Not yet created |
+| Staging | `eagle-search-test` in `c4b0a8-test-rg`, queried by the App Service `eagle-search-api-test` |
+| Prod | `eagle-search-api-prod` in `rg-eagle-search-prod`, querying **`demi-search-prod`** in `rg-demi-prod` since the 2026-08-20 cutover. `eagle-search-prod` still exists but is frozen at that date and kept only as the rollback target — it stopped receiving writes when the endpoint moved, because the worker writes through the API |
 
 Deploy instructions for the service, the worker and the extractor are in the repo's `README.md`;
 they are environment-specific commands rather than architecture and are not duplicated here.

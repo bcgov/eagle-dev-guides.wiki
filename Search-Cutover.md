@@ -22,7 +22,7 @@ Update this page as steps land. It is the answer to "where did we get to".
 | 1b · stand up `demi-search-prod` | **done** | `rg-demi-prod` created 2026-08-20 — see below |
 | 1c · deploy to prod | **done** | `v0.2.0` on both halves, 2026-08-20 — see below |
 | 1d · repoint prod, refill | **done** | prod queries `demi-search-prod`, 368 / 62,474 / 0, 2026-08-20 |
-| 2 · backfill chunk corpus | not started | prod holds **0 chunks** today |
+| 2 · backfill chunk corpus | **done** | 1,128,733 chunks, 0 orphans, 2026-08-20 |
 | 3 · leak-suite gate | **rehearsed** | 6 pass / 0 fail / 3 skip against test, 2026-08-20 |
 | flip | **not this round** | deliberately out of scope |
 
@@ -298,6 +298,82 @@ Docs are done. Live objects are not:
   env vars that no longer exist, each mirrored into two skill directories.
 - `eagle-typesense`'s three deploy workflows would reinstall the release. Inert while the repo is
   archived; **un-archiving re-arms them.**
+
+## 2 — done
+
+Prod's chunk index went from 0 to **1,128,733** on 2026-08-20. `export-chunks-to-eagle.js` read
+DEMI's Cosmos `chunks` container from inside `demi-api-test` and pushed to prod's ingest endpoint:
+
+```
+done in 60.3 min — read 1128733, written 1128733, orphans 0, failed 0, ~77504 RU, 18726 chunks/min
+```
+
+**Exact parity, and no orphans.** That number was the gate: `service/stamp.js` re-stamps each chunk's
+`read[]` from its parent in `eagle-documents` and SKIPS any chunk whose parent is missing, so the
+open question — whether a corpus extracted against Eagle *test* would find its parents in *prod* —
+could only be answered by running it. Every chunk found one.
+
+Prod now reads 368 / 62,474 / 1,128,733, and an anonymous search for "environmental assessment"
+returns 323,090 passages, every hit `read: ['public']`. **No extraction and no OCR ran** — the text
+was extracted once into Cosmos and this was a copy.
+
+### What it cost, and what the plan got wrong
+
+| | planned | actual |
+|---|---|---|
+| Rate | ~5,000 chunks/min (from the first trial) | **18,726/min** sustained |
+| Duration | ~3.8 h | **60.3 min** |
+| Cosmos | serverless, per-RU | ~77,504 RU for the whole scan |
+
+Three things the plan did not have:
+
+- **`IDENTITY_ENDPOINT` and `IDENTITY_HEADER` must be exported from `/proc/1/environ` too.** App
+  Service serves managed identity through those two variables; without them `@azure/identity` falls
+  through to IMDS and fails with five `CredentialUnavailableError` lines about VS Code, the Azure CLI
+  and PowerShell — none of which is the problem.
+- **`alwaysOn` was `false` on `demi-api-test`.** App Service unloads an idle app after ~20 minutes
+  and recycles the container, which would have killed the detached run partway through. Turned on
+  before starting.
+- **The admin header is `x-ingest-key`,** not `x-api-key`. The wrong one returns
+  `401 {"error":"unauthorised"}`, indistinguishable from a bad key.
+
+The `--dump` backup ran in the same read pass: `/home/backups/chunks-20260820.jsonl`, **3.63 GB**.
+It is still on the container, which means it is in transit rather than backed up — Cosmos is on an
+8-hour periodic backup and this corpus is the only extracted copy of the text.
+
+## How far DEMI already is — measured 2026-08-20
+
+Taken to answer one question: keep investing in eagle-search, or move to DEMI? Measured against the
+live `demi-api-test` rather than reasoned from the repo.
+
+| | DEMI holds | read from |
+|---|---|---|
+| Projects | **382**, every one `sourceSystem: track`; **354 carry `eagleId`** | `GET /api/projects?pageSize=1000` |
+| Documents | all `sourceSystem: eagle`, every one carrying `eagleId` | `GET /api/documents` |
+| Chunks | **1,128,733** | `export-chunks-to-eagle.js --count` |
+| Indexes | `demi-projects`, `demi-documents`, `demi-chunks`, each with a `read[]` field | `eagle-demi/azure/search/indexes/` |
+| Search API | `GET /api/search`, ACL-filtered, emits `[{ searchResults, count }]` | `eagle-demi/src/controllers/search.js` |
+
+So the overlap with eagle-search's 3,735 lines is large, and "DEMI would need building" is wrong.
+**Four things it does not have**, and the first is the one that decides the timing:
+
+1. **No live feed from Eagle's Mongo.** `eagle-api` holds no DEMI integration — only a
+   `demiReviewStatus` field on the document model (`api/helpers/models/document.js:60`). DEMI's
+   corpus is a one-time load, and its indexers pull *Cosmos* every five minutes, not Eagle. Closing
+   this is the DFL source-of-truth decision, not a bolt-on.
+2. **No `constrainToProject`.** eagle-search intersects a document's `read[]` with its parent
+   project's. DEMI has no equivalent, and that double gate is the property this cutover was built
+   around.
+3. **A different project id space.** DEMI keys projects by Track id (`"1"`, `trackProjectId: 1`) with
+   `eagleId` as the join. 28 of 382 carry no `eagleId`, so the mapping is not total in either
+   direction.
+4. **A different envelope.** DEMI emits `count`; eagle-public reads `meta[0].searchResultsTotal`
+   (`eagle-public/src/app/services/api.ts:41`). Small, but it sits on the public path.
+
+**What this means for eagle-search.** Finish the cutover; start nothing new there. The ~1,030-line
+Mongo change-stream worker exists only because Eagle's Mongo is source of truth today and dies with
+that assumption. What ports is the ACL half — `stamp.js`, `resync.js`, `constrainToProject` — a few
+hundred lines. Retiring eagle-search is then a move, not a rebuild.
 
 ## Decisions taken
 

@@ -546,6 +546,72 @@ not exist. Test's `/api/config` still serves 15 keys from Mongo with `SEARCH_API
 **Prod will run a trimmed line until PUBLIC-124/125 clear.** Do not "catch prod up" to test's tags —
 `v2.10.63` and `v2.7.26` carry the held work, as do eagle-admin `v2.5.18` and `v2.5.19`.
 
+## Prod deploy 1 of 3: eagle-api v2.10.64 — 2026-08-20
+
+**The image is live; the Helm upgrade is not.** Two things this teaches about prod deploys here.
+
+`helm upgrade` aborted before applying anything:
+
+```
+Error: UPGRADE FAILED: Unable to continue with update: Route "eagle-api" in namespace
+"6cdc9e-prod" exists and cannot be imported into the current release: invalid ownership
+metadata; annotation validation error: missing key "meta.helm.sh/release-name"
+```
+
+`c6d4c71 feat(helm): enable rproxy route delegation` flipped eagle-api's prod values from
+`route.enabled: false` to `true` (host `projects.eao.gov.bc.ca`, path `/api`). Prod already has a
+Route named `eagle-api` — host `eagle-prod.apps.silver.devops.gov.bc.ca`, carrying the **rproxy**
+release's labels — so Helm refuses to adopt it. Letting it adopt would rewrite that route's host and
+drop its haproxy timeout and rate-limit annotations, which is a live routing change and not
+something to do mid-cutover. eao-nginx's own `values-prod.yaml` has `route.enabled: false`
+("Route already exists, managed separately"), so nothing is fighting over it; the drift is simply
+that prod has always run with the eagle-api chart's route disabled.
+
+**And yet prod rolled to v2.10.64 anyway**, because the Deployment carries an OpenShift image
+trigger:
+
+```
+image.openshift.io/triggers: [{"from":{"kind":"ImageStreamTag","name":"eagle-api:prod", ...}}]
+```
+
+The workflow's `oc tag eagle-api:v2.10.64 eagle-api:prod` step fires that trigger, so the rollout
+happens whether or not Helm succeeds. A failed prod deploy here does **not** mean prod is unchanged —
+check the Deployment's image, not the workflow's exit code. Helm's release history still ends at
+`v60` (2026-07-22).
+
+The consequence that mattered: the chart's `pre-upgrade` migration hook never ran, so the Config
+document was not seeded. Run by hand in a prod pod instead:
+
+```bash
+oc exec -n 6cdc9e-prod <eagle-api pod> -- node run_migration.js
+  changelog already has 63 entries — skipping seed.
+  Inserted Config document for 'prod' (API_HOSTNAME=projects.eao.gov.bc.ca)
+  MIGRATED UP: 20260813000000-seed-config.js
+```
+
+Exactly one migration was pending — confirmed beforehand by diffing the image's `migrations/`
+against prod's `changelog` collection. `20260722030500-sync-project-status-with-phase.js` had
+already been applied, and `20260724213000-addApplicableRegulations.js` is absent from this image
+because the PUBLIC-125 revert removed it.
+
+**The payload diff, which is the gate on deploying rproxy v2.7.12** — the seed migration's own
+comment says to compare before the `location = /api/config` block goes away:
+
+```
+eagle-api keys: 15   ConfigMap keys: 18
+DROPPED:  API_LOCATION, ENGAGE_API_URL, KEYCLOAK_CLIENT_ID, TYPESENSE_ENABLED
+ADDED:    SEARCH_API_PATH ('')
+DIFFERING VALUES: none — every shared key matches
+```
+
+All four dropped keys were checked against the deployed frontends: eagle-admin preserves
+`KEYCLOAK_CLIENT_ID` from its own `env.js` and never reads `API_LOCATION` directly; the other two
+have no consumer in either frontend at any deployed version.
+
+Left undone on purpose: the Helm release stays stale and `route.enabled` stays drifted. Fixing it
+means `route: enabled: false` in `values-prod.yaml` and a new tag — worth doing with the next
+eagle-api release, not during the cutover.
+
 ## Open
 
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while

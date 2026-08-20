@@ -424,13 +424,62 @@ anonymously, whether or not the Mongo field is set.** The kill switch governs wh
 *calls* the path, not whether it is *open*. That is gated by the rproxy image — `v2.7.10`, deployed
 today, has no such location — so the exposure begins with `v2.7.11+`.
 
+## Prod gate + tag, 2026-08-20
+
+**Leak suite against prod, read-only: 6 pass, 0 fail, 3 skip — exit 2, case 7 the only blocking
+one.** Both enumerations ran to completion, so the fixture is sound:
+
+```
+diff: api 61606/61606, search 61582/61582, api-only 24, search-only 0
+```
+
+The 24-document gap is exactly the public-document-under-a-non-public-project set — what
+`constrainToProject` withholds and eagle-api has no cascade for — and it is the fixture cases 1, 3
+and 7 need, which is why nothing is seeded. Report kept with the run; the withheld ids replay with
+`--withheld` instead of re-enumerating 560 pages. Case 7 writes a probe chunk and needs `--ingest`
+with `INGEST_KEY`; cases 8 and 9 need an eagle-admin session and stay manual.
+
+**eao-nginx `v2.7.11` was the wrong tag for prod, and this is the trap to remember.** The prod search
+upstream landed on `master` in `58d8cd3`, *after* `v2.7.11` was cut:
+
+```
+v2.7.11  helm/rproxy/values-prod.yaml  →  no `search:` key
+master   helm/rproxy/values-prod.yaml  →  search: "https://eagle-search-api-prod.azurewebsites.net"
+```
+
+`values.yaml:44` defaults it to `""`, which the deployment substitutes with an unreachable sentinel,
+so `v2.7.11` in prod would render `location ^~ /eagle-search/` pointing at nothing and 502 every
+search the moment the flip was made. The prod workflow checks out the tag ref and helm-upgrades from
+it, so a tag is the only place this can be fixed. **`v2.7.12` cut off `master` at `848d8ad`,
+deployed to test, verified.** Deploy that to prod, never `v2.7.11`.
+
+Test after `v2.7.12` — `/api/config` now serves 15 keys from eagle-api's Mongo `Config` document,
+with `SEARCH_API_PATH: /eagle-search`, and the browser check passes:
+
+```
+139 requests, 6 search calls, 54 highlight marks
+   eagle-api    List
+   eagle-search Document / DocumentChunk / Project
+```
+
+Four ConfigMap keys are gone from that payload and are not coming back: `API_LOCATION`,
+`KEYCLOAK_CLIENT_ID`, `ENGAGE_API_URL`, `TYPESENSE_ENABLED`. Checked against the deployed frontends
+rather than assumed — eagle-admin preserves `KEYCLOAK_CLIENT_ID` from its own `env.js` and never
+reads `API_LOCATION` directly; the other two have no consumer in either frontend at any deployed
+version. Prod's payload will lose the same four at the rproxy deploy.
+
+The two gates now live in `eagle-search/scripts/`: `check-acl.js` for the service, and
+`check-frontend.py`, which drives a deployed eagle-public in a real browser and fails if the
+`AZURE_DATASETS` three go anywhere but `--expect`. `--expect eagle-api` is the pre-flip assertion and
+`--expect eagle-search` the post-flip one.
+
 ## Open
 
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while
   ARM keeps working, which reads as a permissions problem and is not one. Currently valid — role
   assignments list back at scope.
-- Running the leak suite's `--diff` against `projects.eao.gov.bc.ca` costs ~560 read-only GETs
-  against the live public site.
-- **`eagle-typesense-sync` is still running in `6cdc9e-prod`** — 1/1, 54 days old, writing to a
+- Case 7 of the leak suite — the only blocking skip. Writes a probe chunk to the prod index and
+  deletes it, so it needs `--ingest` and `INGEST_KEY`. Until it runs the suite exits 2.
+- **`eagle-typesense-sync` is still running in `6cdc9e-prod`** — 1/1, 55 days old, writing to a
   Typesense that the rest of the platform has stopped reading. Answers the old question of whether
   prod still runs typesense workloads: it does. Part of the 0b sweep, not of the cutover.

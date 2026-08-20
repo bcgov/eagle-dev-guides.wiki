@@ -19,8 +19,8 @@ Update this page as steps land. It is the answer to "where did we get to".
 | 0 · test exercises the path | **done** | `/api/config` → `/eagle-search`; proxied search 200; 3 / 809 / 28,607 |
 | 0b · typesense sweep | **part done** | docs and skills done; live objects outstanding |
 | 1a · rehearse cross-service grant | **done** | 404 not 403 — see below |
-| 1b · stand up `demi-search-prod` | **next** | `rg-demi-prod` does not exist yet |
-| 1c · deploy #17 to prod | not started | Daniel's — service and worker ship differently |
+| 1b · stand up `demi-search-prod` | **done** | `rg-demi-prod` created 2026-08-20 — see below |
+| 1c · deploy #17 to prod | **next** | Daniel's — service and worker ship differently |
 | 1d · repoint prod, refill | not started | Daniel's |
 | 2 · backfill chunk corpus | not started | prod holds **0 chunks** today |
 | 3 · leak-suite gate | not started | exits 2 against prod today, for want of fixtures |
@@ -101,14 +101,38 @@ service and still getting results back, which proved the reads were stale. Two e
 000 transition → verify. Verification inside the first minute is meaningless, and would show the old
 counts and read as success.
 
-## Next: 1b, stand up `demi-search-prod`
+## 1b — `demi-search-prod` exists
 
-New `rg-demi-prod` in `c4b0a8-prod`, from `eagle-demi/azure/modules/ai-search.bicep` with the
-committed `azure/ai-search.prod.bicepparam`. **Deploy the module directly** — never
-`azure/main.bicep`, which stands up Cosmos, Foundry, an App Service and the static site
-unconditionally.
+Deployed 2026-08-20 into a new `rg-demi-prod` in `c4b0a8-prod`, from
+`eagle-demi/azure/modules/ai-search.bicep` with `azure/ai-search.prod.bicepparam`. **The module
+directly, never `azure/main.bicep`** — that root template stands up Cosmos, Foundry, an App Service
+and the static site unconditionally.
 
-Additive: nothing references it until 1d, so it changes no behaviour.
+`what-if` showed three creates and nothing else, and that is what landed:
+
+| resource | state |
+|---|---|
+| `demi-search-prod` | `basic`, 1 replica, 1 partition, `publicNetworkAccess: Disabled`, `disableLocalAuth: true`, `semanticSearch: disabled` |
+| `pe-demi-search-prod` | **Approved**, 10.46.50.38, in the existing `c4b0a8-prod-cond-ext-pe-subnet` |
+| role assignment | **Search Index Data Contributor** for `20211fb1-…` (`eagle-search-identity-prod`) |
+
+All five Cost Management tags are on the group and on both resources. The param file had passed
+`tags = {}`, which no policy would have caught — `c4b0a8-prod` has four assignments, all Defender —
+so it would have landed untagged on a bill DEMI shares (eagle-demi#115).
+
+**It holds no index and no data, and nothing points at it.** `eagle-search-api-prod` still queries
+`eagle-search-prod`. The Basic meter (~100 CAD/month, fixed) runs from creation regardless.
+
+**One thing is not finished yet: private DNS.** The landing zone attaches the zone group by policy,
+not by template — `pe-eagle-search-prod` carries one named `deployedByPolicy` pointing at
+`privatelink.search.windows.net` in the central DNS subscription. The new endpoint does **not** have
+one yet; DINE remediation is asynchronous. Until it appears, `demi-search-prod.search.windows.net`
+does not resolve to 10.46.50.38 from inside the VNet, and phase 1d would fail as a name-resolution
+error rather than an auth one. Check before repointing:
+
+```bash
+az network private-endpoint dns-zone-group list -g rg-demi-prod --endpoint-name pe-demi-search-prod
+```
 
 ### Why DEMI gets a second environment at all
 
@@ -120,17 +144,25 @@ Pointing prod Eagle at the existing `demi-search-test` is not available: it is
 the test and prod landing zones. And Azure AI Search cannot be moved between subscriptions, so
 "promote the existing one" is create-new-and-populate either way.
 
-## Waiting to be pushed
+## Open pull requests
 
-| repo | branch | what |
+**Merge order is 1 → 2 → 3.** Dropping the CORS origin before the proxy rule lands leaves a
+developer with no route to search at all.
+
+| # | PR | what |
 |---|---|---|
-| `eao-nginx` | `fix/drop-stale-test-search-path` | drops the inert `config.searchApiPath` from test values |
-| `eagle-search` | `fix/drop-localhost-cors-origin` | drops `http://localhost:4200` from the test CORS allowlist |
-| `eagle-public` | `fix/proxy-eagle-search` | dev server proxies `/eagle-search`, so local search stops 404ing |
+| 1 | bcgov/eagle-public#797 | dev server proxies `/eagle-search`, so local search stops 404ing |
+| 2 | digitalspace/eagle-search#18 | drops `http://localhost:4200` from the test CORS allowlist **and** empties `main.bicep`'s default, which would otherwise reinstate it on any deploy that omitted the param file |
+| 3 | bcgov/eao-nginx#34 | drops the inert `config.searchApiPath` from test values |
+| — | digitalspace/eagle-demi#115 | tags the prod search resources |
+| — | digitalspace/eagle-search#16 | cutover pre-flight: drift detection, liveness, health check |
 
-Neither of the first two takes effect on merge: `Deploy to Test` is dispatch-only, and the CORS
-change needs `./scripts/deploy-infra.sh test` — the guarded path that reads `INGEST_KEY` back from
-OpenShift instead of blanking it.
+Neither 2 nor 3 takes effect on merge: `Deploy to Test` is dispatch-only, and the CORS change needs
+`./scripts/deploy-infra.sh test` — the guarded path that reads `INGEST_KEY` back from OpenShift
+instead of blanking it.
+
+`#16` had gone stale against `main` (the test chain in `package.json`); `main` is merged in and the
+conflict resolved as the union of both check lists.
 
 ## Typesense — what is left
 
@@ -192,3 +224,6 @@ today, has no such location — so the exposure begins with `v2.7.11+`.
 - Running the leak suite's `--diff` against `projects.eao.gov.bc.ca` costs ~560 read-only GETs
   against the live public site.
 - Whether prod still runs typesense cronjobs — needs prod cluster access.
+- Whether the private DNS zone group lands on `pe-demi-search-prod` by itself. If policy remediation
+  has not attached one within an hour, it needs chasing with the platform team — the zone lives in a
+  DNS subscription this one cannot read, so it cannot be created here.

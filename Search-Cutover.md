@@ -181,6 +181,44 @@ so it is a hand-run `az webapp deploy`. The zip must carry `node_modules` **and*
 `azure/search/indexes` — `service/query.js` reads the index definitions at module load, so a package
 without them does not degrade, it fails to start.
 
+## Pre-flight on the repoint — four guards 1d needs
+
+Run adversarially against the code and the live Azure state before touching anything. **The repoint
+itself is safe as planned** — the network path is not new (both private endpoints sit in the *same*
+subnet of the same VNet, and the app integrates outbound into that VNet), and the two services match
+exactly on tier, replicas, partitions, `publicNetworkAccess`, `disableLocalAuth` and
+`semanticSearch`. Four things came out of it that the runbook did not have:
+
+**1. Scale the worker to 0 for the whole window — this is the one that can corrupt the refill.**
+`worker/full-sync.js:188` builds `projectLookup` **once**, before the schema loop at `:193`, and
+`transform.js:190` intersects every document against that frozen snapshot. Unpublish a project early
+in a ~98-second refill and every one of its documents — Site C alone is ~20k — is written back with
+the pre-unpublish ACL for the rest of the run. `worker/index.js` rebuilds the lookup per event
+precisely to avoid this; full-sync does not. The same scale-down also covers the window between the
+restart and `apply-indexes`, when the change stream is pushing into a search service that has no
+indexes at all: those pushes fail and freeze the resume token, which is correct but needs a pod
+restart afterwards or the token stops advancing.
+
+**2. Suspend the nightly reindex.** `values-prod.yaml:24` — `30 2 * * *`. The manual refill runs as a
+standalone Job, which the CronJob's `concurrencyPolicy: Forbid` does not govern, so the nightly can
+fire on top of it: two concurrent full syncs, both `mergeOrUpload`, both with independently frozen
+project lookups. Or simply do not start 1d after 01:00.
+
+**3. Scope the temporary grant to the service, not the group.** `Search Index Data Contributor`
+cannot create an index, so `PUT /indexes/{name}` against the *wrong* service 403s — and a 403 is not
+retried, so `apply-indexes` returns 207 `{applied:0,failed:3}`. That makes the step self-verifying:
+success is only reachable on the service the elevation was made on. A grant at resource-group or
+subscription scope covers **both** services and throws that property away.
+
+**4. `SEARCH_ENDPOINT` had to stop being a derived value** — eagle-search#19, merged into the same
+change as the repoint. The template wired it to its own search service, so any later redeploy would
+silently move production back; and because ingest rides the same setting, reads and writes move
+together, so the abandoned service keeps filling and looks healthy while the live one stops receiving
+writes. `/health` cannot tell them apart — it reports index names, and both carry the same three.
+
+After `apply-indexes`, `GET /admin/index-stats` must read **0 / 0 / 0**. Reading 358 / 61,581 means
+the app is still talking to the old service.
+
 ## Leak suite, rehearsed against test
 
 Run 2026-08-20 against `eagle-search-api-test` with `--diff`: **6 pass, 0 fail, 3 skip.**

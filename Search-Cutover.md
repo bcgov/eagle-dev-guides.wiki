@@ -473,6 +473,68 @@ The two gates now live in `eagle-search/scripts/`: `check-acl.js` for the servic
 `AZURE_DATASETS` three go anywhere but `--expect`. `--expect eagle-api` is the pre-flip assertion and
 `--expect eagle-search` the post-flip one.
 
+## PUBLIC-124/125 hold, and the ci-latest trap — 2026-08-20
+
+PUBLIC-124 (the `/search/content` UI) and PUBLIC-125 (the applicableRegulation link and its API
+refactor) are not cleared for production, and both sit inside the tags the cutover needed. The
+cutover work itself is untouched by the hold — the routing commit `9a463e61` is the *first* commit on
+the eagle-public feature branch, before any content-search work, and already sets
+`AZURE_DATASETS = {Project, Document, DocumentChunk}`. So the answer was two trimmed release tags,
+not a delay.
+
+| tag | branch | how |
+|---|---|---|
+| `eagle-api v2.10.64` | `release/prod-config-no-public125` | `v2.10.63` with `d702269` and `ee5eca5` reverted — four files, 107 deletions |
+| `eagle-public v2.7.27` | `release/prod-search-no-public124` | five cherry-picks onto `6b929939` (= `v2.7.25` minus `b27ef293`) |
+
+Both revert cleanly because those two eagle-api commits are the only ones in `v2.10.61..v2.10.63`
+touching `aggregators.js`, `projectDAO.js`, `project.js` or the regulations migration. eagle-public's
+two `src/env.js` conflicts resolved to the incoming side, and the result is byte-identical to
+`v2.7.26`'s `env.js`.
+
+**THE TRAP, and it nearly shipped the held features to production. `Deploy to Test` does not build
+anything.** In both repos it runs `oc tag <image>:ci-latest <image>:<version>`, and `ci-latest` is
+produced only by `Deploy to Dev`, from `develop`. Running it against a release branch produces a git
+tag on the right commit and an **image built from `develop`** — `eagle-public:v2.7.27` resolved to the
+same digest as `ci-latest`, a build made after the last develop merge, content search included. The
+workflow reports success either way.
+
+Nothing in the pipeline catches this. What caught it was grepping the bundle the pod actually serves:
+
+```bash
+oc exec -n 6cdc9e-test <eagle-public pod> -- grep -rl "content-search" /tmp/app/dist/eagle-public/browser
+```
+
+The document root is `/tmp/app/dist/eagle-public/browser`, not `/usr/share/nginx/html` — that path
+holds the stock nginx welcome page and looking there suggests, wrongly, that the app is missing.
+
+The fix, and the recipe for any future release branch:
+
+1. `gh workflow run "Deploy to Dev" --ref <release branch>` — the only workflow that builds. It also
+   deploys dev and moves the shared `ci-latest` pointer.
+2. `oc delete istag <image>:<version> -n 6cdc9e-tools` — `Deploy to Test` skips retagging when the
+   version tag already exists ("using existing image"), so the wrong one must go first.
+3. Re-run `Deploy to Test` for the same version.
+4. Verify by reading the artifact, never the workflow's exit code.
+5. Afterwards, re-run `Deploy to Dev` on `develop` to put `ci-latest` back.
+
+Verified on test after the fix — routing present, held features absent, and the browser check passing
+with the shape a build without `/search/content` should have:
+
+```
+DocumentChunk 1   getSearchApiPath 2   content-search 0     (served bundle)
+
+138 requests, 4 search calls, 0 highlight marks
+   eagle-api    List
+   eagle-search Document / Project           PASS
+```
+
+Four calls and zero marks, not six and 54: nothing queries DocumentChunk when the content page does
+not exist. Test's `/api/config` still serves 15 keys from Mongo with `SEARCH_API_PATH: /eagle-search`.
+
+**Prod will run a trimmed line until PUBLIC-124/125 clear.** Do not "catch prod up" to test's tags —
+`v2.10.63` and `v2.7.26` carry the held work, as do eagle-admin `v2.5.18` and `v2.5.19`.
+
 ## Open
 
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while

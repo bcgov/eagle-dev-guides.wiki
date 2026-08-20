@@ -23,7 +23,7 @@ Update this page as steps land. It is the answer to "where did we get to".
 | 1c · deploy to prod | **done** | `v0.2.0` on both halves, 2026-08-20 — see below |
 | 1d · repoint prod, refill | **done** | prod queries `demi-search-prod`, 368 / 62,474 / 0, 2026-08-20 |
 | 2 · backfill chunk corpus | **done** | 1,128,733 chunks, 0 orphans, 2026-08-20 |
-| 3 · leak-suite gate | **done** | **7 pass / 0 fail / 2 manual skips against PROD, exit 0**, 2026-08-20 |
+| 3 · leak-suite gate | **done, 9 of 9** | 7 pass / 0 fail against PROD (exit 0); cases 8 and 9 run by hand, 2026-08-20 |
 | prod deploy 1 · eagle-api | **part done** | `v2.10.64` image live; helm blocked on the Route, Config seeded by hand |
 | prod deploy 2 · eao-nginx | **done** | `v2.7.12`, 2026-08-20 — `/api/config` now from eagle-api, `/eagle-search/` open |
 | prod deploy 3 · eagle-public | **done** | `v2.7.28`, 2026-08-20 — `v2.7.27` was withdrawn, see below |
@@ -453,8 +453,8 @@ independently rather than trusted — an anonymous search for the marker, the pr
 id all return zero rows, and the control chunk sat under a *public* parent, so it would have shown up
 had the delete failed.
 
-Cases 8 and 9 need an eagle-admin session and stay manual; they are excluded from the exit code
-(`check-acl.js:588`) so that exit 0 stays reachable.
+Cases 8 and 9 are excluded from the exit code (`check-acl.js:588`) so that exit 0 stays reachable —
+they cannot be done anonymously. **Both have now been run by hand; see below. The suite is 9 of 9.**
 
 **eao-nginx `v2.7.11` was the wrong tag for prod, and this is the trap to remember.** The prod search
 upstream landed on `master` in `58d8cd3`, *after* `v2.7.11` was cut:
@@ -823,14 +823,56 @@ PUBLIC-125 are reviewable again in the environments that are meant to show them.
 
 **`alwaysOn` back to `false`** on `demi-api-test`.
 
+## The last two cases, run by hand — 2026-08-20
+
+`check-acl.js` holds cases 8 and 9 in `MANUAL` because neither can be done anonymously. Both are now
+done, so **nothing in the leak suite is unproven**.
+
+### Case 8 — unpublish/republish round-trip (test)
+
+Run against test, not prod: it writes, and the cascade it exercises is code
+(`constrainToProject`, the change-stream re-stamp), which is identical in both estates. Fixture
+chosen for blast radius — `Crowsnest Co-generation Plant` (`58850ffcaaecd9001b80954f`), the smallest
+published project on test with exactly **one** document.
+
+```
+baseline                                     1 document visible anonymously
+PUT /api/project/<id>/unpublish   -> 200
+  t+1s  visible=1
+  t+6s  visible=0                            <- child withheld ~6 seconds after the parent changed
+PUT /api/project/<id>/publish     -> 200
+  project=1  documents=1                     <- fully restored
+```
+
+**This is the invariant the ACL design rests on.** There is no `projectIsPublished` field for a
+document query to key on; a document is withheld because the change stream re-stamped it from its
+parent. Six seconds, and reversible. Test is back exactly as it was.
+
+### Case 9 — a ProjectNotification-parented document must be RETURNED (prod)
+
+The positive half, and read-only, so it ran straight against production. ProjectNotifications are
+parents (`worker/transform.js:150`) but are written to **no index**, so the risk is the cascade
+over-withholding documents whose parent it cannot find.
+
+```
+notification-parented docs eagle-api serves : 80   (all 17 prod ProjectNotifications)
+of those, eagle-search returns anonymously  : 80
+withheld                                    : 0
+```
+
+Not a vacuous pass: the id filter was confirmed applied — never more rows returned than ids asked
+for, which is the tell that `buildFilter` dropped the key and answered with the unfiltered corpus.
+
+An eagle-admin token is enough for case 8; **eagle-admin access tokens live 5 minutes**, which is
+not enough for unpublish → cascade → verify → republish unless the fixture is tiny. Pick a
+one-document project, or plan on a second token for the republish.
+
 ## Open
 
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while
   ARM keeps working, which reads as a permissions problem and is not one. Currently valid — role
   assignments list back at scope.
-- Cases 8 and 9 of the leak suite — the round-trip and the positive half of the cascade. Neither can
-  be done anonymously; both want a throwaway project and an eagle-admin session. They do not block
-  the exit code, but nobody has run them.
+- ~~Cases 8 and 9 of the leak suite~~ — **done 2026-08-20**, see "The last two cases" above.
 - **Prod typesense is scaled to zero, not yet deleted.** After a quiet week: `helm uninstall
   typesense -n 6cdc9e-prod` and delete the three PVCs explicitly.
 - **The Azure preview is scaffolding and must be torn down** once business decides — see its

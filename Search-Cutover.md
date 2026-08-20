@@ -426,8 +426,9 @@ today, has no such location — so the exposure begins with `v2.7.11+`.
 
 ## Prod gate + tag, 2026-08-20
 
-**Leak suite against prod, read-only: 6 pass, 0 fail, 3 skip — exit 2, case 7 the only blocking
-one.** Both enumerations ran to completion, so the fixture is sound:
+**THE GATE IS GREEN: 7 pass, 0 fail, 2 skip — exit 0.** The read-only pass ran first (6 pass, exit 2
+on case 7's skip), then case 7 with `--ingest`. Both enumerations ran to completion, so the fixture
+is sound:
 
 ```
 diff: api 61606/61606, search 61582/61582, api-only 24, search-only 0
@@ -436,8 +437,18 @@ diff: api 61606/61606, search 61582/61582, api-only 24, search-only 0
 The 24-document gap is exactly the public-document-under-a-non-public-project set — what
 `constrainToProject` withholds and eagle-api has no cascade for — and it is the fixture cases 1, 3
 and 7 need, which is why nothing is seeded. Report kept with the run; the withheld ids replay with
-`--withheld` instead of re-enumerating 560 pages. Case 7 writes a probe chunk and needs `--ingest`
-with `INGEST_KEY`; cases 8 and 9 need an eagle-admin session and stay manual.
+`--withheld` instead of re-enumerating 560 pages.
+
+**Case 7 — `PASS`, "control queryable, probe withheld (parent 5919e61d0d3a4f001dbcfbf5)".** It pushes
+two chunks that both claim `read: ['public']`, one under a public parent and one under a withheld
+one, and asserts only the first becomes anonymously queryable. That is the invariant the whole
+design rests on: an ingest client cannot talk its way past its parent's ACL. Its cleanup was verified
+independently rather than trusted — an anonymous search for the marker, the probe text and the probe
+id all return zero rows, and the control chunk sat under a *public* parent, so it would have shown up
+had the delete failed.
+
+Cases 8 and 9 need an eagle-admin session and stay manual; they are excluded from the exit code
+(`check-acl.js:588`) so that exit 0 stays reachable.
 
 **eao-nginx `v2.7.11` was the wrong tag for prod, and this is the trap to remember.** The prod search
 upstream landed on `master` in `58d8cd3`, *after* `v2.7.11` was cut:
@@ -540,8 +551,9 @@ not exist. Test's `/api/config` still serves 15 keys from Mongo with `SEARCH_API
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while
   ARM keeps working, which reads as a permissions problem and is not one. Currently valid — role
   assignments list back at scope.
-- Case 7 of the leak suite — the only blocking skip. Writes a probe chunk to the prod index and
-  deletes it, so it needs `--ingest` and `INGEST_KEY`. Until it runs the suite exits 2.
+- Cases 8 and 9 of the leak suite — the round-trip and the positive half of the cascade. Neither can
+  be done anonymously; both want a throwaway project and an eagle-admin session. They do not block
+  the exit code, but nobody has run them.
 - **`eagle-typesense-sync` is still running in `6cdc9e-prod`** — 1/1, 55 days old, writing to a
   Typesense that the rest of the platform has stopped reading. Answers the old question of whether
   prod still runs typesense workloads: it does. Part of the 0b sweep, not of the cutover.

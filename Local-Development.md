@@ -74,17 +74,14 @@ yarn install
 cp .env.example .env
 # .env.example defaults work out of the box with yarn db:up
 
-# Start MongoDB and Typesense (Docker required)
+# Start MongoDB (Docker required)
 yarn db:up
 
-# First time only: initialise MongoDB replica set (required for Typesense sync)
+# First time only: initialise MongoDB replica set
 docker compose exec mongodb mongosh --eval "rs.initiate()"
 
 # Restore data (first time only — volume persists across restarts)
 yarn db:restore < epic-prod-dump.archive
-
-# First time only: populate Typesense search index
-cd typesense-sync && cp .env.example .env && node src/full-sync.js && cd ..
 
 # Start the API
 yarn start
@@ -497,66 +494,44 @@ Contact a code owner (@tom0827, @Ckoelewyn, @tolkamps1, @danieltruong) to be add
 
 - [[Architecture Overview|Architecture-Overview]] - How the system works
 - [[Deployment Pipeline|Deployment-Pipeline]] - How to deploy changes
-- [[Typesense Search|Typesense-Search]] - Search architecture and configuration
+- [[Eagle Search|Eagle-Search]] - Search architecture and configuration
 - [[Troubleshooting]] - Common issues
 
-## Typesense Search
+## Search, locally
 
-eagle-public uses Typesense for full-text search. All queries are proxied through eagle-api — **no API key is needed in the browser**.
+Search moved off Typesense to **eagle-search** (Azure AI Search) in August 2026. The Typesense
+container, its `docker-compose` service, its sync job and the `typesense-sync` directory are all
+gone — see [[Eagle Search|Eagle-Search]] for what replaced them.
 
-### Option 1: Point at a deployed environment (recommended)
+### Point at a deployed environment
 
-Set `configEndpoint = true` in `src/env.js` and point `API_LOCATION` at a deployed env. The Angular dev proxy forwards `/api` to that environment, including the Typesense proxy endpoints:
+This is the only option, and it is enough. There is no local eagle-search: the service is an Azure
+App Service and its index sits behind a private endpoint, so there is nothing to `docker compose up`.
 
 ```js
+// src/env.js
 window.__env.configEndpoint = true;
-window.__env.API_LOCATION = 'https://eagle-dev.apps.silver.devops.gov.bc.ca';
+window.__env.API_LOCATION = 'https://eagle-test.apps.silver.devops.gov.bc.ca';
 ```
 
-### Option 2: Full local stack (MongoDB + Typesense + eagle-api)
+`ng serve` reads `API_LOCATION` out of `env.js` and proxies `/api`, `/analytics` **and
+`/eagle-search`** to it (`proxy.conf.js`). That third rule is the one that makes search work: the
+deployed `/api/config` returns `SEARCH_API_PATH: '/eagle-search'`, which is **relative** — nginx
+supplies the `/api` on the far side — so without a proxy rule those requests hit `localhost:4200`
+and 404 while every other call succeeds. It presents as "search is broken", not as a missing line.
 
-Run everything locally — no OpenShift access required. Uses `docker-compose.yml` which starts both MongoDB and Typesense.
+Do **not** work around it by adding `http://localhost:4200` to the search API's CORS allowlist.
+`siteConfig.cors` is a whole-collection PUT on a live API, so that is a standing cross-origin
+position for anything on any developer's machine, bought to save one proxy rule.
+
+### If search returns nothing
+
+Check `/api/config` first — `SEARCH_API_PATH` empty is the documented kill switch and means the
+environment is deliberately falling back to eagle-api's Mongo search:
 
 ```bash
-cd eagle-api
-
-# Start MongoDB and Typesense
-yarn db:up
-
-# First time only: initialise MongoDB replica set
-docker compose exec mongodb mongosh --eval "rs.initiate()"
-
-# Restore data (first time only)
-yarn db:restore < epic-prod-dump.archive
-
-# Populate Typesense search index from MongoDB (first time, or after data changes)
-cd typesense-sync && cp .env.example .env && node src/full-sync.js && cd ..
-
-# Start the API
-yarn start
+curl -s https://eagle-test.apps.silver.devops.gov.bc.ca/api/config | jq .SEARCH_API_PATH
 ```
 
-Point eagle-public or eagle-admin at the local API — edit `src/env.js`:
-
-```js
-window.__env.API_LOCATION = 'http://localhost:3000';
-```
-
-Typesense health check: `curl http://localhost:8108/health`
-
-To re-sync Typesense after data changes: `cd typesense-sync && node src/full-sync.js`
-
-> **Typesense keys**: `.env.example` defaults (`local-dev-key`) match `docker-compose.yml` — no manual key configuration needed.
-
-### Option 3: Run eagle-api locally with Typesense port-forward
-
-If running eagle-api locally against OpenShift data (requires `oc login`):
-
-```bash
-export TYPESENSE_HOST=localhost
-export TYPESENSE_PORT=8108
-export TYPESENSE_SEARCH_KEY=<search-only-key-from-secret>
-oc port-forward svc/typesense-typesense 8108:8108 -n 6cdc9e-dev
-```
-
-> **No `TYPESENSE_SEARCH_KEY`** is needed in eagle-public's `env.js`. The key stays server-side in eagle-api.
+Empty is not a bug. It is one Mongo field in the `Config` document, and it is how search is turned
+off without a deploy.

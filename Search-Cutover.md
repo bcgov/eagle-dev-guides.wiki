@@ -26,7 +26,7 @@ Update this page as steps land. It is the answer to "where did we get to".
 | 3 · leak-suite gate | **done** | **7 pass / 0 fail / 2 manual skips against PROD, exit 0**, 2026-08-20 |
 | prod deploy 1 · eagle-api | **part done** | `v2.10.64` image live; helm blocked on the Route, Config seeded by hand |
 | prod deploy 2 · eao-nginx | **done** | `v2.7.12`, 2026-08-20 — `/api/config` now from eagle-api, `/eagle-search/` open |
-| prod deploy 3 · eagle-public | **not started** | `v2.7.27` cut and verified on test |
+| prod deploy 3 · eagle-public | **done** | `v2.7.28`, 2026-08-20 — `v2.7.27` was withdrawn, see below |
 | flip | **not started** | one Mongo field, after the three deploys |
 
 ## Production, as measured
@@ -678,6 +678,52 @@ The invariant is `'public' ∈ read[]`, **not** `read == ['public']`.
 
 Rollback if ever needed is `Deploy to Prod -f version=v2.7.10`, which restores the ConfigMap alias
 and removes the `/eagle-search/` location in one move.
+
+## Prod deploy 3 of 3: eagle-public v2.7.28 — 2026-08-20
+
+`v2.7.27` was **not** deployed. Its chart would have created a second Route for
+`projects.eao.gov.bc.ca`, and the difference that matters is the certificate:
+
+| | `prod-external` (live) | what the chart renders |
+|---|---|---|
+| host | `projects.eao.gov.bc.ca` | same |
+| path | none | `/` — matches every request |
+| tls | edge, **Entrust cert + key** | edge, **no certificate at all** |
+| to | `rproxy:8080-tcp` | `rproxy:8080-tcp` |
+
+Host+path differ as strings, so both would be admitted, and the public site's HTTPS could then be
+served by the router's default certificate. `6b929939` enabled this in prod (`route.enabled: true`,
+`path: "/"`); `v2.7.23`, which prod had been running, has `enabled: false  # Route 'prod-external'
+already exists`.
+
+**`v2.7.28` puts it back to `false` for prod only**, with the reasoning in the values file so the
+next person does not "fix" prod to match dev and test. Those two keep their routes — their hosts are
+`*.apps.silver` names the router's wildcard covers, which is why the setting is fine there and wrong
+here. Confirmed by rendering the chart rather than by reading the values:
+
+```
+prod: Deployment, HPA, 2 NetworkPolicy, PDB, Service — Route count: 0
+dev:  Route count: 1        test: Route count: 1
+```
+
+The rest of the pre-flight was clean and is worth repeating on any eagle-public deploy:
+`deploy/svc/hpa/pdb` are all Helm-owned by the `eagle-public` release, and **both NetworkPolicies
+already exist and are owned too** — `eagle-public-allow-to-rproxy` selects *rproxy's* pods
+(`role: rproxy-eagle-epic`), so had it been new it would have switched them from allow-all ingress
+to allow-only-eagle-public and cut off the OpenShift router.
+
+### Verified
+
+- prod runs digest `62d452f5` — the release-branch build, tagged `v2.7.28`, same image test has
+- served bundle: `DocumentChunk 1`, `getSearchApiPath 2`, `content-search 0`, `applicableRegulation 0`
+- **no `eagle-public` Route exists** in `6cdc9e-prod`; only `prod-external` and `www-prod-external`
+- the public site still presents the Entrust certificate, `CN = projects.eao.gov.bc.ca`, valid to
+  2027-01-07 — the thing the withdrawal protected
+- site and `/api/config` answered 200 at every sample through the rollout
+- `check-frontend.py --expect eagle-api` **PASS**: every dataset still goes to eagle-api, because
+  `SEARCH_API_PATH` is still `''`
+
+**All three deploys are done. The only step left is the flip**, and it is one Mongo field.
 
 ## Open
 

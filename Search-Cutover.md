@@ -15,15 +15,15 @@ Update this page as steps land. It is the answer to "where did we get to".
 
 | Phase | State | Evidence |
 |---|---|---|
-| Code merged | **done** | eagle-search#17 `93226d1` · eagle-demi#114 `4dc685f` · eao-nginx#33 `58d8cd3` |
-| 0 · test exercises the path | **done** | `/api/config` → `/eagle-search`; proxied search 200; 3 / 809 / 28,607 |
+| Code merged | **done** | 8 PRs — eagle-search #17 #18 #16 · eagle-demi #114 #115 · eao-nginx #33 #34 · eagle-public #797 |
+| 0 · test exercises the path | **done** | `/api/config` → `/eagle-search`; proxied search 200 |
 | 0b · typesense sweep | **part done** | docs and skills done; live objects outstanding |
 | 1a · rehearse cross-service grant | **done** | 404 not 403 — see below |
 | 1b · stand up `demi-search-prod` | **done** | `rg-demi-prod` created 2026-08-20 — see below |
-| 1c · deploy #17 to prod | **next** | Daniel's — service and worker ship differently |
+| 1c · deploy to prod | **in progress** | `v0.2.0` tagged; blocked on one `oc tag` — see below |
 | 1d · repoint prod, refill | not started | Daniel's |
 | 2 · backfill chunk corpus | not started | prod holds **0 chunks** today |
-| 3 · leak-suite gate | not started | exits 2 against prod today, for want of fixtures |
+| 3 · leak-suite gate | **rehearsed** | 6 pass / 0 fail / 3 skip against test, 2026-08-20 |
 | flip | **not this round** | deliberately out of scope |
 
 ## Production, as measured
@@ -123,12 +123,12 @@ so it would have landed untagged on a bill DEMI shares (eagle-demi#115).
 **It holds no index and no data, and nothing points at it.** `eagle-search-api-prod` still queries
 `eagle-search-prod`. The Basic meter (~100 CAD/month, fixed) runs from creation regardless.
 
-**One thing is not finished yet: private DNS.** The landing zone attaches the zone group by policy,
-not by template — `pe-eagle-search-prod` carries one named `deployedByPolicy` pointing at
-`privatelink.search.windows.net` in the central DNS subscription. The new endpoint does **not** have
-one yet; DINE remediation is asynchronous. Until it appears, `demi-search-prod.search.windows.net`
-does not resolve to 10.46.50.38 from inside the VNet, and phase 1d would fail as a name-resolution
-error rather than an auth one. Check before repointing:
+**Private DNS arrived on its own, ~8 minutes later.** The landing zone attaches the zone group by
+policy, not by template, and the deployment returns before it happens — so for those eight minutes
+the endpoint existed and its name did not resolve, which in 1d would have looked like a
+name-resolution failure rather than the timing artefact it is. It is now present as
+`deployedByPolicy`, with an A record for 10.46.50.38 in the central DNS subscription's
+`privatelink.search.windows.net`. Worth re-checking after any future endpoint is created:
 
 ```bash
 az network private-endpoint dns-zone-group list -g rg-demi-prod --endpoint-name pe-demi-search-prod
@@ -144,25 +144,78 @@ Pointing prod Eagle at the existing `demi-search-test` is not available: it is
 the test and prod landing zones. And Azure AI Search cannot be moved between subscriptions, so
 "promote the existing one" is create-new-and-populate either way.
 
-## Open pull requests
+## 1c — what it ships, and the one blocked command
 
-**Merge order is 1 → 2 → 3.** Dropping the CORS origin before the proxy rule lands leaves a
-developer with no route to search at all.
+`v0.2.0` is tagged at `729c93a`, and the image built from it has been verified on test as digest
+`sha256:67459d98…`. What is in it, and why prod wants it:
 
-| # | PR | what |
-|---|---|---|
-| 1 | bcgov/eagle-public#797 | dev server proxies `/eagle-search`, so local search stops 404ing |
-| 2 | digitalspace/eagle-search#18 | drops `http://localhost:4200` from the test CORS allowlist **and** empties `main.bicep`'s default, which would otherwise reinstate it on any deploy that omitted the param file |
-| 3 | bcgov/eao-nginx#34 | drops the inert `config.searchApiPath` from test values |
-| — | digitalspace/eagle-demi#115 | tags the prod search resources |
-| — | digitalspace/eagle-search#16 | cutover pre-flight: drift detection, liveness, health check |
+- **The worker can currently lose a change silently.** On an ingest failure the deployed code logs,
+  carries on, and the *next* success writes a later resume token over the failed one. That event is
+  gone and the index drifts from Mongo with nothing to show it. `v0.2.0` freezes the token at the
+  failure instead. An App Service restart — which is exactly what 1d does — is the trigger.
+- **The service's ACL refusal is missing.** `resync.js` now refuses to widen a chunk's audience from
+  a stale parent and deletes instead. Inert while prod holds 0 chunks; load-bearing the moment
+  phase 2 pushes a corpus in.
+- **Prod cannot tell a wedged change stream from a healthy one**, and cannot notice a hard delete
+  that landed while the worker was down. `v0.2.0` adds the liveness probe and the nightly drift
+  check.
 
-Neither 2 nor 3 takes effect on merge: `Deploy to Test` is dispatch-only, and the CORS change needs
-`./scripts/deploy-infra.sh test` — the guarded path that reads `INGEST_KEY` back from OpenShift
-instead of blanking it.
+So 1c does not make anything work today — it is what makes 1d, 2 and 3 mean anything. Phase 3 run
+against the deployed prod service would otherwise be grading code that is not being shipped.
 
-`#16` had gone stale against `main` (the test chain in `package.json`); `main` is merged in and the
-conflict resolved as the union of both check lists.
+**One command needs a human credential.** The image is promoted, never rebuilt, and creating the
+versioned tag in `6cdc9e-tools` is a deliberate release step:
+
+```bash
+digest=$(oc get istag eagle-search:test -n 6cdc9e-test -o jsonpath='{.image.metadata.name}')
+oc tag 6cdc9e-test/eagle-search@$digest 6cdc9e-tools/eagle-search:v0.2.0
+```
+
+Never `:test` itself — it floats, and resolving it at release time ships whatever landed on `main`
+since the version was verified. After that the worker deploys by dispatch
+(`Deploy eagle-search worker to prod -f version=v0.2.0`), and the service by hand, in that order:
+the worker's token freeze is what protects the App Service restart that follows it.
+
+The service has no prod workflow and there is no `eagle-search-cicd-prod` identity to build one on,
+so it is a hand-run `az webapp deploy`. The zip must carry `node_modules` **and**
+`azure/search/indexes` — `service/query.js` reads the index definitions at module load, so a package
+without them does not degrade, it fails to start.
+
+## Leak suite, rehearsed against test
+
+Run 2026-08-20 against `eagle-search-api-test` with `--diff`: **6 pass, 0 fail, 3 skip.**
+
+This is worth more than it was a day ago, because test's index refilled properly on the 02:00
+nightly reindex — 346 projects, 55,822 documents, **1,128,253 chunks**. Earlier figures in this page
+(3 / 809 / 28,607) were taken while the index was in a partial state around the 1a rehearsal, and
+should not be compared against.
+
+What it proved: 23 ids that eagle-api serves anonymously and eagle-search withholds — the
+public-document-under-a-non-public-project set — none returned; no snippet or `<mark>` for a
+non-public parent, **with the positive control returning one**, so the case can fail; every returned
+document carries a `projectId` and a visible parent.
+
+The three skips: case 7 needs `--ingest` with the key (I am not able to read the secret), and cases
+8 and 9 are the two that need a human — an unpublish/republish round-trip on a throwaway project,
+and a `ProjectNotification`-parented document being returned. They do not affect the exit code but
+they are unproven until someone does them.
+
+## Merged, 2026-08-20
+
+All five landed, in the order that mattered — the dev-server proxy rule before the CORS origin was
+dropped, or a developer would have had neither route to search.
+
+| PR | what |
+|---|---|
+| bcgov/eagle-public#797 | dev server proxies `/eagle-search`, so local search stops 404ing |
+| digitalspace/eagle-search#18 | drops `http://localhost:4200` from the test CORS allowlist **and** empties `main.bicep`'s default, which would otherwise have reinstated it on any hand deploy that omitted the param file |
+| bcgov/eao-nginx#34 | drops the inert `config.searchApiPath` from test values |
+| digitalspace/eagle-demi#115 | tags the prod search resources — `tags = {}` would have landed them unattributable |
+| digitalspace/eagle-search#16 | cutover pre-flight: delete-drift detection, worker liveness, `healthCheckPath` |
+
+Neither the eao-nginx nor the eagle-search infrastructure change takes effect on merge: `Deploy to
+Test` is dispatch-only, and the CORS change needs `./scripts/deploy-infra.sh test` — the guarded path
+that reads `INGEST_KEY` back from OpenShift instead of blanking it.
 
 ## Typesense — what is left
 
@@ -220,7 +273,12 @@ today, has no such location — so the exposure begins with `v2.7.11+`.
 ## Open
 
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while
-  ARM keeps working, which reads as a permissions problem and is not one.
+  ARM keeps working, which reads as a permissions problem and is not one. Currently valid — role
+  assignments list back at scope.
+- **OpenShift prod needs a human login.** The `daniel.t.truong` contexts are expired
+  (`Unauthorized`). A `6cdc9e-tools:github-cicd` ServiceAccount context can write imagestreamtags and
+  patch prod deployments, but prod is not its job. One `oc tag` is all that stands between here and
+  the worker deploy.
 - Running the leak suite's `--diff` against `projects.eao.gov.bc.ca` costs ~560 read-only GETs
   against the live public site.
 - Whether prod still runs typesense cronjobs — needs prod cluster access.

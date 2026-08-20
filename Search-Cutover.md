@@ -23,8 +23,11 @@ Update this page as steps land. It is the answer to "where did we get to".
 | 1c · deploy to prod | **done** | `v0.2.0` on both halves, 2026-08-20 — see below |
 | 1d · repoint prod, refill | **done** | prod queries `demi-search-prod`, 368 / 62,474 / 0, 2026-08-20 |
 | 2 · backfill chunk corpus | **done** | 1,128,733 chunks, 0 orphans, 2026-08-20 |
-| 3 · leak-suite gate | **rehearsed** | 6 pass / 0 fail / 3 skip against test, 2026-08-20 |
-| flip | **not this round** | deliberately out of scope |
+| 3 · leak-suite gate | **done** | **7 pass / 0 fail / 2 manual skips against PROD, exit 0**, 2026-08-20 |
+| prod deploy 1 · eagle-api | **part done** | `v2.10.64` image live; helm blocked on the Route, Config seeded by hand |
+| prod deploy 2 · eao-nginx | **not started** | `v2.7.12` cut and verified on test — the deploy that opens `/eagle-search/` |
+| prod deploy 3 · eagle-public | **not started** | `v2.7.27` cut and verified on test |
+| flip | **not started** | one Mongo field, after the three deploys |
 
 ## Production, as measured
 
@@ -33,14 +36,16 @@ Anonymous, through `eagle-search-api-prod`:
 | dataset | prod | eagle-api prod |
 |---|---|---|
 | Project | 358 | 358 |
-| Document | 61,581 | 61,605 |
-| DocumentChunk | **0** | n/a |
+| Document | 61,582 | 61,606 |
+| DocumentChunk | **323,090** anonymous of 1,128,733 indexed | n/a — eagle-api rejects the dataset |
 
 The 24-document gap is **correct** — eagle-search withholds public documents whose parent project is
 not public, a cascade eagle-api does not have. Lower is right; higher would be a stop-ship.
 
-The zero is the whole point of the cutover. There is no extractor in prod, so document-content search
-does not exist there yet.
+Chunks were zero until the 2026-08-20 backfill; there is still no extractor in prod, so the corpus
+came from DEMI's Cosmos rather than being produced there. The raw index total and the anonymous
+total are two different measurements — 1,128,733 is what is stored, 323,090 is what an anonymous
+caller can see — and confusing them once produced a "drift" report that was not drift.
 
 **Prod is running 2026-08-18 code.** The App Service has exactly one deployment ever (`OneDeploy`,
 2026-08-18T21:01Z) and the worker is on `v0.1.0` = `04e3fdf`. Every #17 fix is inert in production.

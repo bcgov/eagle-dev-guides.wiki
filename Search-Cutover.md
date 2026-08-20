@@ -25,7 +25,7 @@ Update this page as steps land. It is the answer to "where did we get to".
 | 2 · backfill chunk corpus | **done** | 1,128,733 chunks, 0 orphans, 2026-08-20 |
 | 3 · leak-suite gate | **done** | **7 pass / 0 fail / 2 manual skips against PROD, exit 0**, 2026-08-20 |
 | prod deploy 1 · eagle-api | **part done** | `v2.10.64` image live; helm blocked on the Route, Config seeded by hand |
-| prod deploy 2 · eao-nginx | **not started** | `v2.7.12` cut and verified on test — the deploy that opens `/eagle-search/` |
+| prod deploy 2 · eao-nginx | **done** | `v2.7.12`, 2026-08-20 — `/api/config` now from eagle-api, `/eagle-search/` open |
 | prod deploy 3 · eagle-public | **not started** | `v2.7.27` cut and verified on test |
 | flip | **not started** | one Mongo field, after the three deploys |
 
@@ -616,6 +616,68 @@ have no consumer in either frontend at any deployed version.
 Left undone on purpose: the Helm release stays stale and `route.enabled` stays drifted. Fixing it
 means `route: enabled: false` in `values-prod.yaml` and a new tag — worth doing with the next
 eagle-api release, not during the cutover.
+
+## Prod deploy 2 of 3: eao-nginx v2.7.12 — 2026-08-20
+
+Clean. No crashloop, no stalled rollout, `/api/config` answered 200 at every sample through the
+rollout, and prod now runs `v2.7.12` (digest `97ce0142`, the same image test has).
+
+**The window that made this risky was closed by one command beforehand.** `oc tag` runs in an earlier
+job than `helm upgrade`, and the Deployment has an image trigger on `rproxy:prod` — so the new image
+would have started before Helm added the variable its template needs:
+
+```
+live prod env before:  NGINX__EPIC__PROXY__SEARCH  — absent
+v2.7.12 template:      proxy_pass ${NGINX__EPIC__PROXY__SEARCH}/api/;
+```
+
+which is `[emerg]` and a CrashLoopBackOff. Pre-setting it makes the window a non-event:
+
+```bash
+oc set env deploy/rproxy -n 6cdc9e-prod \
+  NGINX__EPIC__PROXY__SEARCH=https://eagle-search-api-prod.azurewebsites.net
+```
+
+Helm overwrote it with the identical value minutes later. Worth doing on any future rproxy deploy
+that introduces a new `NGINX__*` variable. (Even without it prod would have survived —
+`maxUnavailable: 25%` of 2 replicas floors to zero unavailable, so old pods keep serving a
+crashlooping new one — but the rollout would have stalled and paged someone.)
+
+### Verified
+
+**`/api/config` moved and did not drift.** 15 keys, byte-identical to what the eagle-api pod serves
+on `localhost:3000`, four ConfigMap-only keys gone, **no value differs on any shared key**:
+
+```
+dropped: API_LOCATION, ENGAGE_API_URL, KEYCLOAK_CLIENT_ID, TYPESENSE_ENABLED
+drift on shared keys: none          SEARCH_API_PATH: ''
+```
+
+**eagle-admin still boots**, which is what the dropped `KEYCLOAK_CLIENT_ID` put at risk. Loaded in a
+real browser: it fetched `/api/config` → 200 and redirected to Keycloak with
+`client_id=eagle-admin-console`, preserved from its own `env.js` exactly as the seed migration's
+comment predicted. The one console error is `p.typekit.net/p.gif`, a third-party font pixel.
+
+**`/eagle-search/` is open and correct.** `dataset=Project` returns 358 through the proxy, and a
+100-row anonymous chunk query returns **0 rows without `public` in `read[]`**.
+
+Note the shape of a chunk ACL, because a stricter assertion looks like a leak and is not one:
+
+```
+read: ['public', 'project-team', 'project-proponent', 'project-system-admin', 'project-admin', 'system-eao']
+```
+
+The invariant is `'public' ∈ read[]`, **not** `read == ['public']`.
+
+**Nothing moved early.** The shipped prod bundle (`v2.7.23`) still routes every dataset to eagle-api:
+
+```
+138 requests, 4 search calls, 0 highlight marks
+   eagle-api  Document / Project / List        PASS (--expect eagle-api)
+```
+
+Rollback if ever needed is `Deploy to Prod -f version=v2.7.10`, which restores the ConfigMap alias
+and removes the `/eagle-search/` location in one move.
 
 ## Open
 

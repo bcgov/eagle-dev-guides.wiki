@@ -10,6 +10,7 @@
 * [[Reverse Proxy|Reverse-Proxy-Configuration]]
 * [[Rollback Procedures|Rollback-Procedures]]
 * [[GitOps ArgoCD Deployment|GitOps-ArgoCD-Deployment]]
+* [[Search Cutover|Search-Cutover]] — in progress
 
 ---
 
@@ -18,7 +19,6 @@
 * [[API Architecture|API-Architecture]]
 * [[Analytics Architecture|Analytics-Architecture]]
 * [[Angular Patterns|Angular-Patterns]]
-* [[Typesense Search|Typesense-Search]]
 * [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]]
 * [[Eagle Search|Eagle-Search]]
 * [[Document Content Search|Document-Content-Search]]
@@ -45,7 +45,7 @@
 * [eagle-public](https://github.com/bcgov/eagle-public)
 * [eagle-admin](https://github.com/bcgov/eagle-admin)
 * [eagle-api](https://github.com/bcgov/eagle-api)
-* [eagle-typesense](https://github.com/digitalspace/eagle-typesense)
+* [eagle-search](https://github.com/digitalspace/eagle-search)
 * [eagle-demi](https://github.com/digitalspace/eagle-demi)
 * [penguin-analytics](https://github.com/bcgov/penguin-analytics)
 * [eao-nginx](https://github.com/bcgov/eao-nginx)

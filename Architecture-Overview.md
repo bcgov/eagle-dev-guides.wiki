@@ -36,7 +36,7 @@ flowchart TB
             direction LR
             MongoDB[("MongoDB")]
             TimescaleDB[("TimescaleDB")]
-            Typesense[("Typesense")]
+            AISearch[("Azure AI Search\ndemi-search-*")]
         end
         
         subgraph Search["Search Sync"]
@@ -76,11 +76,11 @@ flowchart TB
     
     API --> MongoDB
     ChangeStream -->|watch epic collection| MongoDB
-    ChangeStream -->|upsert| Typesense
-    Reindex -->|full rebuild| Typesense
+    ChangeStream -->|upsert| AISearch
+    Reindex -->|full rebuild| AISearch
     ContentExtract -->|download PDFs| NRS
     ContentExtract -->|insert DocumentChunks| MongoDB
-    Public -.->|search| Typesense
+    Public -.->|search| AISearch
     Collector --> TimescaleDB
     API -->|POST /v1/convert/file| Docling
     Docling -->|extracted text| API
@@ -136,8 +136,10 @@ The reverse proxy (`rproxy` service) routes all incoming requests from `projects
   - `GET /api/config` - Admin app configuration
   - `GET /api/project` - Project data
   - `GET /api/document` - Document management
-- **Search**: [Typesense](Typesense-Search) powers full-text search for projects, documents, and PDF content. The sync service (Change Stream listener + CronJobs) lives in the standalone [eagle-typesense](https://github.com/digitalspace/eagle-typesense) repo. eagle-api only contains the search proxy (`typesenseProxy.js`) that forwards browser queries to Typesense with server-side role filtering.
-- **Content Search**: [Document Content Search](Document-Content-Search) — separate CronJob in eagle-typesense extracts text from PDFs every 2h, stores as `DocumentChunk` records in MongoDB, synced to Typesense automatically.
+- **Search**: [[Eagle-Search]] (Azure AI Search) powers full-text search for projects, documents and PDF content. Prod queries `demi-search-prod`; the sync worker in the standalone [eagle-search](https://github.com/digitalspace/eagle-search) repo mirrors MongoDB into the index via a Change Stream listener. `eagle-api` keeps a Mongo-backed fallback, selected by an empty `SEARCH_API_PATH` — the kill switch. Typesense was retired on 2026-08-21; see [[Search-Cutover]].
+- **Content Search**: [[Document-Content-Search]] — PDF text is extracted by eagle-demi, stored as
+  `DocumentChunk` records in MongoDB and synced to Azure AI Search by the eagle-search worker. The
+  old every-2h `content-extract.js` CronJob was deleted when extraction moved to eagle-demi.
 - **Document Intelligence**: On document upload, eagle-api calls [eagle-demi](https://github.com/digitalspace/eagle-demi) (`POST /v1/convert/file`) to extract text from PDFs and DOCX files using [docling-serve](https://github.com/docling-project/docling-serve). Cluster-internal only — no external exposure.
 
 ### eagle-demi
@@ -279,6 +281,6 @@ flowchart LR
 
 - [[Deployment Pipeline|Deployment-Pipeline]] - How code gets deployed
 - [[Helm Charts|Helm-Charts]] - Kubernetes configuration details
-- [[Typesense Search|Typesense-Search]] - Search architecture and sync
+- [[Eagle-Search]] - Search architecture and sync
 - [[Document Content Search|Document-Content-Search]] - PDF content extraction and search
 - [[Local Development|Local-Development]] - Setting up locally

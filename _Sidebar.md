@@ -9,9 +9,9 @@
 * [[Helm Charts|Helm-Charts]]
 * [[Reverse Proxy|Reverse-Proxy-Configuration]]
 * [[Rollback Procedures|Rollback-Procedures]]
-* [[GitOps ArgoCD Deployment|GitOps-ArgoCD-Deployment]]
 * [[Search Cutover|Search-Cutover]] — done 2026-08-21
-* [[Azure Hosting Cutover|Azure-Hosting-Cutover]] — not started
+* [[Azure Migration Strategy|Azure-Migration-Strategy]]
+* [[Azure Hosting Cutover|Azure-Hosting-Cutover]] — awaiting sign-off
 
 ---
 

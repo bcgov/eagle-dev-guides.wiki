@@ -87,7 +87,7 @@ Three ConfigMap keys are deliberately **not** carried over: `API_LOCATION` (the 
 | `ANALYTICS_DEBUG` | boolean | Debug logging |
 | `ANALYTICS_ENHANCED_TRACKING` | boolean | Browser fingerprinting (privacy) |
 | `ANALYTICS_TRAFFIC_TRACKING` | boolean | Page navigation tracking |
-| `ENGAGE_API_URL` | string | Engage API base URL (eagle-public only; see [[Engage Banner]]) |
+| `ENGAGE_API_URL` | string | Engage API base URL (eagle-public only; see [[ENGAGE-EAGLE-Integration]]) |
 | `SURVEY_URL` | string | External survey link |
 | `SHOW_SURVEY_BANNER` | boolean | Display survey banner |
 

@@ -319,62 +319,27 @@ private initMap(): void {
   // …
 }
 ```
-
 ## Stale-While-Revalidate Search Cache
 
-When routing back to a search/list page, showing cached results immediately eliminates
-the blank-state flash while the new query is in-flight.
+> **Not currently implemented.** The concrete version of this lived in `TypesenseService` and was
+> deleted with Typesense on 2026-08-21. Today's `SearchService`
+> (`src/app/services/search.service.ts`) holds no caches, so a return to a search page re-queries
+> and shows a blank state while the request is in flight. Recorded here because the technique is
+> sound and the blank-state flash is still there to fix — not because the code exists.
 
-`TypesenseService` (a `providedIn: 'root'` singleton) holds per-index caches that survive
-component destroy/recreate cycles:
+When routing back to a search or list page, showing cached results immediately eliminates the
+blank-state flash while the new query is in flight. The shape that worked:
 
-```typescript
-@Injectable({ providedIn: 'root' })
-export class TypesenseService {
-  private lastHitsCache:   Record<string, any[]> = {};
-  private lastFacetsCache: Record<string, Record<string, any[]>> = {};
+- A `providedIn: 'root'` singleton holds per-index hit and facet caches, so they survive component
+  destroy/recreate cycles.
+- On mount, restore the stale values into the signals **first**, then let the live response
+  overwrite them. The page renders instantly with slightly old data instead of an empty frame.
+- Guard the refinement-list callback: it fires once with `items = []` before the first response
+  arrives, and writing that through would zero out the cache you just restored. Skip the empty
+  callback when the master map already has entries.
 
-  getLastHits(index: string): any[]                         { … }
-  setLastHits(index: string, hits: any[]): void             { … }
-  getLastFacets(index: string, attr: string): any[]         { … }
-  setLastFacets(index: string, attr: string, items: any[]): void { … }
-}
-```
-
-**On component mount** — restore stale values instantly, then let live search overwrite:
-
-```typescript
-constructor() {
-  // Restore cached hits immediately (page renders without waiting for Typesense)
-  const staleHits = this.typesenseService.getLastHits('projects');
-  if (staleHits.length) this.hits.set(staleHits);
-
-  // Restore cached facets + mark filters as ready (no spinner)
-  ['region', 'type', 'sector', 'phase'].forEach(attr => {
-    const cached = this.typesenseService.getLastFacets('projects', attr);
-    if (cached.length) { /* populate masterMap and signal */ }
-  });
-  if (anyFacetsCached) this.filtersLoaded.set(true);
-}
-```
-
-**Refinement list guard** — `connectRefinementList` fires with `items = []` on the
-very first mount before the search response arrives. Without a guard this zeros out
-the cached facets:
-
-```typescript
-connectRefinementList(renderOptions => {
-  const { items } = renderOptions;
-  // Skip empty initial callback if master map already has cached data
-  if (items.length === 0 && this.masterRegion.size > 0) return;
-
-  items.forEach(item => this.masterRegion.set(item.value, item));
-  this.typesenseService.setLastFacets('projects', 'region', [...this.masterRegion.values()]);
-  this.regionFacets.set([...this.masterRegion.values()]);
-});
-```
-
-See [[Typesense Search|Typesense-Search]] for the full integration architecture.
+The third point is the one that is easy to miss and produced a flicker that looked like a race
+condition.
 
 ## Chaining Async Dependencies Before Route Params
 

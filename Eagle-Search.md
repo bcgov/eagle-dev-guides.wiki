@@ -1,6 +1,6 @@
 # Eagle Search
 
-Azure AI Search backend for EPIC. Replaces [eagle-typesense](Typesense-Search), and adds document
+Azure AI Search backend for EPIC. Replaces eagle-typesense (retired 2026-08-21, see [[Search-Cutover]]), and adds document
 **content** search that eagle-api has never had.
 
 Repo: [digitalspace/eagle-search](https://github.com/digitalspace/eagle-search) (private).
@@ -273,5 +273,5 @@ regress (eagle-api scores 0.962, and there is nothing to win there) while the mi
 ## See also
 
 - [[Document Content Search|Document-Content-Search]] — the user-facing feature
-- [[Typesense Search|Typesense-Search]] — what this replaced
+- [[Search-Cutover]] — the record of what this replaced, and why
 - [[Eagle DEMI|Eagle-DEMI]] — where the chunk corpus came from

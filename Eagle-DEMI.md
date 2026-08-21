@@ -1,6 +1,6 @@
 # Eagle DEMI
 
-DEMI (Document Extraction & Machine Intelligence) service for EPIC. Deploys [docling-serve](https://github.com/docling-project/docling-serve) as a cluster-internal extraction endpoint, plus a nightly worker that bulk-extracts text from documents into MongoDB `DocumentChunk` records, which eagle-typesense then syncs to Typesense.
+DEMI (Document Extraction & Machine Intelligence) service for EPIC. Deploys [docling-serve](https://github.com/docling-project/docling-serve) as a cluster-internal extraction endpoint, plus a nightly worker that bulk-extracts text from documents into MongoDB `DocumentChunk` records, which eagle-search then syncs to Azure AI Search.
 
 **Status**: Deployed to dev. June 2026.
 
@@ -32,8 +32,8 @@ flowchart LR
         MongoDB[("MongoDB\nepic collection")]
         Docling["eagle-demi\ndocling-serve CPU\nport 5001 (ClusterIP)"]
         Worker["eagle-demi-worker\nCronJob (2 AM)"]
-        Typesense[("Typesense\ndocument_chunks")]
-        TS["eagle-typesense\nChange Stream"]
+        Search[("Azure AI Search\ndemi-search-*")]
+        SW["eagle-search\nChange Stream worker"]
     end
 
     Staff -->|upload document| DEMI
@@ -46,8 +46,8 @@ flowchart LR
     Worker -->|POST /v1/convert/file\nX-Api-Key| Docling
     Docling -->|markdown| Worker
     Worker -->|insert DocumentChunks| MongoDB
-    MongoDB -->|Change Stream| TS
-    TS -->|upsert| Typesense
+    MongoDB -->|Change Stream| SW
+    SW -->|upsert| Search
 ```
 
 ### Key Design Decisions
@@ -68,7 +68,7 @@ DEMI exposes a REST API via `demi-api` on port `5001`. Public read operations ar
 |----------|--------|----------|-------------|
 | `/api-docs` | GET | Public | Swagger interactive API documentation |
 | `/health` | GET | Public | API server health check — returns `{"status":"ok"}` |
-| `/api/search` | GET | Public* | Typesense search proxy. Dynamic publication gating applied if unauthenticated. |
+| `/api/search` | GET | Public* | Search. Routes to eagle-search when `SEARCH_API_PATH` is set, else MongoDB. Dynamic publication gating applied if unauthenticated. |
 | `/api/projects` | GET | Public* | Returns active projects. Restricts to `isPublished: true` if unauthenticated. |
 | `/api/projects/:id` | GET | Public* | Returns specific project. Restricts to `isPublished: true` if unauthenticated. |
 | `/api/projects` | POST | Protected | Creates a new project in the master database. |
@@ -275,5 +275,5 @@ helm get values eagle-demi -n 6cdc9e-dev | grep fullnameOverride
 
 - [[Architecture Overview|Architecture-Overview]] — Platform component diagram
 - [[Helm Charts|Helm-Charts]] — Helm deployment patterns
-- [[Document Content Search|Document-Content-Search]] — PDF text indexing in Typesense
-- [eagle-typesense](https://github.com/digitalspace/eagle-typesense) — Change stream sync service
+- [[Document Content Search|Document-Content-Search]] — PDF text indexing
+- [eagle-search](https://github.com/digitalspace/eagle-search) — Change Stream sync worker (replaced eagle-typesense, archived 2026-08-21)

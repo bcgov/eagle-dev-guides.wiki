@@ -1,6 +1,7 @@
 # Helm Charts
 
-This document describes the Helm chart implementation for Eagle applications on OpenShift. Covers eagle-public, eagle-admin, eagle-api, eagle-typesense, and eagle-demi.
+This document describes the Helm chart implementation for Eagle applications on OpenShift. Covers eagle-public, eagle-admin, eagle-api and eagle-demi. The eagle-typesense chart was
+uninstalled and its estate deleted on 2026-08-21 — see [[Search-Cutover]].
 
 ## Overview
 

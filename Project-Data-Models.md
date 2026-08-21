@@ -89,7 +89,9 @@ A `$switch` on `currentLegislationYear` (`eagle-api/api/helpers/utils.js:209`) m
 
 - **Publication is the ACL.** There is no `isPublished` on a project; visibility is `'public' ∈ read`.
 - **Dates are inconsistently typed.** `decisionDate` and `dateUpdated` are real `Date`s; `dateAdded`, `dateCommentsOpen`, `dateCommentsClosed` are `String` holding a stringified JS Date. `duration` and `intake.investment` are numbers stored as text.
-- **`centroid` is a bare `[lng, lat]` array**, not GeoJSON. Typesense needs `[lat, lng]`, so the order is swapped on sync.
+- **`centroid` is a bare `[lng, lat]` array**, not GeoJSON. **No swap on sync.** Azure AI Search's
+  `Edm.GeographyPoint` takes `[longitude, latitude]` — exactly what MongoDB already stores. The
+  swapped copy was a Typesense requirement and was deleted with it on 2026-08-21.
 - **Every model shares one collection.** A query without `_schemaName` crosses types.
 - **People are denormalised** — `projectLead` (string) sits beside `projectLeadId` (ObjectId) and can drift.
 - **`trackProjectId` exists in the schema but is unpopulated in practice.** The Track→Eagle link works in one direction only, via Track's `epic_guid`.

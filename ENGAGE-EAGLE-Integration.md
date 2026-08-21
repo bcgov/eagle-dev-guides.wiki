@@ -101,9 +101,16 @@ Relevant secret keys: `EPIC_KC_CLIENT_ID`, `EPIC_KEYCLOAK_SERVICE_ACCOUNT_ID`, `
 | `c72cba-test` | `https://eagle-test.apps.silver.devops.gov.bc.ca/api/commentperiod` |
 | `c72cba-prod` | `https://projects.eao.gov.bc.ca/api/commentperiod` |
 
-## Typesense Side-Effect
+## Search Side-Effect
 
-When a CP's `read` array changes (e.g., unpublish removes `'public'`), the MongoDB Change Stream in eagle-typesense re-indexes the parent Project. The `pcpIsMet` and `pcpMetURL` fields in Typesense update accordingly — "View Engagement" links in search results appear and disappear automatically without any extra work.
+When a CP's `read` array changes (e.g. unpublish removes `'public'`), the MongoDB Change Stream in
+eagle-search re-indexes the parent Project. The `pcpIsMet` and `pcpMetURL` fields update in the
+index accordingly, so "View Engagement" links in search results appear and disappear without any
+extra work.
+
+Note this is a *project*-level re-index. Narrowing a project's own `read[]` does not by itself
+narrow its documents or their chunks — those cascade separately through `constrainToProject`, and
+every child has to be re-transformed. See [[Eagle-Search]].
 
 ## Eagle-Admin Behaviour
 
@@ -119,4 +126,4 @@ eagle-public reads CP data exclusively from eagle-api (MongoDB). It does **not**
 
 - [[Architecture Overview|Architecture-Overview]] — system diagram showing ENGAGE→EAGLE push
 - [[API Architecture|API-Architecture]] — eagle-api CommentPeriod access control (`read[]` array, `$redact`)
-- [[Typesense Search|Typesense-Search]] — how CP changes propagate to search index
+- [[Eagle Search|Eagle-Search]] — how CP changes propagate to the search index

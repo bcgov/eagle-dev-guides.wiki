@@ -114,14 +114,14 @@ Zone definitions live at the top of `conf.d/server.conf.tmpl` — outside any `s
 
 | Zone | Rate | Burst | Applied to |
 |------|------|-------|------------|
-| `api_search` | 10 r/s | 20 nodelay | `/api/public/typesense`, `/api/typesense` |
+| `api_search` | 10 r/s | 20 nodelay | `/eagle-search/` |
 | `api_general` | 30 r/s | 50 nodelay | `/api` (all other) |
 | `analytics` | 20 r/s | 30 nodelay | `/analytics`, `/api/analytics` |
 | `conn_per_ip` | — | 50 concurrent | All locations (server-level `limit_conn`) |
 
 - All throttled requests get **HTTP 429** (not default 503)
 - Log level: **warn** (not error — throttling is expected, not a fault)
-- Typesense locations use `^~` prefix to take priority over the `/api` prefix block
+- `/eagle-search/` uses the `^~` prefix to take priority over the `/api` prefix block
 - `nodelay` strategy: burst requests pass immediately (no queuing), preventing latency spikes for legitimate traffic
 - Zone size: 10m ≈ 80k tracked client IPs per zone
 
@@ -211,5 +211,5 @@ helm rollback rproxy -n 6cdc9e-dev
 
 - [[Deployment Pipeline]] - CI/CD workflow details
 - [[Helm Charts]] - Helm chart structure
-- [[Typesense Search]] - Search proxy architecture and troubleshooting
+- [[Eagle-Search]] - Search architecture and troubleshooting
 - [eao-nginx repository](https://github.com/bcgov/eao-nginx)

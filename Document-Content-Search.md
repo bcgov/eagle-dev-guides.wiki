@@ -9,7 +9,7 @@ eagle-public preview at `/search/content`, not yet from `develop`.
 > **This page was rewritten in August 2026.** It previously described a Typesense
 > `document_chunks` collection filled by a nightly `content-extract.js` CronJob in eagle-typesense.
 > None of that exists any more: the script was deleted when extraction moved to eagle-demi, and
-> Typesense was replaced outright. See [[Typesense Search|Typesense-Search]] for what is left.
+> Typesense was replaced outright and its estate deleted on 2026-08-21. See [[Eagle-Search]].
 
 ## Where the text comes from
 

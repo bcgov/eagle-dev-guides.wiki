@@ -1,7 +1,8 @@
 # Azure migration strategy
 
-Where EPIC is going: eagle-public on Azure first, eventually the rest of Eagle, and eventually DEMI
-serving the API that `eagle-api` serves today. This page is the sequencing and the constraints. For
+Where EPIC is going: eagle-public on Azure, and eventually DEMI serving the API that `eagle-api`
+serves today. NOT everything — see the scope section below, which exists because an earlier draft of
+this page was wrong about it. This page is the sequencing and the constraints. For
 the mechanics of the first step see [[Azure-Hosting-Cutover]]; for what DEMI is see [[Eagle-DEMI]].
 
 ## The one fact that sets the order
@@ -16,28 +17,36 @@ drive ingest, and the whole observability stack — 20 resources.
 So "Eagle uses DEMI as its API" is not a near-term step and cannot be sequenced as though it were.
 It is blocked on building a prod DEMI estate that does not exist.
 
+## What "entire eagle in Azure" means, and what it does not
+
+Stated plainly because an earlier draft of this page got it wrong and listed eagle-admin as step 2
+of the migration:
+
+- **eagle-public** moves to Azure. That is the cutover this page sequences.
+- **DEMI becomes the API**, eventually, replacing `eagle-api`'s surface endpoint by endpoint.
+- **eagle-admin STAYS ON OPENSHIFT.** It is not part of this migration. Nothing in it is being
+  ported, and no Azure estate is being built for it.
+- **eagle-api stays on OpenShift** until DEMI replaces it — see the next section.
+
 ## What follows: do not migrate eagle-api to Azure
 
 If DEMI is going to replace `eagle-api`, porting Express + MongoDB onto Container Apps is work you
 delete later. Leave `eagle-api` on OpenShift behind rproxy and let DEMI absorb its surface endpoint
 by endpoint, once there is a prod estate to absorb it into.
 
-The corollary matters just as much: **the static frontends do not have to wait for any of that.**
-They are bundles on a CDN, they already work, and they are independent of where the API lives.
+The corollary matters just as much: **eagle-public does not have to wait for any of that.** It is a
+bundle on a CDN, it already works, and it is independent of where the API lives.
 
 ## Order
 
 1. **eagle-public hosting cutover.** Technically complete and proven — CI publishes the bundle,
    purges the edge and smoke-tests it. Blocked only on business sign-off. See
    [[Azure-Hosting-Cutover]].
-2. **eagle-admin.** Same static-bundle pattern, smaller blast radius, internal audience. The gotcha
-   is Keycloak: a new origin needs its `redirect_uri` and `webOrigins` registered before the flip,
-   not after.
-3. **Build the DEMI prod estate.** The long pole — Cosmos, Functions, storage, ingest, EventGrid,
+2. **Build the DEMI prod estate.** The long pole — Cosmos, Functions, storage, ingest, EventGrid,
    observability. Nothing downstream of here can start until it exists.
-4. **Move API surface to DEMI incrementally**, read paths first, each one a single rproxy upstream
+3. **Move API surface to DEMI incrementally**, read paths first, each one a single rproxy upstream
    switch so it is revertible on its own.
-5. **rproxy last.** It is the seam that makes every step above reversible. It only disappears once
+4. **rproxy last.** It is the seam that makes every step above reversible. It only disappears once
    nothing behind it runs on OpenShift, at which point Front Door rules take over its routing.
 
 ## Why rproxy is the instrument, every time
@@ -59,7 +68,7 @@ Two things get called "moving eagle-api to DEMI" and are actually rewrites:
   (`POST`/`PUT`/`DELETE /api/commentperiod`) under a Keycloak service account. `eagle-api` cannot
   retire until those writes land somewhere, and DEMI has no equivalent surface today.
 
-Scope both honestly before anyone calls step 4 a migration.
+Scope both honestly before anyone calls step 3 a migration.
 
 ## Constraints that apply to every step
 

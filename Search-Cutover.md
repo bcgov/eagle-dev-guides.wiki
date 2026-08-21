@@ -798,12 +798,23 @@ route as "deliberately absent". That remains the intended end state — this is 
 **The route landmine, fixed on both mainlines.** eagle-api's prod deploy failed on a Route the chart
 wanted to own, and the same setting was still on both `develop` branches: the next person to deploy
 either app to prod would hit a failed `helm upgrade` while the OpenShift image trigger rolled the
-image anyway. eagle-public PR #799, eagle-api PR #847 — both set `route.enabled: false` for prod
-only, verified by rendering rather than reading:
+image anyway. **All three merged 2026-08-21**: eagle-api #847 (`aedd51985`), eagle-public #799 (`43fc30252`),
+eagle-admin #923 (`896fd15ac`). eagle-admin was the sibling a review caught — fixing two of three
+would have left the third rendering a certless route for `projects.eao.gov.bc.ca` with `path:
+"/admin/"`.
+
+Final shape in all three charts, verified by rendering rather than reading:
 
 ```
 prod Route count: 0        dev: 1        test: 1
+--set route.enabled=true on values-prod.yaml -> no host line (router assigns a generated name)
 ```
+
+The base default is now **off**, so prod does not have to remember to opt out, and `host`/`path` are
+gone from the prod values so re-enabling cannot silently re-create the route. The full reasoning
+lives in [[Helm Charts|Helm-Charts]] under *Why prod renders no Route* — including the part that
+matters most: **a failed prod deploy still rolls the image**, because the Deployment carries an
+OpenShift image trigger.
 
 **Prod typesense scaled to zero.** Nothing reads it — the running prod nginx config contains **0**
 occurrences of `typesense`, eagle-api `v2.10.64` dropped the integration, and eagle-admin `v2.5.17`

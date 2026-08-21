@@ -63,7 +63,7 @@ service:
 
 # Route configuration (OpenShift)
 route:
-  enabled: true
+  enabled: false              # OFF BY DEFAULT — dev and test opt in, prod never does. See below.
   host: ""                    # Auto-generated if empty
   path: /                     # URL path prefix
   tls:
@@ -131,6 +131,7 @@ resources:
     memory: 128Mi
 
 route:
+  enabled: true               # opt in; the chart default is off
   host: eagle-dev.apps.silver.devops.gov.bc.ca
 ```
 
@@ -150,6 +151,7 @@ resources:
     memory: 128Mi
 
 route:
+  enabled: true               # opt in; the chart default is off
   host: eagle-test.apps.silver.devops.gov.bc.ca
 ```
 
@@ -175,7 +177,7 @@ autoscaling:
   targetCPUUtilizationPercentage: 70
 
 route:
-  host: projects.eao.gov.bc.ca
+  enabled: false              # prod renders NO route from the chart — see "Why prod renders no Route"
 ```
 
 ## Common Operations
@@ -233,6 +235,47 @@ helm upgrade --install eagle-public ./helm/eagle-public \
   --values ./helm/eagle-public/values-dev.yaml \
   --dry-run --debug
 ```
+
+## Why prod renders no Route
+
+`eagle-api`, `eagle-admin` and `eagle-public` all set `route.enabled: false` in `values-prod.yaml`,
+and the chart default is off so prod does not have to remember to opt out. Two independent reasons,
+both learned the hard way on 2026-08-20.
+
+**1. The certificate.** `prod-external` already serves `projects.eao.gov.bc.ca` through rproxy **and
+holds the Entrust certificate for it**. These chart templates set no `tls.certificate`. A second
+route for the same host — and `path: /` or `/admin/` differs from `prod-external`'s empty path as a
+string, so both get admitted — means the public site's HTTPS can be served by the router's default
+certificate instead.
+
+**2. Ownership.** `6cdc9e-prod` has a `Route/eagle-api` carrying no `meta.helm.sh/release-name`
+annotation, so Helm refuses to import it:
+
+```
+Error: UPGRADE FAILED: Unable to continue with update: Route "eagle-api" in namespace
+"6cdc9e-prod" exists and cannot be imported into the current release: invalid ownership metadata
+```
+
+**And the deploy half-succeeds anyway**, which is the part worth remembering. These Deployments carry
+an OpenShift image trigger:
+
+```
+image.openshift.io/triggers: [{"from":{"kind":"ImageStreamTag","name":"<app>:prod", ...}}]
+```
+
+so the workflow's `oc tag <app>:<version> <app>:prod` rolls production to the new image **even when
+`helm upgrade` aborts**. The run reports failure; production changed. eagle-api's `v2.10.64` deploy
+did exactly this, and because the chart never applied, its `pre-upgrade` migration hook never ran
+either — the Config document had to be seeded by hand.
+
+**After a failed prod deploy, check the Deployment's image and any hook Jobs — not the workflow's
+exit code.**
+
+`host` and `path` are deliberately absent from the prod values too, not just `enabled`. Leaving them
+behind would mean flipping one key back silently re-creates the certless route; re-enabling has to
+be a deliberate act that supplies a host and a certificate.
+
+Landed in eagle-api#847, eagle-public#799, eagle-admin#923 (2026-08-21).
 
 ## First-Time Helm Adoption
 

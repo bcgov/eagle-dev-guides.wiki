@@ -952,9 +952,13 @@ deliberately after the flip if the name keeps causing this question.
 - **Typesense secrets survive the teardown.** `secret/typesense-api-key` and the plaintext
   `TYPESENSE_SEARCH_KEY` in `cm/rproxy-config` remain in all three namespaces. Dev's secret is
   load-bearing — `eagle-api-dev` and `eagle-demi-api` hold `secretKeyRef`s that gate pod start.
-- **`eagle-public-feat-typesense-angular21`** — a 44-day-old branch preview in `6cdc9e-test`
-  (Deployment, Service, Route, own helm release). Not typesense infra despite the name;
-  `teardown-branch-preview` in eagle-public removes it.
+- **`eagle-public-feat-typesense-angular21` — KEEP.** A branch preview in `6cdc9e-test`
+  (Deployment, Service, Route, own helm release), not typesense infra despite the name. Deliberately
+  left running: it carries UI work that may still be wanted. The source is safe on
+  `origin/feat/typesense-angular21` (`3472fd9c`) — 207 lines over `develop` in
+  `project-notifications-table-rows.component.{css,html}` — so the branch, not the pod, is what
+  matters if the estate is ever swept. `teardown-branch-preview` in eagle-public is how it goes,
+  when someone decides it should.
 - **The Azure preview is scaffolding and must be torn down** once business decides — see its
   teardown checklist above. Front Door route, the pinned bundle, and the storage role grant.
 - **PUBLIC-124/125 are held**, so prod runs a trimmed line: eagle-api `v2.10.64`, eagle-public

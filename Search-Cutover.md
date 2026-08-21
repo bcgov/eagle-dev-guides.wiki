@@ -974,6 +974,55 @@ architecture. Renaming it is its own job — `SEARCH_API_PATH` values, rproxy's
 `NGINX__EPIC__PROXY__SEARCH`, the bicep, CI workflow names, every wiki page — and worth doing
 deliberately after the flip if the name keeps causing this question.
 
+## Timeboxed flip on production — 2026-08-21, 68 seconds
+
+**Not the cutover.** A deliberate flip-validate-revert on production to prove the one thing the Azure
+preview cannot: that production's *own* bundle, reading real `/api/config`, switches backends when
+the Mongo field changes — and switches back. The preview is pinned and never reads config, so it
+says nothing about either direction. **The 14-day `eagle-search-prod` deletion clock did not start
+here.**
+
+```
+06:04:24Z  db.epic.updateOne({_schemaName:'Config'}, {$set:{SEARCH_API_PATH:'/eagle-search'}})
+06:05:02Z  /api/config serving it                                    (38s)
+06:05:51Z  reverted to ''
+06:06:10Z  /api/config back to empty                                 (19s)
+```
+
+**Propagation is ~40 seconds, not the two minutes previously assumed here.** `location =
+/api/config` sets `proxy_cache globalcache`, but there is **no `proxy_cache_valid`** anywhere in
+`nginx.conf` or the template, and eagle-api answers `cache-control: private` — so nginx never stores
+it. Only the browser caches, `max-age=60`, and a fresh page load sees the change at once.
+
+### While flipped
+
+| check | result |
+|---|---|
+| production's bundle switched | **PASS** — Document + Project on eagle-search, `dataset=List` still eagle-api |
+| `caribuu` — Mongo returns nothing for the misspelling | **1 result** |
+| `site c` | **43** via eagle-search vs **1** via Mongo |
+| ACL gate on the live public path | 100 chunk rows, **0** lacking `public` in `read[]` |
+| `/api/config`, eagle-admin console | 200 / 200 |
+
+### The revert, verified rather than assumed
+
+A timeboxed test is only safe if the revert is proven, so it got the same rigour as the flip:
+
+- `/api/config` **byte-identical** to the capture taken before the flip — all 15 keys, diffed
+  programmatically, zero differences.
+- `check-frontend.py --base https://projects.eao.gov.bc.ca --expect eagle-api` **PASS**.
+- `site c` back to **1**; `caribuu` back to **0**.
+
+One thing to know for the real flip: eagle-api answers a zero-match search with
+`[{"searchResults":[],"meta":[]}]` — an **empty** `meta` array. Any check that reads
+`meta[0].searchResultsTotal` throws `IndexError` on no results rather than reporting zero. eagle-search
+returns a populated `meta` either way. Do not read that exception as an outage.
+
+### What this leaves
+
+The flip mechanism is proven end to end in both directions on production, in about a minute each
+way. What remains before the real cutover is business sign-off — nothing technical.
+
 ## Open
 
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while

@@ -908,6 +908,41 @@ An eagle-admin token is enough for case 8; **eagle-admin access tokens live 5 mi
 not enough for unpublish → cascade → verify → republish unless the fixture is tiny. Pick a
 one-document project, or plan on a second token for the republish.
 
+## "Is eagle-search redundant now that DEMI supplies the data?" — asked 2026-08-21
+
+One name, three things. Only one of them is dead weight.
+
+| | what it is | redundant? |
+|---|---|---|
+| `eagle-search-prod` | an Azure AI Search **service**, Basic, 1 replica / 1 partition, still `running` | **Yes.** Frozen 2026-08-18, stale data, serves nothing. ~100 CAD/month as a rollback target. Delete on its trigger: **14 days of non-empty prod `SEARCH_API_PATH`.** |
+| `eagle-search-api-prod` | the query + ingest **API**. Holds no data; queries `demi-search-prod` | **No.** It is the anonymous ACL gate. |
+| `eagle-search-sync` (`6cdc9e-prod`) | the Mongo → index **worker** | **No.** It is what makes eagle-admin edits reach the index. |
+
+**The API is the gate.** `service/query.js:206` — `read/any(r: search.in(r, 'public', ','))` — applied
+to every caller, because every caller is anonymous. DEMI's API has anonymous public routes too
+(`src/middleware/passiveAuth.js`, `VISIBILITY`), but **they read Cosmos**, DEMI's own registry.
+Eagle's public search reads the `eagle-*` indexes, which carry Eagle's Mongo data and Eagle's ACLs.
+Different dataset, different gate. Repointing eagle-public at demi-api is a re-platform of what
+"public" means, not a teardown.
+
+It is also load-bearing for a second reason: eagle-public's CSP is
+`connect-src 'self' https://*.gov.bc.ca`, so the browser cannot reach `*.azurewebsites.net` at all.
+Same-origin through rproxy is why this layer exists.
+
+**The worker is the cascade.** It is the only thing carrying admin's Mongo edits into the index —
+measured at **6 seconds** for an unpublish to withhold a child document. DEMI's indexers pull from
+Cosmos every five minutes and know nothing about Eagle's Mongo. Remove the worker and publish /
+unpublish silently stops reaching public search.
+
+**When the worker does become redundant:** at the DEMI source-of-truth move, when Eagle stops being
+written by admin. Even then only the Mongo half goes — `stamp.js`, `resync.js` and
+`constrainToProject` port to whatever writes the index next.
+
+**On the name.** The repo is called `eagle-search` and owns no search service; that is history, not
+architecture. Renaming it is its own job — `SEARCH_API_PATH` values, rproxy's
+`NGINX__EPIC__PROXY__SEARCH`, the bicep, CI workflow names, every wiki page — and worth doing
+deliberately after the flip if the name keeps causing this question.
+
 ## Open
 
 - `az login` before prod work: the Graph token expires on a 12-hour conditional-access window while

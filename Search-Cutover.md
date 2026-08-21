@@ -17,7 +17,7 @@ Update this page as steps land. It is the answer to "where did we get to".
 |---|---|---|
 | Code merged | **done** | 8 PRs — eagle-search #17 #18 #16 · eagle-demi #114 #115 · eao-nginx #33 #34 · eagle-public #797 |
 | 0 · test exercises the path | **done** | `/api/config` → `/eagle-search`; proxied search 200 |
-| 0b · typesense sweep | **part done** | docs and skills done; live objects outstanding |
+| 0b · typesense sweep | **workloads gone** | 2026-08-21: releases + 6 PVCs (60Gi) removed; secrets remain, dev's is load-bearing |
 | 1a · rehearse cross-service grant | **done** | 404 not 403 — see below |
 | 1b · stand up `demi-search-prod` | **done** | `rg-demi-prod` created 2026-08-20 — see below |
 | 1c · deploy to prod | **done** | `v0.2.0` on both halves, 2026-08-20 — see below |
@@ -816,16 +816,46 @@ lives in [[Helm Charts|Helm-Charts]] under *Why prod renders no Route* — inclu
 matters most: **a failed prod deploy still rolls the image**, because the Deployment carries an
 OpenShift image trigger.
 
-**Prod typesense scaled to zero.** Nothing reads it — the running prod nginx config contains **0**
-occurrences of `typesense`, eagle-api `v2.10.64` dropped the integration, and eagle-admin `v2.5.17`
-mentions it only in comments. `statefulset/eagle-typesense` (3 pods) and `deploy/eagle-typesense-sync`
-are at 0; the three 10Gi PVCs are deliberately left `Bound`. Prod verified healthy after: site 200,
-`/api/config` 200, 358 projects.
+**Typesense workloads and storage are gone, 2026-08-21.** First scaled to zero, then removed. Nothing
+read it — the running prod nginx config contains **0** occurrences of `typesense`, eagle-api
+`v2.10.64` dropped the integration, and eagle-admin `v2.5.17` mentions it only in comments.
 
-**Still to do after a quiet week**: `helm uninstall typesense -n 6cdc9e-prod`, then delete
-`data-eagle-typesense-{0,1,2}` explicitly — StatefulSet PVCs survive a helm uninstall and keep
-billing. Restore with `oc scale statefulset/eagle-typesense --replicas=3` and
-`deploy/eagle-typesense-sync --replicas=1`.
+```
+helm uninstall typesense -n 6cdc9e-prod     # StatefulSet, sync Deployment, 2 Services, ConfigMap
+oc delete pvc data-eagle-typesense-{0,1,2} -n 6cdc9e-prod
+oc delete pvc data-eagle-typesense-0 eagle-typesense-data -n 6cdc9e-dev
+oc delete pvc eagle-typesense-data -n 6cdc9e-test
+```
+
+**Six PVCs, 60Gi reclaimed** — and the footprint was twice what prod alone suggested. Dev and test
+were each carrying orphan PVCs with no workload and no helm release attached; they only surfaced on
+an inventory across all namespaces. Check every namespace before calling a sweep done. Nothing
+mounted any of the six, verified before deleting. Prod healthy after: site 200, `/api/config` 200,
+358 projects.
+
+Irreversible, as expected: the index data is gone. It was rebuildable from Mongo only by redeploying
+typesense, which is the thing being removed.
+
+**Test never had a typesense helm release.** A label search for `typesense` matched
+`eagle-public-feat-typesense-angular21` — a branch preview of *eagle-public*, not typesense infra.
+Match on the release name, not a substring.
+
+### What is still there — secrets, and one of them is load-bearing
+
+The teardown removed workloads and storage. **It did not remove the credentials**, and one cannot
+simply be deleted:
+
+| namespace | remains |
+|---|---|
+| dev, test, prod | `secret/typesense-api-key` (Opaque), and `TYPESENSE_SEARCH_KEY` in `cm/rproxy-config` |
+| all three | the ConfigMap's `last-applied-configuration` annotation holds further plaintext keys that deleting the data key does not remove |
+| test | two `sh.helm.release.v1.eagle-public-feat-typesense-angular21.*` secrets — the branch preview's, not typesense's |
+
+**`secret/typesense-api-key` in dev is load-bearing.** `eagle-api-dev` and `eagle-demi-api` both hold
+`secretKeyRef`s into it. The values are dead but the refs gate pod start, so deleting the secret
+wedges the next rollout of either. Removing the refs first has no clean path: `eagle-api-dev` is
+ArgoCD-managed from a source outside `/root/repos`, and `eagle-demi`'s release is `failed` with no
+chart in the repo. Test and prod have no such refs, so their copies can go whenever.
 
 **Dev and test restored to the mainline builds** (`v2.10.63` / `v2.7.26`), so PUBLIC-124 and
 PUBLIC-125 are reviewable again in the environments that are meant to show them. This also puts
@@ -884,8 +914,12 @@ one-document project, or plan on a second token for the republish.
   ARM keeps working, which reads as a permissions problem and is not one. Currently valid — role
   assignments list back at scope.
 - ~~Cases 8 and 9 of the leak suite~~ — **done 2026-08-20**, see "The last two cases" above.
-- **Prod typesense is scaled to zero, not yet deleted.** After a quiet week: `helm uninstall
-  typesense -n 6cdc9e-prod` and delete the three PVCs explicitly.
+- **Typesense secrets survive the teardown.** `secret/typesense-api-key` and the plaintext
+  `TYPESENSE_SEARCH_KEY` in `cm/rproxy-config` remain in all three namespaces. Dev's secret is
+  load-bearing — `eagle-api-dev` and `eagle-demi-api` hold `secretKeyRef`s that gate pod start.
+- **`eagle-public-feat-typesense-angular21`** — a 44-day-old branch preview in `6cdc9e-test`
+  (Deployment, Service, Route, own helm release). Not typesense infra despite the name;
+  `teardown-branch-preview` in eagle-public removes it.
 - **The Azure preview is scaffolding and must be torn down** once business decides — see its
   teardown checklist above. Front Door route, the pinned bundle, and the storage role grant.
 - **PUBLIC-124/125 are held**, so prod runs a trimmed line: eagle-api `v2.10.64`, eagle-public

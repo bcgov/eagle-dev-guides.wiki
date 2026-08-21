@@ -157,7 +157,17 @@ Two consequences of the same root:
    no baked `SEARCH_API_PATH`, and matching asset hashes.
 3. Fix the Front Door `securityheaders` rule to the pod's header values.
 4. Add blob publish + `az afd endpoint purge` to the deploy workflow — **no pipeline does either
-   today**, so updating the blob alone does not publish.
+   today**, so updating the blob alone does not publish. *(Done and proven end-to-end on
+   2026-08-21: run 32506947684, purge and smoke both green.)*
+
+   **The CI identity needs `CDN Profile Contributor`, not `CDN Endpoint Contributor`.** The latter
+   grants `Microsoft.Cdn/profiles/endpoints/*` — *classic* CDN. Front Door Standard purges through
+   `Microsoft.Cdn/profiles/afdEndpoints/purge/action`, a different resource type, so that role fails
+   at **any** scope and the error says only `AuthorizationFailed` over the endpoint's resource ID.
+   That message reads like a scope problem and is not one: re-granting the same role at profile
+   scope fails identically. No built-in role is narrower for an AFD purge, so scope the profile
+   contributor assignment to the single profile. Grant on `eagle-edge-prod` is
+   `6f95d867-6959-4205-87fd-c05de9f2ddea`.
 5. Cut eao-nginx `v2.7.13` from the rebased branch with `ROOT` and `PUBLIC` both resolved. Test first.
 6. Delete the `api-passthrough` route and `og-eagle-backend` origin group — dead config afterwards,
    and it stops a 120s health probe pointed at prod.

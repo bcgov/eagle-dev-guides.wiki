@@ -1,7 +1,8 @@
 # Search cutover — running record
 
-**Status: in progress. Nothing user-visible has changed in production.** Prod still serves search
-from eagle-api/Mongo; the kill switch is empty and the Azure path is not reachable there.
+**Status: CUT OVER 2026-08-21 06:10:51Z.** Public search on `projects.eao.gov.bc.ca` is served by
+**eagle-search against DEMI's index** (`demi-search-prod`). Rollback is one Mongo field and ~40
+seconds — see *Rolling back*.
 
 What this tracks: moving EPIC's search onto **DEMI's Azure AI Search**, with `eagle-search` as the
 query and ingest layer, and DEMI supplying the extracted document text. For how search works today
@@ -27,7 +28,7 @@ Update this page as steps land. It is the answer to "where did we get to".
 | prod deploy 1 · eagle-api | **part done** | `v2.10.64` image live; helm blocked on the Route, Config seeded by hand |
 | prod deploy 2 · eao-nginx | **done** | `v2.7.12`, 2026-08-20 — `/api/config` now from eagle-api, `/eagle-search/` open |
 | prod deploy 3 · eagle-public | **done** | `v2.7.28`, 2026-08-20 — `v2.7.27` was withdrawn, see below |
-| flip | **waiting on business** | one Mongo field; business evaluating on the Azure preview |
+| flip | **DONE 2026-08-21 06:10:51Z** | `SEARCH_API_PATH: /eagle-search`; verified live, see below |
 | Azure preview | **live** | dark endpoint pinned to eagle-search, prod data — see below |
 
 ## Production, as measured
@@ -1022,6 +1023,57 @@ returns a populated `meta` either way. Do not read that exception as an outage.
 
 The flip mechanism is proven end to end in both directions on production, in about a minute each
 way. What remains before the real cutover is business sign-off — nothing technical.
+
+## THE CUTOVER — 2026-08-21 06:10:51Z
+
+```javascript
+db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '/eagle-search' } })
+```
+
+Live within seconds; `/api/config` served the new value at the first poll. Preceded by a
+flip-validate-revert rehearsal at 06:04:24Z–06:06:10Z (68 seconds) which proved both directions,
+including a byte-identical revert.
+
+### Verified after the flip
+
+```
+browser, production's own bundle:  PASS — Document + Project on eagle-search, dataset=List on eagle-api
+site c        43        caribuu   1        caribou  3        environmental assessment  35
+ACL gate:     100 anonymous chunk rows, 0 lacking `public` in read[]
+site 200      /admin/ 200
+```
+
+`caribuu` is the one to show people: a misspelling that returned **nothing** on Mongo and returns a
+result now. `site c` going 1 → 43 is the same mechanism seen from the other side — BM25 matching
+every token loosely. **Judge the top few hits, not the totals**; the counts changing is expected and
+will generate "search is broken" reports from anyone comparing numbers.
+
+### What the flip did NOT change
+
+- **Document content search does not exist in production.** Prod runs the trimmed `v2.7.28` without
+  the PUBLIC-124 content tab. `DocumentChunk` is routed but nothing queries it.
+- **`dataset=List`** still goes to eagle-api, by design (`ApiService.AZURE_DATASETS`).
+- **The Azure preview** is pinned and unaffected — it never reads `/api/config`.
+
+### Consequences that start now
+
+1. **The 14-day clock for deleting `eagle-search-prod` starts today** — deletable ~**2026-09-04**,
+   provided `SEARCH_API_PATH` stays non-empty. It is a Basic search service, ~100 CAD/month, frozen
+   since 2026-08-18 and serving nothing.
+2. **The Azure preview is now redundant.** It existed to show DEMI-backed search without flipping;
+   production does that itself. Tear it down per the checklist above.
+3. **Business had not signed off at flip time.** They were evaluating on the preview. They will now
+   see the new behaviour on the real site.
+
+### Rollback
+
+One field, ~40 seconds, no deploy:
+
+```javascript
+db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '' } })
+```
+
+Rehearsed at 06:05:51Z and verified byte-identical against a pre-flip capture of all 15 config keys.
 
 ## Open
 

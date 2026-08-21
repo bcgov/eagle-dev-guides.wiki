@@ -10,7 +10,8 @@
 * [[Reverse Proxy|Reverse-Proxy-Configuration]]
 * [[Rollback Procedures|Rollback-Procedures]]
 * [[GitOps ArgoCD Deployment|GitOps-ArgoCD-Deployment]]
-* [[Search Cutover|Search-Cutover]] — in progress
+* [[Search Cutover|Search-Cutover]] — done 2026-08-21
+* [[Azure Hosting Cutover|Azure-Hosting-Cutover]] — not started
 
 ---
 

@@ -27,12 +27,20 @@ It currently holds a hand-built smoke artefact from the search-cutover session
 (`configEndpoint = false`, `SEARCH_API_PATH` frozen in). It is not merely stale — **Azure is serving a
 different build than production**: `main-N4HVSXEQ.js` on Front Door vs `main-R2IVE2DY.js` on the pods.
 
-Republish from CI, then verify the asset hashes match on both hosts:
+Republish from CI. **But the asset hashes cannot be made to match, and chasing that is a trap.** The
+workflow's ancestry guard requires all of `origin/develop`, and develop carries dependency bumps the
+production release line does not:
 
-```bash
-curl -s https://projects.eao.gov.bc.ca/ | grep -oE 'main-[A-Z0-9]{8}\.js'
-curl -s https://eagle-public-prod-….azurefd.net/ | grep -oE 'main-[A-Z0-9]{8}\.js'
 ```
+origin/release/prod-search-no-public124   @angular/core 21.0.8    ← what prod runs
+origin/azure-prod-preview / develop       @angular/core 21.2.20
+```
+
+Different Angular, different bundle, different hash — prod serves `main-R2IVE2DY.js` at 970,003
+bytes against 979,515 locally. What *can* be verified, and is the real check, is that the
+**application source** matches: `git diff origin/release/prod-search-no-public124 <branch> -- src/`
+shows only comments and inert config lines, and `styles-*`, `scripts-*`, `polyfills-*` hashes already
+match production.
 
 ### 2. The blobs carry no `Cache-Control`, and that breaks rollback
 
@@ -46,9 +54,20 @@ strand users on a stale shell with stale runtime config — and **a rollback wou
 that already cached the Azure index**. Separately, year-long immutable asset caching is lost, so every
 visit revalidates every bundle.
 
-Fix at the blob on upload, not in nginx. `deploy-azure-prod.yaml` already attempts this and **its
-`$nostore` batch is not landing while `$immutable` is** — that is a live bug to find before trusting
-the workflow.
+**CORRECTION, 2026-08-21.** An earlier version of this page called the workflow's `$nostore` batch a
+live bug. That was wrong, and the mistake is instructive. The headers were stripped by a **hand
+`az storage blob upload-batch` of a smoke bundle at 01:21:35Z** that passed no
+`--content-cache-control`. Evidence: 46 of 48 blobs carry that timestamp and `cacheControl: None`;
+the only two with headers are CI blobs from 08-17 — and both are `main-*.js`, an `$immutable`-class
+file whose content-hashed name the hand upload did not reuse. That coincidence is the whole reason it
+looked like `$immutable` landed and `$nostore` did not. The last CI run's log shows the `$nostore`
+batch uploading `1/1: "index.html"` and succeeding.
+
+**The real lesson is not about the batch.** `az storage blob upload-batch` exits 0 when a file fails
+its precondition, and nothing read the result back, so a silent header loss looked like a workflow
+defect for a day. The workflow now asserts Cache-Control by querying the **blob** afterwards, which
+no cache can answer for. Any manual upload to `$web` must pass `--content-cache-control` or it
+silently undoes this.
 
 ### 3. `location /public` will white-screen
 

@@ -38,7 +38,7 @@ graph LR
 
 | Path | Service | Description |
 |------|---------|-------------|
-| `/` | eagle-public:8080 | Public frontend |
+| `/` | **prod:** Azure Front Door · **dev/test:** eagle-public:8080 | Public frontend. Prod cut over 2026-08-21 (eao-nginx `v2.7.14`) — see [[Azure Hosting Cutover\|Azure-Hosting-Cutover]] |
 | `/admin/` | eagle-admin:8080 | Admin frontend |
 | `/api` | eagle-api:3000 | API backend |
 | `/api/analytics` | penguin-analytics-api:3000 | Legacy analytics path (cached clients) |
@@ -68,7 +68,7 @@ nginx:
   epic:
     serverName: "eagle-dev.apps.silver.devops.gov.bc.ca"
     proxy:
-      root: "http://eagle-public:8080"
+      root: "http://eagle-public:8080"   # dev/test. PROD is the Front Door endpoint since 2026-08-21
       api: "http://eagle-api:3000"
       admin: "http://eagle-admin:8080"
       analytics: "http://penguin-analytics-api:3000"

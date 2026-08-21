@@ -1,8 +1,22 @@
 # Azure hosting cutover — eagle-public
 
-**Status: APPROVED, not yet executed (2026-08-21).** Business has signed off on moving
-`projects.eao.gov.bc.ca` off the three eagle-public pods in `6cdc9e-prod` and onto the Azure Front
-Door estate. This page is the runbook.
+**Status: DONE — cut over 2026-08-21 23:43 UTC (16:43 PDT).** `projects.eao.gov.bc.ca` now serves
+its Angular bundle from Azure Front Door. eao-nginx `v2.7.14`, run `32537298295`. This page is the
+runbook that was followed and the record of what it cost.
+
+**What is live:** `nginx.epic.proxy.root` = `https://eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net`.
+rproxy still fronts everything, so `/api`, `/api/config`, `/admin/` and `/eagle-search/` are
+unchanged and same-origin. Verified immediately after: all six paths 200, deep link 200,
+`x-azure-ref` on the apex **and** on `www.projects.eao.gov.bc.ca`, shell `no-store`, hashed bundle
+`immutable`, `/api/config` still 15 keys.
+
+**Two things to know now that it is live:**
+
+- **Rollback is `oc set env`, not a tag redeploy** — see the Rollback section, which was wrong on
+  this page until 2026-08-21.
+- **Nothing watches the site.** The whole-site 502 mode described below has no detection. The
+  availability test is merged (eagle-public #801) and blocked on an Azure grant. Until that lands,
+  the only monitor is a member of the public phoning in.
 
 Not to be confused with the [[Search Cutover|Search-Cutover]], which moved the search *backend* and
 is done. This moves who serves the HTML.
@@ -235,6 +249,37 @@ CI until the infra workflow's RBAC is fixed (below).
    `master`, run eao-nginx **Deploy to Prod** at `v2.7.13`.
 
 6. **Hold.** Do not touch the eagle-public Deployment and do not delete the OpenShift pipeline yet.
+
+### What actually happened on the day
+
+- Steps 1 and 5 were the only ones executed. `v2.7.13` shipped `5971894` with `root` unchanged and
+  was verified on test and prod; `v2.7.14` carried the one-line `root` change and was the flip.
+- **The first `Deploy to Prod` failed** on `dial tcp 142.34.194.119:6443: i/o timeout` — ten login
+  attempts over seven minutes, the Silver API unreachable from GitHub's runners. This happens
+  periodically and is not a signal about the change. `gh run rerun <id> --failed` succeeded.
+- That failure exposed a real hazard worth remembering: **`Tag Image for Prod` runs and succeeds
+  before the deploy job**, and `deploy/rproxy` carries an image trigger on `rproxy:prod`, so the
+  image can roll while Helm never applies. It was benign here only because `git diff v2.7.13
+  v2.7.14` touches nothing the image contains — values and workflow only. Check that before
+  assuming a failed deploy left nothing behind.
+- Steps 2, 3 and 4 were NOT done. The availability test is unshipped, there was no test-side
+  rehearsal, and the bundle live on `$web` is the one from run `32506947684` rather than a fresh
+  republish.
+
+### The flash on first load is not Front Door
+
+Measured after the cutover, because it was the first thing anyone noticed. `src/index.html` is
+byte-identical between `v2.7.28` (what the pods served) and the Azure branch — `git diff` on that
+file is empty. The sequence is: the browser paints `--bc-gray-light` (`#f7f8fa`) from the inline
+critical CSS, `<app-root></app-root>` is empty with no SSR and no splash, then `env.js` (blocking,
+in `<head>`) → polyfills → `main-*.js` (980 KB) → Angular boots → `ConfigService.init()` **awaits**
+`/api/config` → first render. `styles-*.css` is deliberately deferred with
+`media="print" onload="this.media='all'"`, so full styling swaps in after first paint.
+
+Front Door adds no measurable latency to it: shell TTFB through rproxy measured 0.384-0.415s against
+0.416-0.424s hitting the AFD endpoint directly. The one Azure-specific difference is `assets/*`
+shipping `no-cache`, so the BCSans fonts re-fetch — but they are preloaded with `font-display: swap`,
+which is a font swap rather than a blank screen.
 
 ## Verification
 

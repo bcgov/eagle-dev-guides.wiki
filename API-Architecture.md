@@ -177,8 +177,8 @@ sequenceDiagram
 
 | Path | Target Service | Purpose |
 |------|----------------|---------|
-| `/` | `eagle-public:8080` | Public frontend |
-| `/public` | `eagle-public:8080` | Alternative public access |
+| `/` | **prod:** Azure Front Door · **dev/test:** `eagle-public:8080` | Public frontend. Prod cut over 2026-08-21, eao-nginx `v2.7.14` |
+| `/public`, `/lib` | *(no block of their own)* | Deleted in eao-nginx `5971894`. They reach `location /` instead — same upstream, same body |
 | `/admin/` | `eagle-admin:8080` | Admin frontend |
 | `/analytics` | `penguin-analytics-api:3000` | Analytics events |
 

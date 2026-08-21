@@ -778,6 +778,37 @@ window.__env.SEARCH_API_PATH = '/eagle-search';
 **This endpoint is therefore PINNED.** It does not follow prod's kill switch: flipping prod will not
 change it, and rolling prod back will not turn it off.
 
+#### `configEndpoint = false` silently drops five config values — transcribe all fifteen
+
+Two lines were not enough, and the symptom took a day to notice: the preview rendered the
+**"This is the prod environment. The content you are viewing is not final and subject to change"**
+banner, on a page serving real production data.
+
+`src/env.js` defines **10** keys. Prod's `/api/config` supplies **15**. The five it never defines —
+`BANNER_COLOUR`, `LOG_LEVEL`, `SHOW_SURVEY_BANNER`, `SURVEY_URL`, and the `KEYCLOAK_*` trio — only
+ever arrive at runtime, so switching the fetch off leaves them `undefined`. At least one has a
+fallback that changes visible behaviour rather than failing loudly
+(`src/app/header/header.component.ts:29`):
+
+```ts
+bannerColour = computed(() => this.configService.config().BANNER_COLOUR ?? 'red');
+showBanner   = computed(() => env === 'local' || (!!env && hasValidColor));
+```
+
+Prod sends `BANNER_COLOUR: ''`, which is falsy and hides the banner. `undefined ?? 'red'` is a valid
+colour, so it shows. `LOG_LEVEL` was likewise sitting at its dev value and the Keycloak trio was
+absent entirely.
+
+**Any build with `configEndpoint = false` must transcribe the whole payload, not the keys you think
+matter.** Fetch `/api/config` from the target environment and diff it key-by-key against the built
+`dist/eagle-public/browser/env.js` before publishing — all 15 must match, with only the deliberate
+difference left over. Corrected 2026-08-21; verified 0 `.env-banner` elements and `caribuu` still
+returning 1 result through `/eagle-search/`.
+
+**Purging Front Door is not instant.** `az afd endpoint purge --content-paths '/*'` took ~20 minutes
+to reach the edge; storage held the corrected `env.js` immediately. Check the origin blob before
+concluding an upload failed.
+
 Publishing needs `Storage Blob Data Contributor` on `eaglepubprodrhj3zycszo6j` —
 `allowSharedKeyAccess: false`, so there is no account-key path and only CI's service principal held
 the role. A user grant at storage-account scope was added for the upload.

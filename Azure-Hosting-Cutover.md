@@ -1,91 +1,111 @@
 # Azure hosting cutover — eagle-public
 
-**Status: NOT STARTED. Needs business approval.** `projects.eao.gov.bc.ca` is served by three
-eagle-public pods in `6cdc9e-prod`. This page is what a four-agent read-only investigation
-(2026-08-21) found about moving that to the Azure Front Door estate — **21 blockers**, several of
-which are invisible from the change itself.
+**Status: APPROVED, not yet executed (2026-08-21).** Business has signed off on moving
+`projects.eao.gov.bc.ca` off the three eagle-public pods in `6cdc9e-prod` and onto the Azure Front
+Door estate. This page is the runbook.
 
 Not to be confused with the [[Search Cutover|Search-Cutover]], which moved the search *backend* and
 is done. This moves who serves the HTML.
+
+> **This page was substantially wrong until 2026-08-21.** A second investigation that day found that
+> most of the blockers listed here had been closed, that two statements would have caused an outage
+> if followed, and that production had moved on from what several repo comments still described.
+> Corrections are marked inline. If you are reading a cached copy, re-read the rollback section.
 
 ## The instrument
 
 ```
 today:  router → route/prod-external → rproxy → location / → http://eagle-public:8080   (pods)
-after:  router → route/prod-external → rproxy → location / → https://eagle-public-prod-….azurefd.net
+after:  router → route/prod-external → rproxy → location / → https://eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net
 ```
 
-DNS never moves; the public hostname keeps resolving to the OpenShift router. Rollback is redeploying
-the previous rproxy tag, with no propagation to wait out. That much is genuinely simple. The rest is
-not.
+DNS never moves. The public hostname keeps resolving to the OpenShift router, `route/prod-external`
+keeps terminating TLS with its own certificate, and no Helm operation in the cutover can touch that
+object. There is no propagation to wait out and no certificate to re-issue.
 
-## Five things that must be true before the flip
+### The hostname, and the typo that hides
 
-### 1. `$web` holds the wrong bundle
+`eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net` — **zone code `a01`**. Azure's documentation
+uses `z01` in its examples and the two test-estate endpoints are `a02`; the code is assigned per
+profile and must be read from Azure, never composed by hand.
 
-It currently holds a hand-built smoke artefact from the search-cutover session
-(`configEndpoint = false`, `SEARCH_API_PATH` frozen in). It is not merely stale — **Azure is serving a
-different build than production**: `main-N4HVSXEQ.js` on Front Door vs `main-R2IVE2DY.js` on the pods.
+A `z01` typo is worse than a broken hostname, because it is not broken. It resolves —
+`150.171.110.146`, via the `*.z01.azurefd.net` Traffic Manager wildcard — completes TLS, and returns
+a 404 page. Since nginx resolves `proxy_pass` once at config load, that 404s every page on the site
+while `/nginx_status` and the readiness probe both stay green.
 
-Republish from CI. **But the asset hashes cannot be made to match, and chasing that is a trap.** The
-workflow's ancestry guard requires all of `origin/develop`, and develop carries dependency bumps the
-production release line does not:
+## What is already done
 
-```
-origin/release/prod-search-no-public124   @angular/core 21.0.8    ← what prod runs
-origin/azure-prod-preview / develop       @angular/core 21.2.20
-```
+Four of the five blockers this page originally listed are closed. Recorded here because the closures
+are not obvious from the diffs.
 
-Different Angular, different bundle, different hash — prod serves `main-R2IVE2DY.js` at 970,003
-bytes against 979,515 locally. What *can* be verified, and is the real check, is that the
-**application source** matches: `git diff origin/release/prod-search-no-public124 <branch> -- src/`
-shows only comments and inert config lines, and `styles-*`, `scripts-*`, `polyfills-*` hashes already
-match production.
+### `$web` holds the right bundle — CLOSED
 
-### 2. The blobs carry no `Cache-Control`, and that breaks rollback
+It no longer holds the hand-built smoke artefact. Run `32506947684` (2026-08-21T17:12Z, commit
+`e06d5839`) published a CI build; `index.html`, `env.js` and `main-B5FTTDT6.js` all carry that run's
+timestamps.
 
-| file | pod sends today | Front Door sends |
+**The asset hashes still do not match the pods, and chasing that is a trap.** `yarn.lock` resolves
+196 packages differently between `v2.7.28` and `azure-prod-preview` (Angular 21.0.8 vs 21.0.9), so
+the bundle hash differs by construction. What matters is that the **application source** matches:
+`git diff v2.7.28 origin/azure-prod-preview -- src/` is two files, and every hunk is comment prose or
+the two vestigial `PREVIEW_GATE*` globals that nothing reads. No feature ships and none is withdrawn.
+Treat the flip as a release of a different build, not as a copy of the running one.
+
+### The blobs carry correct `Cache-Control` — CLOSED
+
+| file | pod sends | Front Door sends |
 |---|---|---|
-| `index.html`, `env.js` | `no-cache, no-store, must-revalidate` | **nothing** |
-| `*-[hash].js` / `.css` | `max-age=31536000, public, immutable` | **nothing** |
+| `index.html`, `env.js` | `no-cache, no-store, must-revalidate` | `no-cache, no-store, must-revalidate` |
+| `*-[hash].js` / `.css` | `max-age=31536000, public, immutable` | `public, max-age=31536000, immutable` |
 
-Two regressions at once. The shell becomes eligible for browser heuristic caching, so a deploy can
-strand users on a stale shell with stale runtime config — and **a rollback would not reach browsers
-that already cached the Azure index**. Separately, year-long immutable asset caching is lost, so every
-visit revalidates every bundle.
+Measured on the live endpoint. AFD reports `x-cache: PRIVATE_NOSTORE` on the shell and
+`x-cache: TCP_HIT` on hashed bundles.
 
 **CORRECTION, 2026-08-21.** An earlier version of this page called the workflow's `$nostore` batch a
 live bug. That was wrong, and the mistake is instructive. The headers were stripped by a **hand
-`az storage blob upload-batch` of a smoke bundle at 01:21:35Z** that passed no
-`--content-cache-control`. Evidence: 46 of 48 blobs carry that timestamp and `cacheControl: None`;
-the only two with headers are CI blobs from 08-17 — and both are `main-*.js`, an `$immutable`-class
-file whose content-hashed name the hand upload did not reuse. That coincidence is the whole reason it
-looked like `$immutable` landed and `$nostore` did not. The last CI run's log shows the `$nostore`
-batch uploading `1/1: "index.html"` and succeeding.
+`az storage blob upload-batch` of a smoke bundle** that passed no `--content-cache-control`.
+`az storage blob upload-batch` exits 0 when a file fails its precondition, and nothing read the
+result back, so a silent header loss looked like a workflow defect for a day. The workflow now
+asserts Cache-Control by querying the **blob** afterwards, which no cache can answer for. Any manual
+upload to `$web` must pass `--content-cache-control` or it silently undoes this.
 
-**The real lesson is not about the batch.** `az storage blob upload-batch` exits 0 when a file fails
-its precondition, and nothing read the result back, so a silent header loss looked like a workflow
-defect for a day. The workflow now asserts Cache-Control by querying the **blob** afterwards, which
-no cache can answer for. Any manual upload to `$web` must pass `--content-cache-control` or it
-silently undoes this.
+### `location /public` and `location /lib` — CLOSED, by deletion
 
-### 3. `location /public` will white-screen
+Both blocks are gone as of eao-nginx commit `5971894` (PR #36). All three paths returned a
+byte-identical Angular shell (md5 `0f0e86926b29`, measured on prod), so they now reach `location /`
+instead — same upstream, same URI, same response body. One behaviour change, **in dev and test
+only**: `/lib` was anonymously reachable because the old block carried no `${HTTP_BASIC}`, and it now
+inherits `location /`'s basic auth. Production has basic auth disabled, so nothing changes there.
 
-`NGINX__EPIC__PROXY__PUBLIC` still points at `http://eagle-public:8080`. Changing `ROOT` alone leaves
-that block serving from a pod whose assets now come from Azure. Decide its fate — repoint or delete —
-**in the same change**. Same question for `location /lib`.
+### The nginx work is merged — CLOSED, but see the gap below
 
-### 4. The nginx work exists but the branch is stale
+`origin/feat/root-external-https-upstream` was rebased and merged as `5971894`. `master` is now
+`v2.7.12` plus that one commit.
 
-`origin/feat/root-external-https-upstream` carries the right directives for `/` and `/lib`, but is
-**5 commits behind master and its values-file diff reverts merged work**. Rebase and keep only the
-`conf.d/server.conf.tmpl` hunks.
+### Security headers do not regress — CLOSED
 
-### 5. Security headers regress at the instant of the flip
+They do stop coming from the pod's nginx (`eagle-public/Dockerfile`) and start coming from the Front
+Door `securityheaders` rule, but the values were reconciled. Measured header-for-header, the only
+difference is that the AFD policy **adds** `base-uri 'self'`, which the pod policy lacks. That is a
+tightening, and it is compatible with `index.html`'s `<base href="/">`. `frame-ancestors 'none'` and
+`X-Frame-Options: DENY` are unchanged, so nothing that frames the site today breaks.
 
-They stop coming from the pod's nginx (`eagle-public/Dockerfile`) and start coming from the Front Door
-`securityheaders` rule. **Permissions-Policy loses 4 of its 7 directives, and CSP gains
-`https://unpkg.com` in `connect-src`.** Edit the rule to the pod's values *before* the flip.
+Worth naming in the change record anyway: the header's *owner* changes even though its value barely
+does.
+
+## The gap that is still open
+
+**No released tag contains `5971894`.** `git tag --contains 5971894` is empty, and
+`deploy-to-prod.yaml` only accepts `vN.N.N`. Repointing `ROOT` on the currently-deployed `v2.7.12`
+image would:
+
+- open the HTTPS upstream **with no SNI** — Front Door answers with a `*.azureedge.net` certificate,
+  which passes only because `proxy_ssl_verify` is also off; and
+- leave `location /public` proxying to `NGINX__EPIC__PROXY__PUBLIC` (the OpenShift pod, which the
+  cutover does not repoint), serving two different shells with mismatched asset hashes on one site.
+
+So `v2.7.13` must be cut from `master` and deployed **before** the values change, not with it.
 
 ## The nginx directives, and why they are a set
 
@@ -102,15 +122,16 @@ location / {
 
 Measured on nginx 1.27-alpine, the version prod runs: `verify on` at nginx's **default depth of 1**
 → **502**, `upstream SSL certificate verify error (19: self-signed certificate in certificate
-chain)`. Depth 3 → 200.
+chain)`. Depth 3 → 200. Verification stays off at cutover; turning it on is its own change.
 
-It returns 200 today without SNI only because `proxy_ssl_verify` is also off, so nobody checks the
-mismatched name. That stops being true the day verification is enabled or a custom domain is attached.
+`ROOT` must be `https://`. The AFD route has `httpsRedirect` enabled, so an `http://` value would
+emit a 307 to the azurefd hostname that reaches the browser and takes the public off
+`projects.eao.gov.bc.ca` entirely.
 
 ### Never set `Host $host`
 
 Nothing sets a `Host` header today, so nginx sends `$proxy_host` — the AFD hostname, which is what
-Front Door requires. Measured:
+Front Door routes on. Measured:
 
 ```
 Host: projects.eao.gov.bc.ca            → 421 Misdirected Request
@@ -119,66 +140,138 @@ Host: eagle-public-prod-….azurefd.net   → 200
 
 `proxy_set_header Host $host` is the reflex fix someone applies during an incident, and it is a
 guaranteed outage. It only becomes correct once `projects.eao.gov.bc.ca` is attached to the endpoint
-as a custom domain.
+as a custom domain. **A 421 during the window means someone did this.**
 
 ## The risk with no fix, only a runbook
 
 **nginx resolves the upstream name once, at config load.** There is no `resolver` anywhere, and
 `proxy_pass` holds a literal name rather than a variable, so nginx never re-resolves. The Front Door
-hostname sits behind Azure Traffic Manager on a **10-second TTL**:
-
-```
-eagle-public-prod-….azurefd.net.  34  CNAME  mr-a01.tm-azurefd.net.
-mr-a01.tm-azurefd.net.            10  A      150.171.110.145
-```
+hostname sits behind Azure Traffic Manager on a **10-second TTL**.
 
 If that address moves, **the entire public site 502s** — not one endpoint — with no self-healing.
-Neither `/nginx_status` nor the readiness probe notices, because rproxy itself is healthy. Recovery is
-`oc rollout restart deploy/rproxy`.
+Neither `/nginx_status` nor the readiness probe notices, because rproxy itself is healthy. Recovery
+is `oc rollout restart deploy/rproxy`.
 
-Two consequences of the same root:
+The host also has an **AAAA record** the cluster cannot reach, and nginx round-robins every address
+resolved at startup, so expect `connect() to [2603:…]:443 failed (101: Network unreachable)` in the
+error log, each retried to v4. Noise, not an outage.
 
-- The host also has an **AAAA record**, and nginx round-robins every address resolved at startup, so
-  some requests attempt IPv6 the cluster may not reach — observed as
-  `connect() to [2603:…]:443 failed (101: Network unreachable)`, retried to v4. Confirm IPv6 egress
-  from an rproxy pod before the window.
-- **`proxy_cache globalcache` on that block becomes dead weight.** Front Door sends no
-  `Cache-Control`, so nginx caches nothing — and there is no `proxy_cache_use_stale` safety net,
-  unlike `location = /api/config`, which was given one deliberately.
+**CORRECTION, 2026-08-21.** This page previously claimed `proxy_cache globalcache` on that block
+"becomes dead weight" because "Front Door sends no Cache-Control". Both halves are now false. AFD
+delegates caching to the origin, the origin sets headers correctly (see the table above), and nginx
+has no `proxy_cache_valid` — so nginx caches exactly what the origin marks cacheable and refuses the
+`no-store` shell. Staleness window for `index.html` after a deploy: **zero, at both layers**. Nobody
+needs to purge nginx.
 
-**Nothing currently detects this failure.** Put an external synthetic check on
-`https://projects.eao.gov.bc.ca/` that matches *content*, not just status, before the flip.
+### Nothing detects any of this
+
+Both rproxy probes hit `/nginx_status`, which is `stub_status on` and never touches an upstream.
+There is no ServiceMonitor, no synthetic check and no uptime monitor in either repository or the
+Azure subscription. The cutover creates a whole-site outage mode whose only current detection is a
+member of the public phoning in.
+
+The fix was written and then reverted as premature (`c4d6dd10`, `azure/modules/availability.bicep`,
+175 lines) — reasoning that is now spent. Restore it, point it at the **public** hostname so it
+records a pre-cutover baseline, and match on *content*, not just status. Note it cannot ship through
+CI until the infra workflow's RBAC is fixed (below).
+
+## Things that appear in no other document
+
+- **No upstream keepalive.** `location /` never sets `proxy_http_version 1.1` and there is no
+  keepalive pool. This costs nothing today against a plaintext ClusterIP; against an HTTPS origin it
+  becomes a full TLS handshake per request, per asset, per user.
+- **Capacity inverts.** The static-asset path moves off an autoscaled 3–6 pod deployment onto two
+  fixed 250m-CPU proxies with `autoscaling.enabled: false` and no PodDisruptionBudget — while adding
+  the handshake above. No metrics are scraped from rproxy, so there is no baseline. This is the most
+  likely day-one surprise.
+- **`assets/*` ships `no-cache`** (3.2 MB, not content-hashed because `angular.json` sets
+  `outputHashing: 'bundles'`), so neither AFD nor nginx caches it and every request traverses to
+  Azure. Latency and egress, not correctness.
+- **Angular routes containing a dot return 404.** The AFD `spafallback` rule is extension-keyed
+  (`UrlFileExtension LessThanOrEqual 0`), so a dotted path gets no rewrite. The page still boots —
+  only the status differs — but it breaks crawlers, SEO, and any status-only uptime check.
+- **`www.projects.eao.gov.bc.ca`** has its own certificate-bearing Route to rproxy and follows the
+  flip automatically. It appears in no plan, no values file and no verification list.
+- **The OpenShift `Deploy to Prod` pipeline stays runnable** afterwards, gated by nobody, and will
+  produce a green run that changes nothing a user sees. Meanwhile the pipeline that *does* matter is
+  gated on one named reviewer and has no button — `deploy-azure-prod.yaml` has no `workflow_dispatch`
+  by design, so an empty commit is how you re-run it.
+- **The infra workflow cannot preview or apply.** `deploy-azure-infra-prod.yaml` fails on every push
+  with `AuthorizationFailed`; the CI identity has no resource-group-scoped role at all. The estate
+  was hand-built, so this blocks drift detection and the availability test, not the cutover.
 
 ## Sequence
 
-1. Rebase `azure-prod-preview` onto the release line so CI publishes a bundle matching prod. Its
-   ancestry guard currently **fails** — merge `origin/develop` **into** the branch, never the reverse.
-2. Publish via CI; fix the `$nostore` cache-header batch; verify `env.js` has `configEndpoint = true`,
-   no baked `SEARCH_API_PATH`, and matching asset hashes.
-3. Fix the Front Door `securityheaders` rule to the pod's header values.
-4. Add blob publish + `az afd endpoint purge` to the deploy workflow — **no pipeline does either
-   today**, so updating the blob alone does not publish. *(Done and proven end-to-end on
-   2026-08-21: run 32506947684, purge and smoke both green.)*
+1. **Cut eao-nginx `v2.7.13` from `master` with `ROOT` unchanged.** Deploy test, then prod. This
+   lands `5971894` while `root` still points at the in-cluster Service, so every `proxy_ssl_*`
+   directive stays inert and hosting does not move. Keeping it separate makes the flip a one-line
+   diff and makes any `v2.7.13` misbehaviour unambiguous.
 
-   **The CI identity needs `CDN Profile Contributor`, not `CDN Endpoint Contributor`.** The latter
-   grants `Microsoft.Cdn/profiles/endpoints/*` — *classic* CDN. Front Door Standard purges through
-   `Microsoft.Cdn/profiles/afdEndpoints/purge/action`, a different resource type, so that role fails
-   at **any** scope and the error says only `AuthorizationFailed` over the endpoint's resource ID.
-   That message reads like a scope problem and is not one: re-granting the same role at profile
-   scope fails identically. No built-in role is narrower for an AFD purge, so scope the profile
-   contributor assignment to the single profile. Grant on `eagle-edge-prod` is
-   `6f95d867-6959-4205-87fd-c05de9f2ddea`.
-5. Cut eao-nginx `v2.7.13` from the rebased branch with `ROOT` and `PUBLIC` both resolved. Test first.
-6. Delete the `api-passthrough` route and `og-eagle-backend` origin group — dead config afterwards,
-   and it stops a 120s health probe pointed at prod.
+   Do **not** clean up `HTTP_BASIC2`, `USERNAME2`, `PASSWORD2` or `NGINX__EPIC__PROXY__PUBLIC` from
+   `deployment.yaml`. Every tag `v2.7.7`–`v2.7.12` still expands them, and envsubst leaves an unset
+   variable literal, which nginx rejects with `[emerg] unexpected "}"`. They are what keeps rollback
+   possible.
+
+2. **Restore the availability test and deploy it against the public hostname**, so the baseline is
+   recorded on the OpenShift path. Blocked on the infra RBAC grant, or run the deployment by hand.
+
+3. **Rehearse on test.** Point test's `nginx.epic.proxy.root` at an Azure origin and exercise the
+   full surface. Test's rproxy has `httpBasic.enabled: true`, so the rehearsal is not publicly
+   reachable.
+
+   Caveat: the test estate's bundle bakes **absolute** `API_PATH` / `SEARCH_API_PATH` /
+   `ANALYTICS_API_URL`, so pointing at it as-is rehearses the plumbing but never exercises
+   `/api/config`, relative `/api`, or the CSP's `connect-src 'self'` — the three things the prod
+   design rests on. Publish a prod-shaped bundle to the test estate first, or point test's root at
+   the prod endpoint.
+
+4. **Republish the prod bundle from CI** and confirm the origin headers. `deploy-azure-prod.yaml` has
+   no `workflow_dispatch`, so an empty commit to `azure-prod-preview` is the trigger. The AFD purge
+   is asynchronous — the command returning is not the purge completing — and the smoke test budgets
+   20 minutes for the edge to catch up.
+
+5. **The flip.** Change `nginx.epic.proxy.root` in `helm/rproxy/values-prod.yaml` to
+   `https://eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net` (no trailing path), merge to
+   `master`, run eao-nginx **Deploy to Prod** at `v2.7.13`.
+
+6. **Hold.** Do not touch the eagle-public Deployment and do not delete the OpenShift pipeline yet.
 
 ## Verification
 
 - `curl -sI https://projects.eao.gov.bc.ca/` → 200 **carrying `x-azure-ref`**, and not a 301.
 - `index.html` returns `no-store`; a hashed asset returns `immutable`.
-- `/api/config` still 200 from eagle-api; `check-frontend.py --expect eagle-search` still passes.
+- `/api/config` still 200 from eagle-api, still 15 keys.
 - Deep links load. SPA fallback moves from nginx `try_files` to Front Door's extension-keyed
-  `spafallback` rule — **an Angular route containing a dot is the shape most likely to differ.**
-- `/admin/`, `/public`, `/lib` and the TLS certificate all unchanged.
-- **Rollback:** redeploy `v2.7.12`. The pods keep running throughout; do not scale them down until the
-  Azure path has held for weeks.
+  `spafallback` rule — **an Angular route containing a dot is the shape most likely to differ**, and
+  will return 404 on a page that renders.
+- `/admin/`, `/api/`, `/eagle-search/` and the TLS certificate all unchanged. `/public` and `/lib` no
+  longer exist as separate blocks — they resolve through `location /` and return the same body.
+- `www.projects.eao.gov.bc.ca` behaves identically. It follows the flip automatically and is easy to
+  forget.
+
+## Rollback
+
+**CORRECTION, 2026-08-21. The rollback this page previously documented does not work.** It said
+"redeploy `v2.7.12`". The deploy job's `actions/checkout` step has **no `ref:`**, so the Helm *chart*
+renders from `master` HEAD while `--set image.tag=prod` selects the tagged *image*. Redeploying an
+older tag therefore rolls the image back and **leaves the Front Door value in place** — which is the
+one combination that is actively broken: an HTTPS upstream with no SNI, and `location /public`
+resurrected pointing at the pods.
+
+Correct rollback, fastest first:
+
+1. **`oc set env deploy/rproxy NGINX__EPIC__PROXY__ROOT=http://eagle-public:8080 -n 6cdc9e-prod`.**
+   It is a plain env var sourced from values — not a ConfigMap, not a Secret — with 2 replicas and a
+   surge-first rolling update, so this is **30–60 seconds** and needs no CI, no GitHub and no Azure.
+   Blast radius is one field affecting `location /`; every other block keeps its in-cluster upstream.
+
+   Its cost is Helm drift: the next `helm upgrade` from **any** rproxy deploy, even an unrelated
+   eguide password change, silently re-applies the Front Door value. Revert `values-prod.yaml` on
+   `master` in the same window.
+
+2. **`helm rollback rproxy <previous revision>`** — 2–3 minutes, 10 revisions retained. Works
+   cleanly for this release, but its blast radius is the whole release, not just `ROOT`.
+
+The pods keep running throughout. **Do not scale down `deploy/eagle-public`** until the Azure path
+has held for weeks — the env-var rollback only works while that Service has endpoints, and scaling to
+zero turns 30 seconds into a rebuild.

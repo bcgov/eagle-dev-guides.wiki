@@ -42,13 +42,16 @@ graph LR
 ```
 
 **Key points**:
-- In **dev**, config is served by eagle-api from a MongoDB document. In **test** and **prod**, nginx still serves it from the mounted ConfigMap
-- Instant updates in test and prod: `oc edit configmap rproxy-config` → immediate effect. Dev propagates in up to ~2 min
+- **All three environments** are now served by eagle-api from a MongoDB document. Dev cut over first, test followed with rproxy `v2.7.11`, and prod followed on 2026-08-20 with `v2.7.12`
+- The `rproxy-config` ConfigMap is still rendered and mounted in every environment, but it is **inert** — `oc edit configmap rproxy-config` no longer changes what any environment serves. It is kept so that rolling the image back to a pre-`v2.7.11` tag still has something to serve
+- Propagation is up to ~2 min everywhere: eagle-api serves `max-age=60`, honoured twice — once by rproxy's `proxy_cache` and again by the browser
 - Single source of truth across all frontends
 
 ### Database-backed config (dev)
 
-**Dev is cut over.** eagle-api serves `/api/config` from a single MongoDB document (`_schemaName: 'Config'`), so a config change there is a document edit rather than a Helm deploy. Test and prod still answer from the rproxy ConfigMap and get their own cutover after dev soaks.
+**Every environment is cut over.** eagle-api serves `/api/config` from a single MongoDB document (`_schemaName: 'Config'`), so a config change is a document edit rather than a Helm deploy. Dev went first, test followed with rproxy `v2.7.11`, prod on 2026-08-20 with `v2.7.12`. The section heading below says "dev" for historical reasons; the mechanism it describes is now how all three work.
+
+**The ordering constraint that governed the prod move is now historical, and it was honoured:** the ConfigMap copy goes inert only once eagle-api is on `v2.10.63+` **and** the rproxy image is on `v2.7.11+`, and the rproxy image must never lead eagle-api — deploy rproxy first and `/api/config` 404s until eagle-api catches up, which white-screens eagle-admin. eagle-api reached `v2.10.65` before the rproxy `v2.7.12` deploy.
 
 **Seed the document before removing the nginx block, in that order.** `eao-nginx/conf.d/server.conf.tmpl` declared `location = /api/config` — an *exact* match, which takes priority over the `location /api` proxy block and made the eagle-api route unreachable through rproxy. Remove that block before the document exists and `/api/config` answers 404, which **fails eagle-admin's boot** — the console white-screens with an alert sentence rather than falling back. The gate between the two steps is to **diff the seeded document against the live ConfigMap** for the retained keys; a delta there is a silent behaviour change waiting to happen.
 
@@ -65,7 +68,7 @@ oc tag rproxy:<prev> rproxy:dev -n 6cdc9e-tools
 
 The ConfigMap and its mount stay in place for one full release so that rollback still has something to serve.
 
-Three ConfigMap keys are deliberately **not** carried over: `API_LOCATION` (the frontend bootstraps from it, so a served value fights the one baked into `env.js`), `KEYCLOAK_CLIENT_ID` (eagle-admin overrides it locally and eagle-public has no Keycloak), and `ENGAGE_API_URL` (no consumer in either frontend).
+**Four** ConfigMap keys are deliberately **not** carried over: `API_LOCATION` (the frontend bootstraps from it, so a served value fights the one baked into `env.js`), `KEYCLOAK_CLIENT_ID` (eagle-admin overrides it locally and eagle-public has no Keycloak), `ENGAGE_API_URL` (no consumer in either frontend), and `TYPESENSE_ENABLED` (Typesense is retired). The ConfigMap holds 18 keys; the payload eagle-api serves holds 15 — 18 minus those four, plus `SEARCH_API_PATH`. Verified in production since 2026-08-20 with no frontend regression.
 
 ---
 
@@ -298,7 +301,7 @@ The Dockerfile changes `configEndpoint` to `true` at build time:
 RUN sed -i 's/configEndpoint = false/configEndpoint = true/' src/env.js
 ```
 
-When `configEndpoint = true`, `ConfigService.init()` awaits a fetch to `/api/config` and merges the response over env.js defaults — see [ConfigService Pattern](#configservice-pattern) for why it blocks bootstrap. In dev, eagle-api answers that request from MongoDB; in test and prod, nginx still answers it from the ConfigMap.
+When `configEndpoint = true`, `ConfigService.init()` awaits a fetch to `/api/config` and merges the response over env.js defaults — see [ConfigService Pattern](#configservice-pattern) for why it blocks bootstrap. eagle-api answers that request from MongoDB in **all three** environments as of 2026-08-20.
 
 ---
 

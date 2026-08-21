@@ -9,9 +9,22 @@ Repo: [digitalspace/eagle-search](https://github.com/digitalspace/eagle-search) 
 
 - **Test** — `eagle-search-api-test` querying `eagle-search-test`. `SEARCH_API_PATH=/eagle-search`
   is set, so eagle-public on OpenShift test genuinely searches through it, from `develop`.
-- **Prod** — `eagle-search-api-prod` querying **`demi-search-prod`**: 368 projects, 62,474 documents
-  and all 1,128,733 chunks. `SEARCH_API_PATH` is still empty in prod, so eagle-api/Mongo continues to
-  serve public search — the estate is indexed and dark.
+- **Prod** — `eagle-search-api-prod` querying **`demi-search-prod`**. `SEARCH_API_PATH` is
+  **`/eagle-search`** as of the eao-nginx `v2.7.12` prod deploy on 2026-08-20, so public search on
+  `projects.eao.gov.bc.ca` runs through Azure AI Search. The estate is live, not dark.
+
+  **The path is also open anonymously**, and that was not the intent.
+  `GET https://projects.eao.gov.bc.ca/eagle-search/search?dataset=DocumentChunk` returns 200 with
+  document full-text snippets and each row's `read[]` role grants, with no credential. Two of the
+  four preconditions `eao-nginx/helm/rproxy/values-prod.yaml` requires were never met: `#17` is
+  merged but **no prod API deploy workflow exists** to have shipped it, and `check-acl.js --diff`
+  has never exited 0 against prod (one recorded run, exit 2, case 7 blocking). Closing it is one
+  line — set `nginx.epic.proxy.search: ""` so the `http://localhost:9999` sentinel renders and the
+  block 502s rather than proxying.
+
+  Live counts measured 2026-08-21 through rproxy: **358 projects, 61,582 documents, 1,128,576
+  chunks** — 10 projects and 892 documents short of the 368 / 62,474 recorded at reindex time. The
+  discrepancy is unreconciled; one of the two figures is wrong and nothing written down says which.
 
 ## Why it is shaped this way
 

@@ -14,9 +14,13 @@ unchanged and same-origin. Verified immediately after: all six paths 200, deep l
 
 - **Rollback is `oc set env`, not a tag redeploy** — see the Rollback section, which was wrong on
   this page until 2026-08-21.
-- **Nothing watches the site.** The whole-site 502 mode described below has no detection. The
-  availability test is merged (eagle-public #801) and blocked on an Azure grant. Until that lands,
-  the only monitor is a member of the public phoning in.
+- **The site is now watched, but nothing is alerted.** The whole-site 502 mode described below went
+  undetected from the flip until 2026-08-22, when the availability test was finally deployed by hand.
+  It probes `https://projects.eao.gov.bc.ca/` every 300 seconds from five North American locations
+  and fails when the response body does not contain `<app-root>`. There is deliberately **no action
+  group and no metric alert** — `availabilityAlertEmail` is empty — so results are recorded and
+  nobody is told. Turning alerting on is one repository variable and one redeploy; see
+  [[Availability monitoring]] below.
 
 Not to be confused with the [[Search Cutover|Search-Cutover]], which moved the search *backend* and
 is done. This moves who serves the HTML.
@@ -210,9 +214,13 @@ CI until the infra workflow's RBAC is fixed (below).
   produce a green run that changes nothing a user sees. Meanwhile the pipeline that *does* matter is
   gated on one named reviewer and has no button — `deploy-azure-prod.yaml` has no `workflow_dispatch`
   by design, so an empty commit is how you re-run it.
-- **The infra workflow cannot preview or apply.** `deploy-azure-infra-prod.yaml` fails on every push
-  with `AuthorizationFailed`; the CI identity has no resource-group-scoped role at all. The estate
-  was hand-built, so this blocks drift detection and the availability test, not the cutover.
+- **The infra workflow cannot preview or apply, and the obvious fix does not exist.**
+  `deploy-azure-infra-prod.yaml` fails on every push with `AuthorizationFailed`; the CI identity has
+  no resource-group-scoped role at all. Granting it Contributor is not possible: an ABAC condition on
+  the `c4b0a8` management group's Owner assignment denies assigning six role-definition GUIDs by
+  name — Owner, Contributor, User Access Administrator, RBAC Administrator and two custom roles. That
+  is a landing-zone guardrail against privilege escalation, measured 2026-08-22. See
+  [[Availability monitoring]] for what to do instead.
 
 ## Sequence
 
@@ -228,6 +236,8 @@ CI until the infra workflow's RBAC is fixed (below).
 
 2. **Restore the availability test and deploy it against the public hostname**, so the baseline is
    recorded on the OpenShift path. Blocked on the infra RBAC grant, or run the deployment by hand.
+   *This did not happen before the flip.* It was deployed by hand on 2026-08-22, so no pre-cutover
+   baseline exists and the first recorded data is already Front Door serving the site.
 
 3. **Rehearse on test.** Point test's `nginx.epic.proxy.root` at an Azure origin and exercise the
    full surface. Test's rproxy has `httpBasic.enabled: true`, so the rehearsal is not publicly
@@ -262,9 +272,9 @@ CI until the infra workflow's RBAC is fixed (below).
   image can roll while Helm never applies. It was benign here only because `git diff v2.7.13
   v2.7.14` touches nothing the image contains — values and workflow only. Check that before
   assuming a failed deploy left nothing behind.
-- Steps 2, 3 and 4 were NOT done. The availability test is unshipped, there was no test-side
-  rehearsal, and the bundle live on `$web` is the one from run `32506947684` rather than a fresh
-  republish.
+- Steps 2, 3 and 4 were NOT done at the time. There was no test-side rehearsal, and the bundle live
+  on `$web` is still the one from run `32506947684` rather than a fresh republish. The availability
+  test was shipped the following day — see [[Availability monitoring]].
 
 ### The flash on first load is not Front Door
 

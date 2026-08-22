@@ -20,7 +20,7 @@ unchanged and same-origin. Verified immediately after: all six paths 200, deep l
   and fails when the response body does not contain `<app-root>`. There is deliberately **no action
   group and no metric alert** — `availabilityAlertEmail` is empty — so results are recorded and
   nobody is told. Turning alerting on is one repository variable and one redeploy; see
-  [[Availability monitoring]] below.
+  the **Availability monitoring** section below.
 
 Not to be confused with the [[Search Cutover|Search-Cutover]], which moved the search *backend* and
 is done. This moves who serves the HTML.
@@ -220,7 +220,7 @@ CI until the infra workflow's RBAC is fixed (below).
   the `c4b0a8` management group's Owner assignment denies assigning six role-definition GUIDs by
   name — Owner, Contributor, User Access Administrator, RBAC Administrator and two custom roles. That
   is a landing-zone guardrail against privilege escalation, measured 2026-08-22. See
-  [[Availability monitoring]] for what to do instead.
+  **Availability monitoring** below for what to do instead.
 
 ## Sequence
 
@@ -274,7 +274,7 @@ CI until the infra workflow's RBAC is fixed (below).
   assuming a failed deploy left nothing behind.
 - Steps 2, 3 and 4 were NOT done at the time. There was no test-side rehearsal, and the bundle live
   on `$web` is still the one from run `32506947684` rather than a fresh republish. The availability
-  test was shipped the following day — see [[Availability monitoring]].
+  test was shipped the following day — see **Availability monitoring** below.
 
 ### The flash on first load is not Front Door
 
@@ -303,6 +303,75 @@ which is a font swap rather than a blank screen.
   longer exist as separate blocks — they resolve through `location /` and return the same body.
 - `www.projects.eao.gov.bc.ca` behaves identically. It follows the flip automatically and is easy to
   forget.
+
+## Availability monitoring
+
+Deployed 2026-08-22, by hand, one day after the flip. Nothing watched the site in between.
+
+**What it is.** `azure/modules/availability.bicep` in `bcgov/eagle-public` creates three resources in
+`rg-eagle-public-prod`: a Log Analytics workspace (`eagle-public-logs-prod`), a workspace-based
+Application Insights component (`eagle-public-insights-prod`), and a standard availability test
+(`eagle-public-availability-prod`). The test issues one HTTP GET to
+`https://projects.eao.gov.bc.ca/` every 300 seconds from five North American probe locations — there
+is no Canadian location, so West US is the closest — and fails when the response body does not
+contain `<app-root>`.
+
+**Why the content check and not a status check.** rproxy answers even when its upstream is gone. A
+status-only check passes while the site is unusable, which is precisely the failure mode the cutover
+created. The target is the public hostname rather than the `*.azurefd.net` endpoint for the same
+reason: checking the endpoint would pass while the name users type was broken.
+
+**What it honestly proves.** The shell was served from a working origin through a working edge. It
+runs no JavaScript, so it does not prove the application boots, that `/api/config` resolved, or that
+any data rendered. That is still the difference between "the site is gone" and "the site is up".
+
+**Alerting is OFF, deliberately.** `availabilityAlertEmail` is empty, and the module's
+`if (!empty(alertEmail))` guards drop the action group and the metric alert, so results are recorded
+and nobody is notified. This is a supported state, not a broken deploy — but it means an empty
+availability blade is the only symptom of anything going wrong with the test itself. To turn
+alerting on:
+
+    gh variable set AVAILABILITY_ALERT_EMAIL --repo bcgov/eagle-public --body '<address>'
+
+then redeploy. A shared mailbox beats a personal address for a severity-1 alert.
+
+**Public ingestion had to be opened first.** The component shipped with
+`publicNetworkAccessForIngestion: 'Disabled'`, written to prevent surprise telemetry. That setting
+admits only networks joined to an Azure Monitor Private Link Scope, and there is no AMPLS here — so
+it blocked the availability probe fleet, which writes over the public internet, and it would have
+failed silently. Flipped to `'Enabled'` in eagle-public `93f79da2`; results appeared within five
+minutes.
+
+**It has been proven able to go red.** Green checks that have never failed prove nothing. The
+`ContentMatch` was PUT to a string the page does not contain; all five locations failed within eight
+seconds with `The required text '...' did not appear in the response.`, and re-running
+`az deployment group create` restored them to passing. Restore from the template, never by hand-
+PATCHing the value back — the template is the source of truth.
+
+**Deploying and previewing it.** CI cannot. `deploy-azure-infra-prod.yaml` fails on every push with
+`AuthorizationFailed`, because the CI identity holds only resource-scoped grants and
+`az deployment group what-if` needs `Microsoft.Resources/deployments/whatIf/action` at group scope.
+Contributor cannot be granted to fix that — see the ABAC condition described above. The honest fix is
+a custom role carrying `*/read` plus that one action, scoped to the group;
+`Microsoft.Authorization/roleDefinitions/write` is not on the deny-list, so it is creatable today.
+Until it exists, run the preview and the apply by hand:
+
+    az deployment group what-if -g rg-eagle-public-prod \
+      -f azure/main.publicprod.bicep -p azure/main.publicprod.bicepparam
+    az deployment group create -g rg-eagle-public-prod \
+      -f azure/main.publicprod.bicep -p azure/main.publicprod.bicepparam
+
+**One `Modify` in that what-if is an artifact, and it lands on the live site's origin.**
+`originGroups/og-eagle-public/origins/storage` always reports `hostName` and `originHostHeader`
+changing to an unevaluated `[replace(replace(reference(...)))]` expression. What-if cannot resolve a
+runtime `reference()`. The real value is `eaglepubprodrhj3zycszo6j.z9.web.core.windows.net` and it
+does not change. Expect it every time — and do not let it train anyone to skim the delta.
+
+**What still has no detection.** Both rproxy probes hit `/nginx_status`, which never touches an
+upstream, so OpenShift still notices nothing when the site is down. That is by design: a readiness
+probe that reached through to Front Door would make rproxy unready during a Front Door outage,
+taking `/api`, `/admin/` and `/eagle-search/` down with the frontend. Watching from outside is the
+right place for this check.
 
 ## Rollback
 

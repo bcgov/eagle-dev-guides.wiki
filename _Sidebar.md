@@ -10,6 +10,7 @@
 * [[Reverse Proxy|Reverse-Proxy-Configuration]]
 * [[Rollback Procedures|Rollback-Procedures]]
 * [[Search Cutover|Search-Cutover]] — done 2026-08-21
+* [[Eagle Search Archive|Eagle-Search-Archive]] — repo archived 2026-08-25
 * [[Azure Migration Strategy|Azure-Migration-Strategy]]
 * [[Azure Hosting Cutover|Azure-Hosting-Cutover]] — awaiting sign-off
 

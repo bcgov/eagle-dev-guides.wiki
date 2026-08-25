@@ -4,6 +4,9 @@
 **eagle-search against DEMI's index** (`demi-search-prod`). Rollback is one Mongo field and ~40
 seconds — see *Rolling back*.
 
+**The `eagle-search` repo is archived** (2026-08-25) — its scripts and estate facts are preserved in
+[[Eagle Search Archive|Eagle-Search-Archive]]; the tool paths cited below are historical.
+
 What this tracks: moving EPIC's search onto **DEMI's Azure AI Search**, with `eagle-search` as the
 query and ingest layer, and DEMI supplying the extracted document text. For how search works today
 see [[Eagle Search|Eagle-Search]]; this page is the state of the move.
@@ -283,7 +286,8 @@ dropped, or a developer would have had neither route to search.
 
 Neither the eao-nginx nor the eagle-search infrastructure change takes effect on merge: `Deploy to
 Test` is dispatch-only, and the CORS change needs `./scripts/deploy-infra.sh test` — the guarded path
-that reads `INGEST_KEY` back from OpenShift instead of blanking it.
+that reads `INGEST_KEY` back from OpenShift instead of blanking it. (That script is archived with
+eagle-search; the infra deploy path is now `eagle-edge/scripts/deploy-infra.sh`.)
 
 ## Typesense — what is left
 
@@ -454,7 +458,8 @@ independently rather than trusted — an anonymous search for the marker, the pr
 id all return zero rows, and the control chunk sat under a *public* parent, so it would have shown up
 had the delete failed.
 
-Cases 8 and 9 are excluded from the exit code (`check-acl.js:588`) so that exit 0 stays reachable —
+Cases 8 and 9 are excluded from the exit code (`check-acl.js:588` — archived; the gate is now
+`eagle-demi/src/scripts/probe-acl.js`) so that exit 0 stays reachable —
 they cannot be done anonymously. **Both have now been run by hand; see below. The suite is 9 of 9.**
 
 **eao-nginx `v2.7.11` was the wrong tag for prod, and this is the trap to remember.** The prod search
@@ -486,10 +491,12 @@ rather than assumed — eagle-admin preserves `KEYCLOAK_CLIENT_ID` from its own 
 reads `API_LOCATION` directly; the other two have no consumer in either frontend at any deployed
 version. Prod's payload will lose the same four at the rproxy deploy.
 
-The two gates now live in `eagle-search/scripts/`: `check-acl.js` for the service, and
+The two gates lived in `eagle-search/scripts/`: `check-acl.js` for the service, and
 `check-frontend.py`, which drives a deployed eagle-public in a real browser and fails if the
 `AZURE_DATASETS` three go anywhere but `--expect`. `--expect eagle-api` is the pre-flip assertion and
-`--expect eagle-search` the post-flip one.
+`--expect eagle-search` the post-flip one. **Both are archived with the repo**: the ACL gate is now
+`eagle-demi/src/scripts/probe-acl.js`, and the frontend gate has no successor script — load the app
+in a browser on the AFD host and watch where the search calls go.
 
 ## PUBLIC-124/125 hold, and the ci-latest trap — 2026-08-20
 
@@ -722,7 +729,8 @@ to allow-only-eagle-public and cut off the OpenShift router.
 - the public site still presents the Entrust certificate, `CN = projects.eao.gov.bc.ca`, valid to
   2027-01-07 — the thing the withdrawal protected
 - site and `/api/config` answered 200 at every sample through the rollout
-- `check-frontend.py --expect eagle-api` **PASS**: every dataset still goes to eagle-api, because
+- `check-frontend.py --expect eagle-api` **PASS** (script since archived; repeat it with a browser
+  on the AFD host): every dataset still goes to eagle-api, because
   `SEARCH_API_PATH` is still `''`
 
 **All three deploys are done. The only step left is the flip**, and it is one Mongo field.
@@ -898,7 +906,8 @@ PUBLIC-125 are reviewable again in the environments that are meant to show them.
 
 ## The last two cases, run by hand — 2026-08-20
 
-`check-acl.js` holds cases 8 and 9 in `MANUAL` because neither can be done anonymously. Both are now
+`check-acl.js` (archived; now `eagle-demi/src/scripts/probe-acl.js`) holds cases 8 and 9 in `MANUAL`
+because neither can be done anonymously. Both are now
 done, so **nothing in the leak suite is unproven**.
 
 ### Case 8 — unpublish/republish round-trip (test)
@@ -1011,7 +1020,8 @@ A timeboxed test is only safe if the revert is proven, so it got the same rigour
 
 - `/api/config` **byte-identical** to the capture taken before the flip — all 15 keys, diffed
   programmatically, zero differences.
-- `check-frontend.py --base https://projects.eao.gov.bc.ca --expect eagle-api` **PASS**.
+- `check-frontend.py --base https://projects.eao.gov.bc.ca --expect eagle-api` **PASS** (script since
+  archived — the equivalent check is a browser on the AFD host).
 - `site c` back to **1**; `caribuu` back to **0**.
 
 One thing to know for the real flip: eagle-api answers a zero-match search with

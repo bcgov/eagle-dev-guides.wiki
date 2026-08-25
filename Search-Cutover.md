@@ -1099,8 +1099,9 @@ Rehearsed at 06:05:51Z and verified byte-identical against a pre-flip capture of
   left running: it carries UI work that may still be wanted. The source is safe on
   `origin/feat/typesense-angular21` (`3472fd9c`) — 207 lines over `develop` in
   `project-notifications-table-rows.component.{css,html}` — so the branch, not the pod, is what
-  matters if the estate is ever swept. `teardown-branch-preview` in eagle-public is how it goes,
-  when someone decides it should.
+  matters if the estate is ever swept. Removal is a hand `helm uninstall <release> -n 6cdc9e-test`
+  — the `teardown-branch-preview` workflow was retired 2026-08-25 (eagle-public #806); nothing in
+  OpenShift is deleted until Daniel says so.
 - **The Azure preview is scaffolding and must be torn down** once business decides — see its
   teardown checklist above. Front Door route, the pinned bundle, and the storage role grant.
 - **PUBLIC-124/125 are held**, so prod runs a trimmed line: eagle-api `v2.10.64`, eagle-public

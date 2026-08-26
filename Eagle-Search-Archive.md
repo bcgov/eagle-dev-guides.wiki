@@ -102,9 +102,10 @@ number is.
 
 ## Where things went
 
-- Search itself: DEMI (`eagle-demi`). Test is served by demi-api (`SEARCH_API_PATH: /demi-search`).
-  DEMI derives chunk visibility from the parent document at query time, so `resync.js`, `stamp.js`
-  and `awaitParents` were not ported.
+- Search itself: DEMI (`eagle-demi`). Prod and test are both served by demi-api
+  (`SEARCH_API_PATH: /demi-search`); eagle-search is prod's standing rollback target
+  (`SEARCH_API_PATH: /eagle-search`). DEMI derives chunk visibility from the parent document at
+  query time, so `resync.js`, `stamp.js` and `awaitParents` were not ported.
 - The ACL gate: `eagle-demi/src/scripts/probe-acl.js`, replacing `scripts/check-acl.js`. The
   browser gate (`scripts/check-frontend.py`) has no successor script: check the deployed app in a
   real browser and watch where the search calls go, because curl cannot answer that question.

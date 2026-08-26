@@ -1,12 +1,14 @@
 # Eagle Search
 
-The production search backend for `projects.eao.gov.bc.ca`: Azure AI Search, queried through the
-`eagle-search-api-prod` App Service. Covers the `Project`, `Document` and `DocumentChunk` datasets;
-`RecentActivity` and `ProjectNotification` stay on eagle-api.
+The standing rollback target for `projects.eao.gov.bc.ca` search: Azure AI Search, queried through
+the `eagle-search-api-prod` App Service. Covers the `Project`, `Document` and `DocumentChunk`
+datasets; `RecentActivity` and `ProjectNotification` stay on eagle-api.
+
+Production search runs on demi-api instead, with this path kept synced as the fallback; see
+[[Eagle DEMI|Eagle-DEMI]].
 
 Repo: [digitalspace/eagle-search](https://github.com/digitalspace/eagle-search), archived and
 read-only. Facts that lived only in that repo are on [[Eagle Search Archive|Eagle-Search-Archive]].
-Test search is served by demi-api instead; see [[Eagle DEMI|Eagle-DEMI]].
 
 ## Which backend answers
 
@@ -16,16 +18,17 @@ base path; everything else goes to `/api`.
 
 | Environment | `SEARCH_API_PATH` | Who answers |
 |---|---|---|
-| prod | `/eagle-search` | rproxy proxies `/eagle-search/` to `https://eagle-search-api-prod.azurewebsites.net/api/`; the App Service queries the `eagle-*` indexes on `demi-search-prod` (`rg-demi-prod`) |
+| prod | `/demi-search` | rproxy `location = /demi-search/search` proxies to `demi-api-prod`; demi-api reads `demi-cosmos-prod` |
+| prod (rollback) | `/eagle-search` | rproxy proxies `/eagle-search/` to `https://eagle-search-api-prod.azurewebsites.net/api/`; the App Service queries the `eagle-*` indexes on `demi-search-prod` (`rg-demi-prod`) |
 | test | `/demi-search` | rproxy `location = /demi-search/search` proxies to `demi-api-test.azurewebsites.net`; demi-api reads Cosmos |
 | dev | empty | eagle-api serves search from MongoDB |
 
 Empty is the kill switch. Set it and search reverts to eagle-api with no deploy:
 
 ```javascript
-db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '' } })               // eagle-api Mongo
-db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '/eagle-search' } })  // eagle-search
-db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '/demi-search' } })   // demi-api
+db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '' } })               // kill switch: eagle-api Mongo
+db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '/eagle-search' } })  // rollback: eagle-search
+db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '/demi-search' } })   // live: demi-api
 ```
 
 Propagation is bounded by the `/api/config` cache and the browser's 60 s `max-age`, about 40 s to
@@ -37,9 +40,10 @@ renders `location ^~ /eagle-search/` and `location = /demi-search/search` whenev
 answer anonymous callers. Set the value to `""` to make rproxy 502 the block instead. See
 [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]].
 
-Prod anonymous counts through `/eagle-search`, measured 2026-08-26: 358 projects, 61,588 documents,
-1,128,576 chunks. eagle-api's own count is higher by the public documents whose parent project is not
-public; eagle-search withholds those and eagle-api does not.
+Eagle-search's own anonymous count, queried directly rather than through the path serving prod users,
+measured 2026-08-26: 358 projects, 61,588 documents, 1,128,576 chunks. eagle-api's own count is
+higher by the public documents whose parent project is not public; eagle-search withholds those and
+eagle-api does not.
 
 ## Why it is shaped this way
 

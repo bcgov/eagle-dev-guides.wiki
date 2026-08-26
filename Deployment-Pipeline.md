@@ -1,332 +1,149 @@
 # Deployment Pipeline
 
-This document describes the CI/CD pipeline used by Eagle applications for building, testing, and deploying to OpenShift.
+CI/CD for the OpenShift-hosted repos (`eagle-public`, `eagle-admin`, `eagle-api`, `eao-nginx`) and
+a summary of the Azure-hosted ones. Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
+details: [[Helm Charts|Helm-Charts]].
 
-## Quick Reference
+## Quick reference
 
-**Deploy to Test/Prod requires semantic version tag** (`v1.2.3` format):
+Test and prod deploy from a semantic version tag (`v1.2.3`). Do not create tags by hand; `Deploy
+to Test` creates them.
 
 ```bash
-# Check existing tags
-git ls-remote --tags origin | grep -E 'v[0-9]+\.[0-9]+\.[0-9]+$' | tail -3
-
-# Deploy to test (workflow creates Git tag and GitHub release automatically)
-gh workflow run "Deploy to Test" --repo bcgov/eagle-api -f version=v2.1.1
-
-# Deploy to prod (same version)
-gh workflow run "Deploy to Prod" --repo bcgov/eagle-api -f version=v2.1.1
+gh workflow run "Deploy to Test" --repo bcgov/eagle-api -f version=v2.10.66
+gh workflow run "Deploy to Prod" --repo bcgov/eagle-api -f version=v2.10.66
 ```
 
-**IMPORTANT**: Do NOT create Git tags manually. The "Deploy to Test" workflow creates them automatically if they don't exist.
 
-## Repository Deployment Differences
+## Repositories
 
-All Eagle repositories now use a consistent deployment pattern:
+| Repository | Default branch | Deploys as | Runtime |
+|---|---|---|---|
+| `eagle-public` | `develop` | Helm Deployment on OpenShift; bundle also published to Azure (below) | Node 24, Vitest |
+| `eagle-admin` | `develop` | Helm Deployment | Node 24, Karma |
+| `eagle-api` | `develop` | Helm Deployment (+ MongoDB Deployment, cronjobs) | Node 24, Mocha |
+| `eao-nginx` (rproxy) | `master` | Helm Deployment | nginx 1.27-alpine |
 
-| Repository | Deployment Type | Managed By | Workflow Pattern |
-|------------|----------------|------------|------------------|
-| **eagle-public** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
-| **eagle-admin** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
-| **eagle-api** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
-| **eao-nginx (rproxy)** | Deployment | Helm | Build → Scan → Push → Helm upgrade |
+## Workflows
 
-**Note**: eagle-api (Feb 2026) and eao-nginx (Feb 2026) were migrated from DeploymentConfig + S2I builds to the modern Helm + Dockerfile pattern.
+### PR Checks (`pr.yaml`)
 
-### The Azure repositories are a different pipeline entirely
+Trigger: pull request. Jobs: install, lint, test, build. All must pass before merge.
 
-Everything on this page describes OpenShift: image build, Trivy, imagestream tag promotion, three
-namespaces. The Azure-hosted services do none of that — no image, no registry, no `oc`. They zip a
-build and push it to an App Service, and they authenticate with **OIDC federated credentials rather
-than a long-lived `OPENSHIFT_TOKEN`**.
+### Deploy to Dev (`deploy-to-dev.yaml`)
 
-| Repository | Target | Trigger |
-|---|---|---|
-| [eagle-search](Eagle-Search) | Azure App Service + one OpenShift worker | push to `main` |
-| [eagle-demi](Eagle-DEMI) | Azure App Service ×2 | push to `main` |
-| eagle-public (`azure-search-preview` branch) | Azure App Service | push to that branch |
+Trigger: push to the default branch, or `workflow_dispatch`.
 
-They also have **two stages, not three** — staging then prod, where prod does not exist yet.
-Staging lives in the `c4b0a8-test` subscription with `-test` resource names (`demi-api-test`,
-`eagle-search-api-test`, …) deployed via GitHub environments `test` / `azure-test`. The Azure dev
-estate was torn down 2026-08-11 — `c4b0a8-dev-rg` is an empty sandbox shell, redeployable from
-Bicep; never read a surviving `-dev` doc reference as a live host.
+| Job | What it does |
+|---|---|
+| Install / Lint / Test / Build | as PR Checks |
+| Scan | Trivy on the built image; `exit-code: 1` on CRITICAL or HIGH, `ignore-unfixed: true` |
+| Push | image tags `dev`, `ci-latest`, `<short sha>` in `6cdc9e-tools` |
+| Deploy | `helm upgrade --install` with `values-dev.yaml`, then `oc rollout restart` |
+| Smoke test (eagle-api) | `curl -k` on `/api/health`, then `yarn test:smoke` with `NODE_TLS_REJECT_UNAUTHORIZED=0` |
 
-eagle-public appears in both tables because it deploys to both. Its OpenShift workflows below are
-unchanged and remain the real deployment; the Azure one is a preview on an unmerged branch.
+### Deploy to Test (`deploy-to-test.yaml`)
 
-### Repository-Specific Details
+Trigger: `workflow_dispatch`, input `version`. Concurrency group `deploy-test`.
 
-**eagle-api**:
-- **Node Version**: Node 24 (eagle-public also uses Node 24)
-- **Test Framework**: Mocha (eagle-public uses Vitest, eagle-admin uses Karma)
-- **Dependencies**: Modern packages - axios ^1.8.2, bcryptjs, jwks-rsa ^3.2.2, sharp ~0.33.5
+1. Validate `^v[0-9]+\.[0-9]+\.[0-9]+$`.
+2. If the git tag is missing, create it on the default branch HEAD and a draft GitHub Release.
+3. Check out the repo at the tag.
+4. If image `<version>` is missing in `6cdc9e-tools`, tag it from `ci-latest`.
+5. Tag `<version>` → `test`.
+6. `helm upgrade --install` with `values-test.yaml`.
+7. Smoke test (eagle-api).
 
-**eao-nginx (rproxy)**:
-- **Base Image**: nginx:1.27-alpine (routes to eagle-public, eagle-admin, eagle-api, penguin-analytics)
-- See [eao-nginx README](https://github.com/bcgov/eao-nginx) for configuration details
+Step 4 means `ci-latest` at the moment of the run becomes the release image. Wait for the in-flight
+`Deploy to Dev` to finish before cutting a tag, or the tag captures the previous build.
 
-## Pipeline Overview (eagle-public / eagle-admin / eagle-api)
+Existing tag + existing image = rollback mode: steps 2 and 4 skip.
 
-```mermaid
-flowchart TD
-    subgraph PR["Pull Request Phase"]
-        A[Push to feature branch] --> B[PR Checks Workflow]
-        B --> C{Lint}
-        B --> D{Test}
-        B --> E{Build}
-        C & D & E -->|All Pass| F[Ready for Review]
-    end
-    
-    subgraph Dev["Deploy to Dev"]
-        G[Merge to develop] --> H[Install Dependencies]
-        H --> I[Lint + Test + Build]
-        I --> J[🔒 Trivy Security Scan]
-        J -->|CRITICAL/HIGH found| X[❌ Deployment Blocked]
-        J -->|Clean| K[Push to Registry]
-        K --> L[Helm Deploy to Dev]
-        L --> M[Tag: dev, ci-latest, SHA]
-    end
-    
-    subgraph Test["Deploy to Test"]
-        N[Manual Trigger] --> O[Input Version: v1.2.3]
-        O --> P{Git Tag Exists?}
-        P -->|No| Q[Create Git Tag]
-        Q --> R[Create GitHub Release]
-        R --> S[Tag ci-latest → v1.2.3]
-        P -->|Yes| T[Verify Image Exists]
-        S --> U[Tag v1.2.3 → test]
-        T --> U
-        U --> V[Helm Upgrade]
-    end
-    
-    subgraph Prod["Deploy to Prod"]
-        W[Manual Trigger] --> Y[Input Version: v1.2.3]
-        Y --> Z[Verify Git Tag Exists]
-        Z --> AA[Verify Image Tag Exists]
-        AA --> AB[Tag v1.2.3 → prod]
-        AB --> AC[Rollout Restart]
-    end
-    
-    F -.->|Merge| G
-    M -.->|Manual| N
-    V -.->|Manual| W
-```
+### Deploy to Prod (`deploy-to-prod.yaml`)
 
-## Workflow Details
+Trigger: `workflow_dispatch`, input `version`. Concurrency group `deploy-prod`.
 
-### 1. PR Checks (`pr.yaml`)
+1. Validate the format and that the git tag exists (fails: "deploy to test first").
+2. Check out at the tag.
+3. Verify image `<version>` exists (fails otherwise).
+4. Tag `<version>` → `prod`.
+5. `helm upgrade --install` with `values-prod.yaml`.
+6. Smoke test, then publish the draft release (`gh release edit --draft=false`).
 
-**Trigger**: Pull request to `develop` branch
+Prod charts render no Route. `route.enabled: false` in every `values-prod.yaml`; `prod-external`
+(`projects.eao.gov.bc.ca`, Entrust certificate) and `Route/eagle-api` exist outside Helm. Turning
+`route.enabled` on in prod makes `helm upgrade` fail with `invalid ownership metadata`.
 
-| Job | Purpose | Node Version |
-|-----|---------|--------------|
-| Install | Cache dependencies | 24.x (eagle-public), 22.x (eagle-admin/api) |
-| Lint | ESLint code quality | 24.x (eagle-public), 22.x (eagle-admin/api) |
-| Test | Unit tests: Vitest (eagle-public), Karma (eagle-admin), Mocha (eagle-api) | 24.x (eagle-public), 22.x (eagle-admin/api) |
-| Build | Production build | 24.x (eagle-public), 22.x (eagle-admin/api) |
-
-All jobs must pass before merge is allowed.
-
-### 2. Deploy to Dev (`deploy-to-dev.yaml`)
-
-**Trigger**: Push to `develop` branch (or manual dispatch)
+The OpenShift login retries 10 times; `dial tcp 142.34.194.119:6443: i/o timeout` from GitHub
+runners is transient. `gh run rerun <id> --failed` fixes it. In eao-nginx the `Tag Image for Prod`
+job runs before the deploy job and `deploy/rproxy` has an image trigger on `rproxy:prod`, so a
+failed deploy job can still have rolled the image.
 
 ```mermaid
 flowchart LR
-    subgraph Jobs
-        Install --> Lint & Test & Build
-        Lint & Test & Build --> Scan
-        Scan --> Push
-        Push --> Deploy
-    end
-```
-
-| Job | Description |
-|-----|-------------|
-| **Install** | Install and cache yarn dependencies |
-| **Lint** | Run ESLint |
-| **Test** | Run unit tests |
-| **Build** | Build production bundle |
-| **Scan** | 🔒 Trivy vulnerability scan (blocks on CRITICAL/HIGH) |
-| **Push** | Push image with tags: `dev`, `ci-latest`, `{SHA}` |
-| **Deploy** | Helm upgrade to dev namespace + tag images in ImageStream |
-
-#### Security Scanning
-
-The Trivy scan step blocks deployment if CRITICAL or HIGH severity vulnerabilities are found:
-
-```yaml
-- name: Run Trivy vulnerability scanner
-  uses: aquasecurity/trivy-action@master
-  with:
-    image-ref: ${{ env.IMAGE_NAME }}:${{ steps.short-sha.outputs.SHA }}
-    exit-code: '1'
-    ignore-unfixed: true
-    severity: 'CRITICAL,HIGH'
-```
-
-### 3. Deploy to Test (`deploy-to-test.yaml`)
-
-**Trigger**: Manual workflow dispatch with version input
-
-**Input Required**:
-- `version`: Semantic version tag (e.g., `v1.2.3`)
-
-#### Workflow Logic
-
-```mermaid
-flowchart TD
-    A[Input: v1.2.3] --> B{Validate Format}
-    B -->|Invalid| X[❌ Error: Must be v#.#.#]
-    B -->|Valid| C{Check if Tag Exists}
-    C -->|New Version| D[Create Git Tag]
-    D --> E[Create GitHub Release]
-    E --> F[Tag ci-latest → v1.2.3]
-    C -->|Existing Version| G[Verify Image Exists]
-    G -->|Not Found| Y[❌ Error: Image missing]
-    G -->|Found| H[Rollback Mode]
-    F --> I[Tag v1.2.3 → test]
-    H --> I
-    I --> J[Helm Upgrade to Test]
-```
-
-**New Deployment Flow**:
-1. Validates version format (`v1.2.3`)
-2. Creates Git tag on current `develop` HEAD
-3. Creates GitHub Release with auto-generated notes
-4. Tags `ci-latest` image as `v1.2.3`
-5. Tags `v1.2.3` as `test`
-6. Installs Helm
-7. Runs `helm upgrade --install` with `values-test.yaml`
-8. Updates deployment configuration and pulls new image
-
-**Rollback Flow** (existing version):
-1. Validates version format
-2. Detects tag already exists
-3. Verifies image tag exists in registry
-4. Tags existing `v1.2.3` as `test`
-5. Installs Helm
-6. Runs `helm upgrade --install` to ensure correct configuration
-7. Deploys existing version
-
-**Why Helm in Test Workflow?**
-
-Unlike dev (which runs Helm on every merge), test deployments are infrequent. Using Helm ensures:
-- **Reproducibility**: Deployment can be fully recreated if deleted
-- **Configuration Consistency**: Environment-specific values always applied
-- **Self-healing**: Corrects any manual configuration drift
-
-This is especially important for eagle-api which has complex secret references that differ between environments.
-
-### 4. Deploy to Prod (`deploy-to-prod.yaml`)
-
-**Trigger**: Manual workflow dispatch with version input
-
-**Input Required**:
-- `version`: Semantic version tag (e.g., `v1.2.3`)
-
-#### Requirements
-- Git tag must exist (created during test deployment)
-- Image tag must exist in registry
-
-```mermaid
-flowchart TD
-    A[Input: v1.2.3] --> B{Validate Format}
-    B -->|Invalid| X[❌ Error]
-    B -->|Valid| C{Git Tag Exists?}
-    C -->|No| Y[❌ Error: Deploy to test first]
-    C -->|Yes| D{Image Tag Exists?}
-    D -->|No| Z[❌ Error: Image not found]
-    D -->|Yes| E[Tag v1.2.3 → prod]
-    E --> F[Rollout Restart]
-```
-
-## Image Tagging Strategy
-
-```mermaid
-flowchart LR
-    subgraph "Dev Deploy"
+    subgraph Dev
         A[Build] --> B[dev]
         A --> C[ci-latest]
-        A --> D[abc1234]
+        A --> D[sha]
     end
-    
-    subgraph "Test Deploy"
+    subgraph Test
         C --> E[v1.2.3]
         E --> F[test]
     end
-    
-    subgraph "Prod Deploy"
+    subgraph Prod
         E --> G[prod]
     end
 ```
 
-| Tag | When Created | Mutable | Purpose |
-|-----|--------------|---------|---------|
-| `dev` | Every dev deploy | Yes | Latest dev build |
-| `ci-latest` | Every dev deploy | Yes | Promotion candidate |
-| `{SHA}` | Every dev deploy | No | Audit trail |
-| `v1.2.3` | Test deploy (new) | No | Release version |
-| `test` | Every test deploy | Yes | Current test image |
-| `prod` | Every prod deploy | Yes | Current prod image |
+| Tag | Created by | Mutable |
+|---|---|---|
+| `dev`, `ci-latest`, `<sha>` | Deploy to Dev | `dev` and `ci-latest` yes, `<sha>` no |
+| `v1.2.3` | Deploy to Test | no |
+| `test` | Deploy to Test | yes |
+| `prod` | Deploy to Prod | yes |
+
+### Branch previews in test (eagle-public)
+
+`preview-branch-in-test.yaml` runs on push to `hotfix/**`, `feat/**`, `feature/**` (or dispatch with
+a `branch` input) and deploys a separate release `eagle-public-<branch>` in `6cdc9e-test` with its
+own Route. `teardown-branch-preview.yaml` removes it.
+
+## Azure-hosted deploys
+
+No image, no registry, no `oc`. OIDC federated credentials into a user-assigned identity. Two
+stages: staging in `c4b0a8-test` (`-test` resource names), prod in `c4b0a8-prod`. There is no
+Azure dev.
+
+| Repository | Staging | Prod |
+|---|---|---|
+| `eagle-public` | `Deploy eagle-public to Azure staging`, dispatch with `version` | `Deploy eagle-public to Azure production (LIVE SITE)`, dispatch with `version`, environment `azure-prod` approval, concurrency `deploy-azure-prod` |
+| `eagle-demi` | `Deploy DEMI API to Azure staging` and `Deploy DEMI Frontend to Azure staging`, push to `main` (path-filtered); `Tag and draft release` cuts a tag per push | `Deploy DEMI to Azure production`, dispatch with a tag; publishes the draft after a green deploy |
+| `eagle-edge` | `./scripts/deploy-infra.sh test` | `CONFIRM_PROD=yes ./scripts/deploy-infra.sh prod --live`, by hand |
+| `eagle-search` | archived; see [[Eagle Search Archive|Eagle-Search-Archive]] | frozen |
+
+eagle-public's OpenShift workflows still run and still deploy pods, but prod users are served the
+Azure bundle through rproxy. See [[Azure Hosting|Azure-Hosting-Cutover]].
 
 ## Environment URLs
 
 | Environment | Public | Admin | API |
-|-------------|--------|-------|-----|
-| **Dev** | [eagle-dev.apps.silver...](https://eagle-dev.apps.silver.devops.gov.bc.ca) | [/admin/](https://eagle-dev.apps.silver.devops.gov.bc.ca/admin/) | [/api/](https://eagle-dev.apps.silver.devops.gov.bc.ca/api/) |
-| **Test** | [eagle-test.apps.silver...](https://eagle-test.apps.silver.devops.gov.bc.ca) | [/admin/](https://eagle-test.apps.silver.devops.gov.bc.ca/admin/) | [/api/](https://eagle-test.apps.silver.devops.gov.bc.ca/api/) |
-| **Prod** | [projects.eao.gov.bc.ca](https://projects.eao.gov.bc.ca) | [/admin/](https://projects.eao.gov.bc.ca/admin/) | [/api/](https://projects.eao.gov.bc.ca/api/) |
-
-## Running Workflows
-
-### Deploy to Dev
-Automatic on merge to `develop`, or manual:
-1. Go to **Actions** → **Deploy to Dev**
-2. Click **Run workflow**
-3. Select branch (usually `develop`)
-
-### Deploy to Test
-1. Go to **Actions** → **Deploy to Test**
-2. Click **Run workflow**
-3. Enter version (e.g., `v1.2.3`)
-4. Click **Run workflow**
-
-### Deploy to Prod
-1. Go to **Actions** → **Deploy to Prod**
-2. Click **Run workflow**
-3. Enter same version deployed to test (e.g., `v1.2.3`)
-4. Click **Run workflow**
+|---|---|---|---|
+| Dev | https://eagle-dev.apps.silver.devops.gov.bc.ca | `/admin/` | `/api/` |
+| Test | https://eagle-test.apps.silver.devops.gov.bc.ca | `/admin/` | `/api/` |
+| Prod | https://projects.eao.gov.bc.ca | `/admin/` | `/api/` |
 
 ## Troubleshooting
 
-### Trivy Scan Failing
-The build is blocked due to security vulnerabilities. Options:
-1. Update base image or dependencies to patch vulnerabilities
-2. Add `apk upgrade --no-cache` in Dockerfile to get latest patches
-3. Review vulnerabilities - if false positives, update `.trivyignore`
+- **Trivy fails**: patch the base image or dependency, add `apk upgrade --no-cache` in the
+  Dockerfile, or add a justified entry to `.trivyignore`.
+- **Deployment not found**: `helm upgrade --install` recreates it. Secrets must exist in the
+  namespace first ([[Helm Charts|Helm-Charts]]).
+- **Version tag already exists**: rollback mode, expected.
+- **Smoke test HTTP code `000`**: runner cannot validate the cluster's private CA. Workflows use
+  `curl -k` and `NODE_TLS_REJECT_UNAUTHORIZED=0` for this reason.
 
-### Deploy Failing - Deployment Not Found
-Test workflows now use `helm upgrade --install` which will automatically create the deployment if it doesn't exist. This ensures reproducibility - if the deployment is accidentally deleted, the next workflow run will recreate it with the correct configuration.
+## Related
 
-For first-time setup:
-1. Ensure required secrets exist in the namespace (see [[Helm Charts|Helm-Charts]])
-2. Run the deploy-to-test workflow with a version tag
-3. Helm will create all resources (Deployment, Service, Route, ConfigMap, PVC)
-
-### Version Tag Already Exists
-This is normal for rollbacks. The workflow will:
-1. Skip release creation
-2. Verify the image tag exists
-3. Deploy the existing version
-
-### Smoke Test Job Fails (API returned 000)
-If the runner logs connection timeouts or SSL handshake errors (HTTP code `000`), it is due to untrusted private CA certificates used in the non-production cluster routes.
-* **Readiness Check**: The workflows use `curl -k` (insecure) to query `/api/health` without validation.
-* **Mocha Smoke Tests**: Runs with `NODE_TLS_REJECT_UNAUTHORIZED: '0'` env variable set to ignore certificate rejection.
-
-## Related Documentation
-
-- [[Helm Charts|Helm-Charts]] - Kubernetes deployment configuration
-- [[Rollback Procedures|Rollback-Procedures]] - Step-by-step rollback guide
-- [[Architecture Overview|Architecture-Overview]] - System architecture
+- [[Helm Charts|Helm-Charts]]
+- [[Rollback Procedures|Rollback-Procedures]]
+- [[Architecture Overview|Architecture-Overview]]

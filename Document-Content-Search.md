@@ -1,56 +1,45 @@
 # Document Content Search
 
-Full-text search of document **contents** — the text inside PDFs, not just titles and metadata.
-Served by [[Eagle Search|Eagle-Search]] over Azure AI Search.
+Full-text search of document contents, the text inside PDFs, not just titles and metadata. The
+`DocumentChunk` dataset: 1,128,576 chunks in the prod index, measured 2026-08-26.
 
-**Status**: dev only, August 2026. 1,128,733 chunks over 60,661 documents. Reachable from the
-eagle-public preview at `/search/content`, not yet from `develop`.
+Backends by environment are on [[Eagle Search|Eagle-Search]]: prod serves `DocumentChunk` from the
+`eagle-chunks` index on `demi-search-prod`; test from demi-api over Cosmos.
 
-> **This page was rewritten in August 2026.** It previously described a Typesense
-> `document_chunks` collection filled by a nightly `content-extract.js` CronJob in eagle-typesense.
-> None of that exists any more: the script was deleted when extraction moved to eagle-demi, and
-> Typesense was replaced outright and its estate deleted on 2026-08-21. See [[Eagle-Search]].
+The UI is the `search/content` route in eagle-public, on `develop`. Prod `v2.7.28` does not ship
+it, so nothing in prod queries the dataset yet.
 
 ## Where the text comes from
 
-Two sources, and they are not interchangeable:
-
-| | |
-|---|---|
-| **The backlog** | Migrated from [[Eagle DEMI|Eagle-DEMI]], which had already extracted the same PDFs. Eagle's own dev object store holds almost none of the corpus — 60,997 documents fail with "specified key does not exist" — so re-extracting the backlog is not possible in dev at any scale |
-| **New uploads** | An Azure Function extracts each newly uploaded document and posts markdown to `POST /ingest/markdown`, which chunks it and reconciles that document's rows |
-
-DEMI's chunk corpus is currently the only extracted copy of this text that exists anywhere.
+[[Eagle DEMI|Eagle-DEMI]] extracts the PDFs and owns the chunk corpus. The `eagle-chunks` index
+holds a copy of that corpus; no extractor writes into it. Eagle's own object store
+does not hold most of the corpus in dev, so the backlog cannot be re-extracted there.
 
 ## What a search returns
 
-A chunk is a passage, so one long report can fill a page of results on its own. Results are
-**grouped by document** in application code — Azure AI Search has no result collapsing — with each
-document's best chunk fixing its rank. A measured page went from 4 distinct documents to 10.
+A chunk is a passage, so one long report can fill a page of results on its own. Results are grouped
+by document in application code, Azure AI Search having no result collapsing, with each document's
+best chunk fixing its rank.
 
-Two things the UI deliberately does not claim:
+Two things the UI does not claim:
 
-- **The result count is passages, not documents.** Azure cannot return a distinct-document count, so
-  the number is labelled rather than invented.
-- **There are no "jump to page N" links.** `pageNumber` is a passage sequence number that the
-  chunker increments per block; it has no relation to the PDF's pages. Deep links built from it
-  pointed at arbitrary pages and were removed. Real page links need per-page markdown from the
-  extractor first.
+- The result count is passages, not documents. Azure cannot return a distinct-document count, so the
+  number is labelled rather than invented.
+- There are no "jump to page N" links. `pageNumber` is a passage sequence number the chunker
+  increments per block; it has no relation to the PDF's pages.
 
 ## Access control
 
-Chunk `read[]` is derived at write time from the parent document in `eagle-documents` and is
-**never** taken from the request body. Unpublishing a document or its project re-stamps every chunk
-underneath — without that, a document would vanish from search while its full text stayed publicly
-searchable. Details and measurements in [[Eagle Search|Eagle-Search]].
+A chunk is visible only if its document and the document's project are both public. eagle-search
+stamps chunk `read[]` from the parent document at write time and re-stamps on unpublish; DEMI
+derives it from the parent document at query time. Details on [[Eagle Search|Eagle-Search]].
 
 ## OCR
 
-Scanned documents with no text layer are detected and parked rather than retried, and they stay
-unsearchable. The fraction is unknown and should not be quoted: the dev object store does not hold
-the corpus, so it cannot be sampled there. Track it by the count of `extractionMethod: 'none'`.
+Scanned documents with no text layer are parked, not retried, and stay unsearchable. Track them by
+the count of `extractionMethod: 'none'`; the fraction is unmeasured.
 
 ## See also
 
 - [[Eagle Search|Eagle-Search]] — architecture, indexes, access control, relevance
-- [[Eagle DEMI|Eagle-DEMI]] — extraction pipeline the backlog came from
+- [[Eagle DEMI|Eagle-DEMI]] — extraction pipeline

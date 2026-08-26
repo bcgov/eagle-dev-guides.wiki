@@ -1,34 +1,38 @@
 # ENGAGE → EAGLE Integration
 
-EPIC operates two separate products on separate OpenShift clusters:
+EPIC runs two products in separate OpenShift namespaces:
 
-| Product | Cluster namespace | Purpose |
-|---------|------------------|---------|
-| **ENGAGE** (`epic-engage`) | `c72cba-{dev,test,prod}` | Staff create and manage public engagement sessions |
-| **EAGLE** (`eagle-api` + frontends) | `6cdc9e-{dev,test,prod}` | Public-facing EA platform; citizens browse projects and comment |
+| Product | Namespaces | Purpose |
+|---------|-----------|---------|
+| ENGAGE (`epic-engage`) | `c72cba-{dev,test,prod}` | Staff create and manage public engagement sessions |
+| EAGLE (`eagle-api` and frontends) | `6cdc9e-{dev,test,prod}` | Public EA platform; citizens browse projects and comment |
 
-ENGAGE pushes engagement data into EAGLE as **Comment Periods** (`isMet: true`) whenever engagements are created, edited, published, unpublished, or deleted.
+ENGAGE pushes engagement data into EAGLE as comment periods marked `isMet: true`. Traffic is
+one-way: EAGLE never calls ENGAGE.
 
-## Push Flow
+The push is gated on `IS_EAO_ENVIRONMENT` and on the engagement's metadata carrying a
+`project_id`. Without either, ENGAGE skips the call.
+
+## Push flow
 
 ```mermaid
 sequenceDiagram
-    participant Staff as EAO Staff
-    participant Engage as ENGAGE (met-api)
+    participant Staff as EAO staff
+    participant Engage as ENGAGE met-api
     participant KC as Keycloak
     participant API as eagle-api
     participant DB as MongoDB
 
-    Staff->>Engage: Create / edit / publish / delete engagement
-    Engage->>KC: Client credentials grant
-    KC-->>Engage: Bearer token (eagle-admin-console)
-    
-    alt First sync (no tracking ID stored)
+    Staff->>Engage: Create, edit, publish or delete engagement
+    Engage->>KC: Service account grant
+    KC-->>Engage: Bearer token
+
+    alt No tracking id stored
         Engage->>API: POST /api/commentperiod
-        API->>DB: Insert CommentPeriod (isMet:true)
-        API-->>Engage: 200 { _id: "64f1a2b3..." }
+        API->>DB: Insert CommentPeriod (isMet true)
+        API-->>Engage: 200 { _id }
         Engage->>Engage: Store _id as project_tracking_id
-    else Subsequent syncs
+    else Tracking id stored
         Engage->>API: PUT /api/commentperiod/{tracking_id}
         API->>DB: Update CommentPeriod
     else Engagement deleted
@@ -37,93 +41,119 @@ sequenceDiagram
     end
 ```
 
-`project_tracking_id` is stored on `EngagementMetadataModel` in ENGAGE after the first successful POST. Subsequent calls use it to build the PUT/DELETE URL. If it is absent (e.g., after manual cleanup), the next sync creates a new CP via POST.
+`project_tracking_id` is stored on `EngagementMetadataModel` after the first successful POST, and
+every later call uses it to build the PUT or DELETE URL. If it is absent, the next sync creates a
+new comment period with a POST.
 
-## Sync Triggers
+## Sync triggers
+
+Every one of these calls `ProjectService.update_project_info()`, except the last:
 
 | Event | ENGAGE code | eagle-api call |
 |-------|------------|----------------|
 | Engagement created | `engagement_service.create_engagement()` | POST |
-| Engagement edited | `engagement_service.edit_engagement()` | PUT |
-| Engagement published/unpublished | `engagement_service.edit_engagement()` | PUT |
-| Scheduled auto-publish | `met_publish.publish_scheduled_engagements()` | PUT |
-| Engagement deleted | `engagement_service.delete()` | DELETE |
+| Engagement edited, published or unpublished | `engagement_service.edit_engagement()` | PUT |
+| Scheduled auto-publish | `engagement_service.publish_scheduled_engagements()` | PUT |
+| Engagement closed when due | `engagement_service.close_engagements_due()` | PUT |
+| Engagement slug changed | `engagement_slug_service.update_engagement_slug()` | PUT |
+| Engagement metadata created or updated | `engagement_metadata_service.create_metadata()`, `update_metadata()` | POST or PUT |
+| Engagement deleted | `engagement_service.delete()` → `delete_from_epic()` | DELETE |
 
-## Payload Fields
+## Payload
+
+Built by `ProjectService._construct_epic_payload()`.
 
 | Field | Type | Notes |
 |-------|------|-------|
-| `isMet` | `true` (bool) | Marks CP as ENGAGE-managed |
-| `isPublished` | bool | `true` for Scheduled/Published/Closed status; controls `'public'` in `read[]` |
-| `metURL` | string | Public ENGAGE engagement URL (shown to citizens) |
-| `metURLAdmin` | string | Staff ENGAGE admin URL (shown in eagle-admin) |
-| `dateStarted` | ISO date | Engagement start date (UTC) |
-| `dateCompleted` | ISO date | Engagement end date (UTC) |
+| `isMet` | bool | Always `true`. Marks the comment period as ENGAGE-managed |
+| `isPublished` | bool | `false` for Draft and Unpublished, `true` for every other status |
+| `metURL` | string | Public ENGAGE engagement URL, shown to citizens |
+| `metURLAdmin` | string | Staff ENGAGE admin URL, shown in eagle-admin |
+| `metBannerImageUrl` | string | Banner image from ENGAGE object storage |
+| `dateStarted` | ISO date | Engagement start, UTC |
+| `dateCompleted` | ISO date | Engagement end, UTC |
+| `instructions` | string | Engagement description |
+| `informationLabel` | string | Engagement name |
+| `commentTip` | string | Always empty |
+| `milestone` | ObjectId | From the `EPIC_MILESTONE` setting |
+| `openHouse` | string | Always empty |
+| `relatedDocuments` | string | Always empty |
 | `project` | ObjectId | eagle-api Project `_id` |
-| `milestone` | string | From `EPIC_MILESTONE` config |
 
-## Visibility Gate
+ENGAGE sends `openHouse`; eagle-api reads `openHouses`. The value is always empty, so nothing is
+lost, but the two names do not match.
 
-eagle-api does not store `isPublished` as a field on CommentPeriod. On POST/PUT it maps `isPublished` to the `read` array:
+## Visibility
 
-- `isPublished: true` → `read` includes `'public'` → CP visible to citizens in eagle-public
-- `isPublished: false` → `read` = `['staff', 'sysadmin']` → staff-only
+eagle-api stores `isPublished` on the CommentPeriod document and derives the `read` array from it
+on both POST and PUT:
 
-| ENGAGE status | `isPublished` sent | CP visible publicly |
-|---------------|--------------------|---------------------|
+- `isPublished: true` → `read` is `['public', 'staff', 'sysadmin']`, so citizens see the comment
+  period in eagle-public.
+- `isPublished: false` → `read` is `['staff', 'sysadmin']`, staff only.
+
+If a caller omits `isPublished`, eagle-api falls back to whether the incoming `read` array contains
+`'public'`.
+
+ENGAGE derives the flag from engagement status:
+
+| ENGAGE status | `isPublished` sent | Publicly visible |
+|---------------|--------------------|------------------|
 | Draft | `false` | No |
-| Scheduled | `true` | Yes (visible as pending) |
-| Published | `true` | Yes (visible as open) |
-| Closed | `true` | Yes (visible as closed) |
+| Scheduled | `true` | Yes, as pending |
+| Published | `true` | Yes, as open |
+| Closed | `true` | Yes, as closed |
 | Unpublished | `false` | No |
 
-## Project Notification Sync
+## Project notifications
 
-For Project Notifications (PN), there is no separate `CommentPeriod` document. Instead, commenting fields are synced directly onto the corresponding `ProjectNotification` document in Eagle:
+A project notification has no separate CommentPeriod document. ENGAGE writes the commenting fields
+onto the `ProjectNotification` document instead.
 
-- **Endpoint**: `/api/projectNotification/{project_id}`
-- **Sync Details**:
-  - Checks the project type by querying both Project and ProjectNotification endpoints.
-  - Updates dates, `isMet: true`, `metURL`, and calculates `pcp` state based on date range (`"pending"`, `"open"`, or `"closed"`).
-  - Unpublishes / clears commenting metadata on deletion of engagement by setting `publish=false` (query parameter) and setting `pcp: "none"`, `isMet: false`, without deleting the notification document itself.
+ENGAGE first probes `GET /api/project/{id}`; a non-200 means the id is a project notification and
+`GET /api/projectNotification/{id}` is used instead. The update is
+`PUT /api/projectNotification/{id}?publish={true|false}` carrying `dateStarted`, `dateCompleted`,
+`isMet`, `metURL` and a `pcp` state derived from the current time against the engagement dates:
+
+| Condition | `pcp` |
+|-----------|-------|
+| Engagement not publicly visible | `none` |
+| Before the start date | `pending` |
+| After the end date | `closed` |
+| Otherwise | `open` |
+
+Deleting the engagement clears the same fields — `pcp: 'none'`, `isMet: false`, empty `metURL`,
+null dates, `publish=false` — without deleting the notification document.
 
 ## Authentication
 
-ENGAGE authenticates to eagle-api using a Keycloak service account. Credentials are stored in the `epic-keycloak-details` Secret in the `c72cba` namespace. The token is obtained via password grant using `eagle-admin-console` as the client ID — the same Keycloak client eagle-admin uses for user login.
+ENGAGE authenticates to eagle-api with a Keycloak service account, obtaining a token by password
+grant. Credentials live in the `epic-keycloak-details` Secret in the `c72cba` namespace, under
+`EPIC_KC_CLIENT_ID`, `EPIC_KEYCLOAK_SERVICE_ACCOUNT_ID`, `EPIC_KEYCLOAK_SERVICE_ACCOUNT_SECRET` and
+`EPIC_JWT_OIDC_ISSUER`.
 
-Relevant secret keys: `EPIC_KC_CLIENT_ID`, `EPIC_KEYCLOAK_SERVICE_ACCOUNT_ID`, `EPIC_KEYCLOAK_SERVICE_ACCOUNT_SECRET`, `EPIC_JWT_OIDC_ISSUER`.
+`EPIC_URL` in the `met-api` ConfigMap holds the target environment's `/api/commentperiod` URL and is
+what points a given ENGAGE namespace at the matching EAGLE namespace. The project-notification calls
+derive their base URL by stripping the last path segment from it.
 
-`EPIC_URL` in the `met-api` ConfigMap controls the target environment:
+## eagle-admin behaviour
 
-| ENGAGE env | `EPIC_URL` |
-|------------|-----------|
-| `c72cba-dev` | `https://eagle-dev.apps.silver.devops.gov.bc.ca/api/commentperiod` |
-| `c72cba-test` | `https://eagle-test.apps.silver.devops.gov.bc.ca/api/commentperiod` |
-| `c72cba-prod` | `https://projects.eao.gov.bc.ca/api/commentperiod` |
+Clicking an `isMet` comment period that has a `metURLAdmin` — in the comment period table or in the
+project banner — opens that ENGAGE admin URL in a new tab instead of navigating to the eagle-admin
+detail page. That redirect is what keeps ENGAGE-managed periods out of eagle-admin's editor;
+eagle-admin's own create, edit and delete calls are generic and carry no `isMet` check.
 
-## Search Side-Effect
+Publish and unpublish stay available through `PUT /api/commentperiod/{id}/publish` and
+`PUT /api/commentperiod/{id}/unpublish`.
 
-When a CP's `read` array changes (e.g. unpublish removes `'public'`), the MongoDB Change Stream in
-eagle-search re-indexes the parent Project. The `pcpIsMet` and `pcpMetURL` fields update in the
-index accordingly, so "View Engagement" links in search results appear and disappear without any
-extra work.
+## eagle-public behaviour
 
-Note this is a *project*-level re-index. Narrowing a project's own `read[]` does not by itself
-narrow its documents or their chunks — those cascade separately through `constrainToProject`, and
-every child has to be re-transformed. See [[Eagle-Search]].
+eagle-public reads comment period data from eagle-api only, and makes no ENGAGE API call at
+runtime. `CommentingTabComponent` lists ENGAGE comment periods alongside native ones, deduplicating
+by `metURL`, and opens `metURL` in a new tab when one is selected. `EngageBannerComponent` renders
+from the comment period record it is passed.
 
-## Eagle-Admin Behaviour
+## Related
 
-eagle-admin is **read-only** for `isMet` CPs. Staff can view and manually publish/unpublish them from eagle-admin, but creation and editing must go through ENGAGE. The "Add Comment Period" button is not shown for ENGAGE-linked projects.
-
-Clicking an isMet CP row in eagle-admin opens `metURLAdmin` — the staff-facing ENGAGE admin URL for that engagement.
-
-## Eagle-Public Behaviour
-
-eagle-public reads CP data exclusively from eagle-api (MongoDB). It does **not** call the ENGAGE API at runtime. The `EngageBannerComponent` and `CommentingTabComponent` use CP fields (`isMet`, `metURL`, `dateStarted`, `dateCompleted`) directly. No live ENGAGE API calls are made on page load.
-
-## Related Pages
-
-- [[Architecture Overview|Architecture-Overview]] — system diagram showing ENGAGE→EAGLE push
-- [[API Architecture|API-Architecture]] — eagle-api CommentPeriod access control (`read[]` array, `$redact`)
-- [[Eagle Search|Eagle-Search]] — how CP changes propagate to the search index
+- [[Architecture Overview|Architecture-Overview]]
+- [[API Architecture|API-Architecture]] — eagle-api access control and the `read[]` array

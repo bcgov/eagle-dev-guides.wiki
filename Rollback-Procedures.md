@@ -1,231 +1,110 @@
 # Rollback Procedures
 
-This document describes how to rollback deployments when issues are discovered in test or production environments.
+How to roll a deployment back in test or production. Every repo follows the same tag-based
+pipeline (see [[Deployment Pipeline|Deployment-Pipeline]]); eao-nginx has one extra rule.
 
-## Rollback Methods
+## Method 1: redeploy an earlier tag
 
-There are two ways to rollback:
+`Deploy to Test` and `Deploy to Prod` accept any existing version tag. Both check out the repo at
+that tag, so the Helm chart and values match the image.
 
-| Method | Use Case | Complexity |
-|--------|----------|------------|
-| **Version Redeploy** | Rollback to any previous release | Simple - Use existing workflow |
-| **Helm Rollback** | Quick rollback to previous Helm revision | Quick - CLI command |
-
-## Method 1: Version Redeploy (Recommended)
-
-The deploy-to-test and deploy-to-prod workflows support deploying any existing version, making rollbacks simple.
-
-### Rollback Test Environment
-
-1. **Identify the version to rollback to**:
+1. Find the version:
    ```bash
-   # List available versions (Git tags)
-   git tag --list 'v*' --sort=-version:refname | head -10
-   
-   # Or check GitHub releases
-   gh release list --limit 10
+   gh release list --repo bcgov/eagle-api --limit 10
+   git tag --list 'v*' --sort=-version:refname | head
    ```
+2. Run the workflow with that version:
+   ```bash
+   gh workflow run "Deploy to Prod" --repo bcgov/eagle-api -f version=v2.10.61
+   ```
+3. Check pods and the site.
 
-2. **Run Deploy to Test workflow**:
-   - Go to **Actions** → **Deploy to Test**
-   - Click **Run workflow**
-   - Enter the previous version (e.g., `v1.1.0`)
-   - Click **Run workflow**
+What the workflows do with an existing tag:
 
-3. **Workflow will**:
-   - Detect tag already exists (rollback mode)
-   - Verify image tag exists in registry
-   - Tag that version as `test`
-   - Restart deployment
+| Step | Deploy to Test | Deploy to Prod |
+|---|---|---|
+| Validate `vN.N.N` | yes | yes |
+| Git tag missing | creates tag on `develop` HEAD + draft release | fails: deploy to test first |
+| Image `<version>` missing | tags it from `ci-latest` | fails |
+| Tag `test` / `prod` | `<version>` → `test` | `<version>` → `prod` |
+| Helm | `helm upgrade --install` from the tag with `values-test.yaml` | same with `values-prod.yaml` |
+| Release | draft | marked published |
+
+An image tag exists only for versions that went through `Deploy to Test`. To go back to a version
+that has no image, run `Deploy to Test` with that tag first.
 
 ```mermaid
 flowchart LR
-    A[Input: v1.1.0] --> B{Tag exists?}
-    B -->|Yes| C[Verify image exists]
-    C --> D[Tag v1.1.0 → test]
-    D --> E[Rollout restart]
-    E --> F[✅ Rolled back]
+    A[version=v1.1.0] --> B{Git tag exists?}
+    B -->|Yes| C[Verify image v1.1.0]
+    C --> D[Tag v1.1.0 → prod]
+    D --> E[helm upgrade at tag]
 ```
 
-### Rollback Production Environment
+## Method 2: `helm rollback`
 
-1. **Identify the version to rollback to**:
-   ```bash
-   # List versions that have been deployed
-   git tag --list 'v*' --sort=-version:refname | head -10
-   ```
-
-2. **Run Deploy to Prod workflow**:
-   - Go to **Actions** → **Deploy to Prod**
-   - Click **Run workflow**
-   - Enter the previous version (e.g., `v1.1.0`)
-   - Click **Run workflow**
-
-3. **Workflow will**:
-   - Verify Git tag exists
-   - Verify image tag exists
-   - Tag that version as `prod`
-   - Restart deployment
-
-> ⚠️ **Note**: Only versions that have been previously deployed to test will have image tags. You cannot skip directly to prod with a version that was never deployed to test.
-
-## Method 2: Helm Rollback (Quick)
-
-For quick rollbacks to the immediately previous deployment, use Helm directly.
-
-### View Revision History
+Fastest for "the previous release worked". Rolls back the whole release, image and values.
 
 ```bash
-# List deployment history
 helm history eagle-public -n 6cdc9e-test
-```
-
-Output:
-```
-REVISION  UPDATED                   STATUS      CHART              APP VERSION  DESCRIPTION
-1         Fri Feb  6 15:30:00 2026  superseded  eagle-public-1.0.0 1.0.0       Install complete
-2         Fri Feb  6 18:00:00 2026  superseded  eagle-public-1.0.0 1.0.0       Upgrade complete
-3         Fri Feb  6 20:00:00 2026  deployed    eagle-public-1.0.0 1.0.0       Upgrade complete
-```
-
-### Rollback to Previous Revision
-
-```bash
-# Rollback to immediately previous revision
-helm rollback eagle-public -n 6cdc9e-test
-
-# Rollback to specific revision
-helm rollback eagle-public 1 -n 6cdc9e-test
-```
-
-### Verify Rollback
-
-```bash
-# Check current revision
+helm rollback eagle-public -n 6cdc9e-test        # previous revision
+helm rollback eagle-public 3 -n 6cdc9e-test      # specific revision
 helm status eagle-public -n 6cdc9e-test
-
-# Check pods are running
-oc get pods -n 6cdc9e-test -l app.kubernetes.io/name=eagle-public
-
-# Check pod image
 oc get pods -n 6cdc9e-test -l app.kubernetes.io/name=eagle-public -o jsonpath='{.items[0].spec.containers[0].image}'
 ```
 
-## Emergency Rollback Checklist
+Ten revisions are retained. The next workflow run overwrites the rollback, so also redeploy the
+right tag or fix forward.
 
-### 🚨 Production Issue Detected
+## eao-nginx: the Front Door root
 
-- [ ] **Assess severity** - Is the site down? Data corruption? UI bug?
-- [ ] **Communicate** - Notify team in `#falcon-general`
-- [ ] **Identify last known good version**
-  ```bash
-  gh release list --limit 5
-  ```
-- [ ] **Execute rollback**
-  - GitHub Actions → Deploy to Prod → Enter previous version
-- [ ] **Verify rollback successful**
-  - Check [production site](https://projects.eao.gov.bc.ca)
-  - Check pod status: `oc get pods -n 6cdc9e-prod`
-- [ ] **Document incident** - Note what happened and version rolled back to
-- [ ] **Investigate root cause** - Review the problematic version
+Prod rproxy proxies `location /` to Azure Front Door (see
+[[Azure Hosting|Azure-Hosting-Cutover]]). If the Azure side is down, do not redeploy a tag; change
+the one env var:
 
-## Finding Previous Versions
-
-### GitHub Releases
 ```bash
-# List recent releases
-gh release list --limit 10
-
-# View release notes for a version
-gh release view v1.1.0
+oc set env deploy/rproxy NGINX__EPIC__PROXY__ROOT=http://eagle-public:8080 -n 6cdc9e-prod
 ```
 
-### Git Tags
+Rolls in 30–60 s, needs no CI. Then revert `nginx.epic.proxy.root` in `helm/rproxy/values-prod.yaml`
+on `master`; the next `helm upgrade` from any rproxy deploy re-applies whatever the file says.
+
+This works only while the OpenShift `eagle-public` Service has endpoints. Keep `deploy/eagle-public`
+in prod at 3 replicas.
+
+Tags `v2.7.7`–`v2.7.12` expand `HTTP_BASIC2`, `USERNAME2`, `PASSWORD2` and
+`NGINX__EPIC__PROXY__PUBLIC` in `deployment.yaml`. Removing those values breaks a rollback to
+those tags with `[emerg] unexpected "}"`.
+
+## Dev
+
+Dev deploys `ci-latest` on every push to `develop`, so there is no tagged history. Push a fix, or
+deploy a tag by hand:
+
 ```bash
-# List all version tags (newest first)
-git tag --list 'v*' --sort=-version:refname
-
-# See what commit a tag points to
-git log -1 v1.1.0 --oneline
-
-# Compare two versions
-git log v1.1.0..v1.2.0 --oneline
+helm upgrade --install eagle-public ./helm/eagle-public -n 6cdc9e-dev \
+  -f ./helm/eagle-public/values-dev.yaml --set image.tag=v1.1.0 --wait
 ```
 
-### Image Registry
-```bash
-# List available image tags
-oc get imagestreamtag -n 6cdc9e-tools | grep eagle-public
+## Checklist for a production incident
 
-# Check when an image was pushed
-oc describe imagestreamtag eagle-public:v1.1.0 -n 6cdc9e-tools | grep Created
+1. Confirm what is broken: site, API, admin, search, or data.
+2. Pick the last good version from `gh release list`.
+3. Roll back with Method 1 (or the eao-nginx env var if the frontend origin is the problem).
+4. Verify: `https://projects.eao.gov.bc.ca/`, `/api/health`, `oc get pods -n 6cdc9e-prod`.
+5. Record what happened and which version is live.
+
+## Finding versions and images
+
+```bash
+gh release view v2.10.61 --repo bcgov/eagle-api
+git log v2.10.60..v2.10.61 --oneline
+oc get imagestreamtag -n 6cdc9e-tools | grep eagle-api
+oc describe imagestreamtag eagle-api:v2.10.61 -n 6cdc9e-tools | grep Created
 ```
 
-## Rollback Scenarios
+## Related
 
-### Scenario 1: Bad Deploy to Test
-
-**Situation**: Deployed v1.2.0 to test, found critical bug.
-
-**Solution**:
-1. Run **Deploy to Test** with `v1.1.0`
-2. Fix the bug in code
-3. Merge fix to develop (creates new ci-latest)
-4. Deploy `v1.2.1` to test
-
-### Scenario 2: Bad Deploy to Production
-
-**Situation**: Deployed v1.2.0 to production, users reporting errors.
-
-**Solution**:
-1. Immediately run **Deploy to Prod** with `v1.1.0`
-2. Verify production is stable
-3. Investigate and fix v1.2.0 issues
-4. Test fix thoroughly
-5. Deploy `v1.2.1` when ready
-
-### Scenario 3: Need to Rollback Multiple Versions
-
-**Situation**: Issues found in v1.2.0, v1.1.0, need to go back to v1.0.0.
-
-**Solution**:
-1. Verify v1.0.0 image tag exists:
-   ```bash
-   oc get imagestreamtag eagle-public:v1.0.0 -n 6cdc9e-tools
-   ```
-2. If exists, deploy v1.0.0 using workflow
-3. If not exists, you'll need to rebuild from that Git tag
-
-### Scenario 4: Rollback Dev Environment
-
-**Situation**: Dev environment is broken, need to restore.
-
-**Solution**:
-Dev uses mutable `dev` and `ci-latest` tags, so you cannot easily rollback to a previous dev build. Options:
-
-1. **Deploy a known version to dev temporarily**:
-   ```bash
-   helm upgrade --install eagle-public ./helm/eagle-public \
-     --namespace 6cdc9e-dev \
-     --values ./helm/eagle-public/values-dev.yaml \
-     --set image.tag=v1.1.0 \
-     --wait
-   ```
-
-2. **Fix the issue and redeploy** - Push fix to develop, which triggers new dev deploy
-
-## Preventive Measures
-
-To reduce the need for rollbacks:
-
-1. **Thorough testing in test environment** before prod promotion
-2. **Review Trivy scan results** - Security issues caught early
-3. **Use feature flags** - Disable problematic features without rollback
-4. **Staged rollouts** - Consider canary deployments for major changes
-5. **Monitoring** - Set up alerts to detect issues quickly
-
-## Related Documentation
-
-- [[Deployment Pipeline|Deployment-Pipeline]] - How deployments work
-- [[Helm Charts|Helm-Charts]] - Helm commands and configuration
-- [[Troubleshooting]] - Common issues and solutions
+- [[Deployment Pipeline|Deployment-Pipeline]]
+- [[Helm Charts|Helm-Charts]]
+- [[Troubleshooting]]

@@ -1,279 +1,146 @@
 # Eagle DEMI
 
-DEMI (Document Extraction & Machine Intelligence) service for EPIC. Deploys [docling-serve](https://github.com/docling-project/docling-serve) as a cluster-internal extraction endpoint, plus a nightly worker that bulk-extracts text from documents into MongoDB `DocumentChunk` records, which eagle-search then syncs to Azure AI Search.
+DEMI (Document Extraction & Machine Intelligence) is EPIC's central data store. `demi-api` is the
+master directory for projects, documents, chunks and administrative boundaries, and it serves the
+search that eagle-public uses.
 
-**Status**: Deployed to dev. June 2026.
+DEMI runs on Azure, not OpenShift: Azure App Service for the API, Cosmos DB for NoSQL for the data,
+Azure AI Search for the indexes, and the NRS object store for files. Cosmos and AI Search are
+reachable through private endpoints only.
 
-**Repository**: [digitalspace/eagle-demi](https://github.com/digitalspace/eagle-demi)
+Repository: [digitalspace/eagle-demi](https://github.com/digitalspace/eagle-demi). Its own wiki
+owns the detail; this page covers what an EPIC developer needs to know from the Eagle side.
 
-## What It Does
-
-Two components in one Helm release:
-
-1. **docling-serve pod** — cluster-internal HTTP API for document-to-markdown conversion (PDF, DOCX, PPTX, XLSX). Handles scanned PDFs via EasyOCR. Called only by the eagle-demi worker.
-
-2. **Extraction CronJob** (`eagle-demi-worker`, nightly 2 AM) — Node.js script that queries MongoDB for unextracted documents, downloads from MinIO, sends to docling-serve, chunks the markdown, and writes `DocumentChunk` records back to MongoDB.
-
-eagle-api never calls docling-serve directly — extraction is fully async and isolated.
-
-## Architecture
+## Where it fits
 
 ```mermaid
 flowchart LR
-    subgraph Ingestion["Document Ingestion"]
-        Staff["👔 EAO Staff\n(eagle-demi frontend)"]
-        Public["👥 Public / Submitter\n(epic.submit)"]
-    end
+    Track["epictrack-api<br/>master project registry"]
+    EagleAPI["eagle-api<br/>MongoDB"]
+    DEMI["demi-api"]
+    Cosmos[("Cosmos DB for NoSQL")]
+    Search[("Azure AI Search<br/>demi-search-*")]
+    Store[("NRS object store")]
+    Public["eagle-public"]
 
-    subgraph OpenShift["OpenShift Cluster (6cdc9e-*)"]
-        DEMI["demi-api\n(eagle-demi)"]
-        API["eagle-api\n(read-only cache)"]
-        MinIO[("MinIO / NRS\nObject Store")]
-        MongoDB[("MongoDB\nepic collection")]
-        Docling["eagle-demi\ndocling-serve CPU\nport 5001 (ClusterIP)"]
-        Worker["eagle-demi-worker\nCronJob (2 AM)"]
-        Search[("Azure AI Search\ndemi-search-*")]
-        SW["eagle-search\nChange Stream worker"]
-    end
-
-    Staff -->|upload document| DEMI
-    Public -->|upload document| DEMI
-    DEMI -->|store file| MinIO
-    DEMI -->|save Document record| MongoDB
-    DEMI -->|sync webhook| API
-    Worker -->|query unextracted docs| MongoDB
-    Worker -->|download file| MinIO
-    Worker -->|POST /v1/convert/file\nX-Api-Key| Docling
-    Docling -->|markdown| Worker
-    Worker -->|insert DocumentChunks| MongoDB
-    MongoDB -->|Change Stream| SW
-    SW -->|upsert| Search
+    Track -->|"static snapshot, checked in"| DEMI
+    EagleAPI -->|"PUT /api/eagle/* on every write"| DEMI
+    DEMI --> Cosmos
+    DEMI --> Search
+    DEMI --> Store
+    Public -->|"/demi-search/search"| DEMI
 ```
 
-### Key Design Decisions
+Project identity comes from Track: a DEMI project's `id` is the Track project id as a string. The
+Eagle `_id` is kept on the record as `eagleId` so Eagle URLs still resolve. An Eagle project with no
+Track counterpart is kept, not dropped: it gets `id` of `eagle-<eagleId>`, a null `trackProjectId`
+and `sourceSystem: 'eagle'`.
 
-- **Async extraction only** — eagle-api never blocks on docling. Upload completes instantly; text is indexed overnight.
-- **Cluster-internal only** — ClusterIP service, no OpenShift Route. Worker is the sole caller.
-- **NetworkPolicy enforced** — only pods with `role: worker-eagle-epic` may reach port 5001.
-- **Worker image separate from docling-serve** — `Dockerfile.worker` builds the Node.js extractor; docling-serve uses upstream `ghcr.io/docling-project/docling-serve-cpu` directly.
-- **OCR included** — docling-serve handles scanned PDFs via EasyOCR; no separate OCR step needed.
+Data moves one way. eagle-api pushes to DEMI; nothing writes back into Eagle's MongoDB.
 
-## API Endpoints
+## Environments
 
-DEMI exposes a REST API via `demi-api` on port `5001`. Public read operations are open to unauthenticated users, while write operations (POST, PUT, DELETE) are strictly protected.
+| Environment | Resource group | API | Search service |
+|-------------|---------------|-----|----------------|
+| Test | `c4b0a8-test-rg` | `demi-api-test.azurewebsites.net` | `demi-search-test` |
+| Prod | `rg-demi-prod` | `demi-api-prod.azurewebsites.net` | `demi-search-prod` |
 
-### Endpoints Directory
+eagle-public reaches demi-api through rproxy at `/demi-search/search`, which keeps the browser
+same-origin. `SEARCH_API_PATH` in the eagle-api `Config` document selects it. In test that value is
+`/demi-search`; in prod it is `/eagle-search`, which reaches `eagle-search-api-prod` querying the
+same `demi-search-prod` service. See [[Eagle Search Archive|Eagle-Search-Archive]].
 
-| Endpoint | Method | Security | Description |
-|----------|--------|----------|-------------|
-| `/api-docs` | GET | Public | Swagger interactive API documentation |
-| `/health` | GET | Public | API server health check — returns `{"status":"ok"}` |
-| `/api/search` | GET | Public* | Search. Routes to eagle-search when `SEARCH_API_PATH` is set, else MongoDB. Dynamic publication gating applied if unauthenticated. |
-| `/api/projects` | GET | Public* | Returns active projects. Restricts to `isPublished: true` if unauthenticated. |
-| `/api/projects/:id` | GET | Public* | Returns specific project. Restricts to `isPublished: true` if unauthenticated. |
-| `/api/projects` | POST | Protected | Creates a new project in the master database. |
-| `/api/projects/:id` | PUT | Protected | Modifies project metadata/publication status. |
-| `/api/projects/:id` | DELETE | Protected | Deletes a project. |
-| `/api/documents` | GET | Public* | Returns documents. Restricts to `isPublished: true` under published projects if unauthenticated. |
-| `/api/documents/:id`| GET | Public* | Returns specific document details. Restricts to published documents if unauthenticated. |
-| `/api/documents` | POST | Protected | Registers new document details in the master database. |
-| `/api/documents/extract` | POST | Protected | Uploads and processes a document (splits to 10-pg batches, calls `docling-serve`). |
-| `/api/documents/:id`| PUT | Protected | Updates document metadata or publication state. |
-| `/api/documents/:id`| DELETE | Protected | Deletes document record. |
-| `/api/regions` | GET | Public | Lists administrative boundary regions. |
-| `/api/regions/:id` | GET | Public | Returns details of specific region boundary. |
-| `/api/regions` | POST | Protected | Registers a new boundary region. |
-| `/api/regions/:id` | PUT | Protected | Updates a boundary region. |
-| `/api/regions/:id` | DELETE | Protected | Deletes a boundary region. |
+## API
 
-*\* Note: Public read endpoints inspect incoming `Authorization: Bearer <token>` claims. Authenticated staff/admins bypass publication gating and view draft/unpublished records.*
+`demi-api` mounts its router at both `/api` and `/`. Reads are open and filtered by ACL; every
+mutation is gated.
 
-### Authentication
+| Endpoint | Method | Access |
+|----------|--------|--------|
+| `/api-docs`, `/health` | GET | Open |
+| `/config` | GET | Open |
+| `/search` | GET | ACL-filtered |
+| `/search/summary` | GET | Privileged |
+| `/projects`, `/projects/:id` | GET | ACL-filtered |
+| `/projects`, `/projects/:id` | POST, PUT, DELETE | Write |
+| `/documents`, `/documents/:id` | GET | ACL-filtered |
+| `/documents/:id/download` | GET | ACL-filtered, presigned URL |
+| `/documents`, `/documents/:id` | POST, PUT, DELETE | Write |
+| `/documents/extract` | POST | Write |
+| `/documents/:id/published` | PUT | Write |
+| `/documents/:id/chunks` | POST | Write |
+| `/boundaries`, `/boundaries/:id` | GET | ACL-filtered |
+| `/boundaries`, `/boundaries/:id` | POST, PUT, DELETE | Write |
+| `/eagle/projects/:eagleId`, `/eagle/documents/:eagleId` | PUT | Write |
+| `/db/stats`, `/admin/index-progress` | GET | Privileged |
+| `/admin/sync/wildfires` | POST | Write |
+| `/admin/api-keys`, `/admin/api-keys/:id` | GET, POST, DELETE | Write |
 
-The middleware `src/middleware/auth.js` enforces **dual-layered authentication** on all protected routes:
+ACL-filtered reads run passive authentication: a valid credential populates the caller's identity,
+anything else continues as anonymous, and visibility is decided by the record's `read[]` array
+rather than by rejecting the request. A rejected credential is logged, so a forged or expired token
+is distinguishable from a logged-out visitor.
 
-1. **System-to-System Header (`X-Api-Key`)**
-   - Used for daemon-to-daemon calls (e.g. from Track sync, Submit ingestion, or extraction workers).
-   - Value must match the environment variable `DOCLING_API_KEY`.
-   - Header format:
-     ```
-     X-Api-Key: <DOCLING_API_KEY from secret>
-     ```
+## Authentication
 
-2. **User Authorization (`Authorization: Bearer <token>`)**
-   - Used for interactive dashboard/console actions.
-   - Standard Keycloak OAuth2 JWT signature is validated against the remote JWKS endpoint (`SSO_JWKSURI`).
-   - Requires the user to possess at least one of the roles: `sysadmin`, `staff`, or `demi-admin`.
-   - Local testing / bypass configuration: Setting `KEYCLOAK_ENABLED=false` turns off JWKS signature validation and dynamically decodes token payloads.
+Two credential types reach the same identity shape.
 
-Unauthorized or missing access credentials return a `401 Unauthorized` status. Insufficient role permissions return a `403 Forbidden` status.
+**Registry API key**, sent as `X-Api-Key`. Used for service-to-service calls, including the
+eagle-api push. Keys are issued through `/admin/api-keys`, carry their own role set and an optional
+project scope, and the plaintext is returned once at creation.
 
+**Keycloak bearer token**, sent as `Authorization: Bearer <token>`. Used by the DEMI frontend and by
+staff users. Signatures are validated against the realm JWKS at `SSO_JWKSURI`. Setting
+`KEYCLOAK_ENABLED=false` skips signature validation and is for local work only.
 
-### File Conversion
+Roles:
 
-```bash
-curl -X POST http://eagle-demi:5001/v1/convert/file \
-  -H "X-Api-Key: $DOCLING_API_KEY" \
-  -F "files=@/path/to/document.pdf" \
-  -F 'options={"to_formats":["md","text"]};type=application/json'
+| Set | Roles | Grants |
+|-----|-------|--------|
+| Privileged read | `sysadmin`, `staff`, `demi-admin`, `demi-service-read` | Bypasses publication gating; reaches privileged reads |
+| Write | `sysadmin`, `staff`, `demi-admin` | Everything above, plus mutations |
+
+A missing or invalid credential returns `401`. A valid credential without the required role returns
+`403`.
+
+## Visibility
+
+A document is public only if the document and its parent project are both public — a double gate.
+Chunk visibility is derived from the parent document at query time and project names are resolved
+live, so a rename or a stale chunk ACL cascades nothing. When a project's publication state changes,
+DEMI re-derives the denormalised document `read[]`.
+
+## Eagle push contract
+
+eagle-api sends the raw Eagle record, not a DEMI-shaped one, because DEMI owns the merge rules.
+
+```
+PUT {DEMI_API_BASE}/api/eagle/projects/{eagleId}
+PUT {DEMI_API_BASE}/api/eagle/documents/{eagleId}
+X-Api-Key: {DEMI_API_KEY}
+
+{ "doc": { ... raw Eagle document ... } }
 ```
 
-Response shape:
+`body.doc._id` must match the `:eagleId` in the path or the call returns `400`. Document pushes also
+carry a `labels` object resolving the `List` ObjectId references (`type`, `milestone`,
+`projectPhase`, `documentAuthorType`) to names.
 
-```json
-[{
-  "status": "success",
-  "errors": [],
-  "processing_time": 0.847,
-  "document": {
-    "md_content": "# Document Title\n...",
-    "text_content": "Document Title\n..."
-  }
-}]
-```
+The push is fire-and-forget from eagle-api's side: two attempts, a 10-second timeout, and failures
+are logged rather than raised. It is disabled unless both `DEMI_API_BASE` and `DEMI_API_KEY` are set.
 
-Supported `to_formats`: `md`, `text`, `json`, `doctags`, `html`.
+DEMI merges the push against the existing record's `sources.track` block if there is one, preserves
+every other `sources` block, writes an audit event, and cascades document visibility when the
+project's publication state flips.
 
-## Configuration
-
-All tunables in `helm/values.yaml`, overrideable per environment:
-
-| Value | Env var | Default | Notes |
-|-------|---------|---------|-------|
-| `config.maxFileSize` | `DOCLING_SERVE_MAX_FILE_SIZE` | `104857600` | **Integer bytes only** — `"100MB"` crashes |
-| `config.maxDocumentTimeout` | `DOCLING_SERVE_MAX_DOCUMENT_TIMEOUT` | `300` | Seconds |
-| `config.maxNumPages` | `DOCLING_SERVE_MAX_NUM_PAGES` | `500` | |
-| `config.numThreads` | `DOCLING_NUM_THREADS` | `4` | |
-| `config.numWorkers` | `DOCLING_SERVE_ENG_LOC_NUM_WORKERS` | `2` | |
-| `config.enableRemoteServices` | `DOCLING_SERVE_ENABLE_REMOTE_SERVICES` | `false` | Keep false; URL fetch disabled |
-| `config.enablePrometheus` | `DOCLING_SERVE_ENABLE_PROMETHEUS` | `true` | |
-
-> **Critical**: `DOCLING_SERVE_MAX_FILE_SIZE` is validated by pydantic as an integer. The string `"100MB"` causes `ValidationError` on startup. Always use bytes as an integer string (e.g., `"104857600"` for 100 MB).
-
-### Environment Overrides
-
-| Value | Dev | Test | Prod |
-|-------|-----|------|------|
-| Log level | DEBUG | INFO | WARNING |
-| CPU request | 250m | 500m | 500m |
-| Memory request | 2Gi | 3Gi | 3Gi |
-| Max document timeout | 120s | 300s | 300s |
-| Image pull policy | Always | IfNotPresent | IfNotPresent |
-
-## OpenShift Environments
-
-| Environment | Namespace | Internal URL |
-|-------------|-----------|-------------|
-| Dev | `6cdc9e-dev` | `http://eagle-demi:5001` |
-| Test | `6cdc9e-test` | `http://eagle-demi:5001` |
-| Prod | `6cdc9e-prod` | `http://eagle-demi:5001` |
-
-## Deployment
-
-### Prerequisites (once per namespace)
-
-Create the API key secret before first deploy:
-
-```bash
-oc create secret generic eagle-demi-api-key \
-  --from-literal=DOCLING_SERVE_API_KEY=$(openssl rand -hex 32) \
-  -n 6cdc9e-dev
-```
-
-The same key must be stored in eagle-api's deployment (e.g., as `DOCLING_API_KEY` env var) so eagle-api can authenticate.
-
-### GitHub Actions Workflows
-
-| Workflow | Trigger | Environment |
-|----------|---------|-------------|
-| `deploy-to-dev.yaml` | Auto on push to `main` | `6cdc9e-dev` |
-| `deploy-to-test.yaml` | Manual `workflow_dispatch` | `6cdc9e-test` |
-| `deploy-to-prod.yaml` | Manual `workflow_dispatch` + approval gate | `6cdc9e-prod` |
-
-### Manual Helm Deploy
-
-```bash
-helm upgrade --install eagle-demi ./helm \
-  --namespace 6cdc9e-dev \
-  --values ./helm/values-dev.yaml \
-  --wait --timeout=10m
-```
-
-> **Timeout**: Use `--timeout=10m` minimum. ML models take up to 5 minutes to load on first start.
-
-### Verify Deployment
-
-```bash
-# Port-forward and test
-oc port-forward -n 6cdc9e-dev deploy/eagle-demi 5001:5001 &
-API_KEY=$(oc get secret eagle-demi-api-key -n 6cdc9e-dev \
-  -o jsonpath='{.data.DOCLING_SERVE_API_KEY}' | base64 -d)
-
-# Health
-curl http://localhost:5001/health
-# → {"status":"ok"}
-
-# Auth check
-curl -s -o /dev/null -w "HTTP %{http_code}" \
-  -X POST http://localhost:5001/v1/convert/file -H "X-Api-Key: WRONG"
-# → HTTP 401
-
-# PDF conversion
-curl -X POST http://localhost:5001/v1/convert/file \
-  -H "X-Api-Key: $API_KEY" \
-  -F "files=@/path/to/test.pdf" \
-  -F 'options={"to_formats":["md"]};type=application/json'
-```
-
-## Startup Behaviour
-
-docling-serve loads NLP models on first start (~3–5 minutes depending on CPU). The Helm chart uses a generous startup probe:
-
-```yaml
-startupProbe:
-  httpGet: { path: /health, port: 5001 }
-  initialDelaySeconds: 30
-  periodSeconds: 10
-  failureThreshold: 60   # 30s + 60×10s = 10 minutes maximum
-```
-
-Liveness and readiness probes activate only after startup probe succeeds. If the pod shows `0/1 Running` for several minutes after first deploy, this is normal.
-
-## Troubleshooting
-
-### CrashLoopBackOff on Start
-
-```bash
-oc logs -n 6cdc9e-dev deploy/eagle-demi
-```
-
-Common causes:
-
-| Log message | Fix |
-|-------------|-----|
-| `Input should be a valid integer` (pydantic ValidationError) | `DOCLING_SERVE_MAX_FILE_SIZE` is a string like `"100MB"`. Change to integer bytes: `"104857600"` |
-| `Secret "eagle-demi-api-key" not found` | Create secret: `oc create secret generic eagle-demi-api-key --from-literal=...` |
-
-### Helm Release Stuck ("another operation in progress")
-
-If a failed install leaves the release in pending state:
-
-```bash
-helm uninstall eagle-demi -n 6cdc9e-dev
-helm upgrade --install eagle-demi ./helm --namespace 6cdc9e-dev --values ./helm/values-dev.yaml
-```
-
-### Service Name Collision (`eagle-demi-eagle-demi`)
-
-The Helm chart uses `fullnameOverride: eagle-demi` in `values.yaml` to prevent the release-name + chart-name double prefix. If you see doubled names, verify `fullnameOverride` is set:
-
-```bash
-helm get values eagle-demi -n 6cdc9e-dev | grep fullnameOverride
-```
+eagle-api hard-deletes records, so a delete produces no push. Reconciling deletions needs an id-set
+comparison.
 
 ## Related
 
-- [[Architecture Overview|Architecture-Overview]] — Platform component diagram
-- [[Helm Charts|Helm-Charts]] — Helm deployment patterns
-- [[Document Content Search|Document-Content-Search]] — PDF text indexing
-- [eagle-search](https://github.com/digitalspace/eagle-search) — Change Stream sync worker (replaced eagle-typesense, archived 2026-08-21)
+- [[Architecture Overview|Architecture-Overview]]
+- [[Project Data Models|Project-Data-Models]] — how a project is modelled in Track, Eagle and DEMI
+- [[Eagle Search|Eagle-Search]] — how eagle-public reaches search
+- [[Eagle Search Archive|Eagle-Search-Archive]] — the prod `/eagle-search` path
+- [eagle-demi wiki](https://github.com/digitalspace/eagle-demi/wiki) — architecture, Azure
+  environments, extraction pipeline, search and retrieval, identity model, ADRs

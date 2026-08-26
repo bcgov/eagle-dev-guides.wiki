@@ -1,54 +1,51 @@
 # Async Jobs API
 
-Background job queue for long-running sysadmin operations. Currently supports CSV export of project documents.
+Reference for the background job queue in eagle-api. It runs long sysadmin operations off the
+request path. One job type exists: CSV export of a project's documents.
 
-## Architecture
+## How it works
 
 ```
 POST /api/jobs
     │
     ▼
-Agenda (MongoDB-backed job queue)
-    │
-    ├── agendaJobs collection (shared across all pods)
+Agenda (MongoDB-backed queue, agendaJobs collection)
     │
     ▼
-One pod claims the job atomically (findOneAndUpdate)
+One pod claims the job atomically (findOneAndUpdate on lockedAt)
     │
     ▼
-Runs exportProjectDocs() → stores CSV in job.attrs.data.result
+exportProjectDocs() → result stored in job.attrs.data.result
     │
     ▼
 GET /api/jobs/:id/download → streams CSV
 ```
 
-### Library: Agenda.js v6
+eagle-api runs several load-balanced pods, so the queue has to be shared. [Agenda.js](https://github.com/agenda/agenda)
+v5 stores jobs in the existing MongoDB connection and claims each one with a single
+`findOneAndUpdate({lockedAt: null})`, so exactly one pod runs it. No Redis or SQS to operate.
 
-[Agenda.js](https://github.com/agenda/agenda) provides MongoDB-backed job queue with atomic job claiming.
+Agenda polls every 5 seconds. A pod that dies mid-job releases its claim after `defaultLockLifetime`
+(5 minutes), and the next pod to poll retries the job.
 
-**Why Agenda.js over setImmediate:**
-- eagle-api runs as 3 load-balanced pods. A `setImmediate` triggered on the pod that received the POST would not be race-condition safe if we added polling.
-- Agenda uses `findOneAndUpdate({lockedAt: null})` — only one pod claims each job.
-- If a pod crashes mid-job, Agenda re-queues after `lockLifetime` (5 min) for another pod to retry.
-- No new infrastructure (Redis, SQS) — uses the existing MongoDB connection.
-
-### Multi-pod Safety
-
-Jobs are stored in the `agendaJobs` MongoDB collection. All pods share this collection. Agenda polls every 5 seconds and claims jobs atomically. The `lockedAt` timestamp prevents double-claiming.
-
-### Result Storage
-
-The CSV result is stored inline in `job.attrs.data.result.csv`. Typical project CSVs are 50–500 KB — well within MongoDB's 16 MB document limit.
+The CSV is stored inline at `job.attrs.data.result.csv`. Project CSVs run 50–500 KB, well under
+MongoDB's 16 MB document limit.
 
 ## Endpoints
 
-All endpoints require a valid sysadmin Bearer token.
+All require a sysadmin Bearer token. Authorization is per job type, from the `JOB_PERMISSIONS`
+map in `api/controllers/job.js`.
 
-### POST /api/jobs
+| Method | Path | Returns |
+|---|---|---|
+| `POST` | `/api/jobs` | `202 { jobId }` |
+| `GET` | `/api/jobs` | `200` — the caller's 20 most recent jobs |
+| `GET` | `/api/jobs/{jobId}` | `200` — status record |
+| `GET` | `/api/jobs/{jobId}/download` | `200 text/csv`; `202` if still queued or running; `422` if failed |
+| `DELETE` | `/api/jobs/{jobId}` | `204` — cancels a queued job, or deletes a finished record |
 
-Queue a new job.
+### POST body
 
-**Request body:**
 ```json
 {
   "type": "project-doc-export",
@@ -57,36 +54,9 @@ Queue a new job.
 }
 ```
 
-**Response 202:**
-```json
-{ "jobId": "683f1a2b3c4d5e6f7a8b9c0d" }
-```
+`includeAll` defaults to `false`, which limits the export to Published documents.
 
-### GET /api/jobs
-
-List the authenticated user's 20 most recent jobs.
-
-**Response 200:**
-```json
-[
-  {
-    "jobId": "683f1a2b3c4d5e6f7a8b9c0d",
-    "type": "project-doc-export",
-    "status": "completed",
-    "projectId": "588511ffaaecd9001b8291b7",
-    "requestedBy": "daniel@example.com",
-    "createdAt": "2025-06-15T14:30:00.000Z",
-    "completedAt": "2025-06-15T14:30:12.000Z",
-    "filename": "project-588511ffaaecd9001b8291b7.csv"
-  }
-]
-```
-
-### GET /api/jobs/:jobId
-
-Poll status of a single job.
-
-**Status values:** `queued` | `running` | `completed` | `failed`
+### Status record
 
 ```json
 {
@@ -94,92 +64,54 @@ Poll status of a single job.
   "type": "project-doc-export",
   "status": "running",
   "projectId": "588511ffaaecd9001b8291b7",
-  "startedAt": "2025-06-15T14:30:05.000Z"
+  "requestedBy": "someone@example.com",
+  "createdAt": "2026-06-15T14:30:00.000Z",
+  "completedAt": null,
+  "progress": null,
+  "hasResult": false,
+  "filename": null
 }
 ```
 
-### GET /api/jobs/:jobId/download
+Status is derived from the Agenda record, not stored: `failed` if `failedAt` is set, else
+`completed` if `lastFinishedAt` is set, else `running` if `lockedAt` is set, else `queued`.
 
-Download the CSV result for a completed job.
+Clients poll `/api/jobs/{jobId}` every few seconds until status is `completed` or `failed`, then
+call the download path.
 
-- Returns `200 text/csv` when complete.
-- Returns `202` with `{ status: 'running'|'queued' }` if not yet done.
-- Returns `422` if the job failed.
+## project-doc-export
 
-### DELETE /api/jobs/:jobId
+Exports a project's documents to CSV. Columns:
 
-Cancels a queued job or removes a completed/failed record.
-
-## Job Types
-
-### project-doc-export
-
-Exports all documents for an EPIC project to CSV format.
-
-**Parameters:**
-- `projectId` (required): MongoDB ObjectId of the project
-- `includeAll` (optional): Include non-Published documents (default: `false`)
-
-**CSV columns:**
 ```
 Document Name, Legislation, Document Type, Author, Milestone, Project Phase, Document Date, Upload Date, Description, Labels
 ```
 
-**Typical duration:** 2–30 seconds depending on document count.
+Runs in roughly 2–30 seconds depending on document count.
 
-## Polling Pattern
-
-Frontend polls `/api/jobs/:id` every 2–5 seconds until `status === 'completed'` or `status === 'failed'`, then calls `/api/jobs/:id/download`.
-
-```js
-// Example polling loop
-async function pollUntilDone(jobId, token) {
-  while (true) {
-    const res = await fetch(`/api/jobs/${jobId}`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    const { status } = await res.json();
-    if (status === 'completed') return;
-    if (status === 'failed') throw new Error('Job failed');
-    await new Promise(r => setTimeout(r, 3000));
-  }
-}
-```
-
-## Implementation Files
+## Files
 
 | File | Purpose |
-|------|---------|
-| `api/helpers/export-docs-helper.js` | Core CSV export logic (shared with CLI tool) |
-| `api/helpers/jobQueue.js` | Agenda setup, job definitions |
-| `api/controllers/job.js` | REST controller (5 endpoints) |
-| `api/swagger/swagger.yaml` | Route definitions (`/jobs`, `/jobs/{jobId}`, `/jobs/{jobId}/download`) |
-| `tools/export-project-docs.js` | CLI wrapper (unchanged) |
+|---|---|
+| `api/helpers/jobQueue.js` | Agenda setup and job definitions |
+| `api/controllers/job.js` | Controller, `JOB_PERMISSIONS` map |
+| `api/helpers/export-docs-helper.js` | CSV generation, shared with the CLI tool |
+| `api/swagger/swagger.yaml` | Route definitions under `/jobs` |
+| `tools/export-project-docs.js` | CLI wrapper |
 
-## Operational Notes
+## The agendaJobs collection
 
-### MongoDB Collection
+Each document carries:
 
-Jobs are stored in the `agendaJobs` collection. Each document includes:
-- `name`: job type (`project-doc-export`)
-- `data`: parameters + result + requestedBy
-- `lockedAt`: when pod claimed the job (null = unclaimed)
-- `lastFinishedAt`: completion timestamp
-- `failedAt` / `failReason`: error details if failed
+- `name` — job type
+- `data` — parameters, result, and `requestedBy`
+- `lockedAt` — when a pod claimed it; null means unclaimed
+- `lastFinishedAt` — completion timestamp
+- `failedAt` / `failReason` — error detail
 
-### Cleanup
+Finished records stay in the collection until deleted through `DELETE /api/jobs/{jobId}`.
 
-Completed/failed jobs stay in `agendaJobs` indefinitely until deleted via `DELETE /api/jobs/:id`. Consider adding a TTL index for automatic cleanup if volume grows:
+## Related pages
 
-```js
-// In a migration:
-db.agendaJobs.createIndex({ lastFinishedAt: 1 }, { expireAfterSeconds: 86400 }); // 24h
-```
-
-### Recovery
-
-If a pod crashes while running a job (status: `running`), Agenda will re-queue the job after 5 minutes (the `defaultLockLifetime` setting in `jobQueue.js`). The job will be retried by whichever pod next polls for work.
-
-### Upgrade Path
-
-If real-time status is needed in the future, SSE (Server-Sent Events) can be layered on top with Redis pub/sub for cross-pod event delivery. The current polling pattern is sufficient for "is my CSV ready?" use cases.
+- [[Bulk Document Download|Bulk-Document-Download]] — a proposed second job type
+- [[API Architecture|API-Architecture]]

@@ -1,161 +1,114 @@
-# eagle-search — archive record
+# Eagle Search Archive
 
-`digitalspace/eagle-search` is being archived (record opened **2026-08-25**; the test estate retires first, then the repo flips read-only). This page carries the facts that lived
-only in that repository, so archiving it does not lose them. For how search works today see
-[[Eagle DEMI|Eagle-DEMI]] and [[Eagle Search|Eagle-Search]]; for how the move happened see
-[[Search Cutover|Search-Cutover]].
+`digitalspace/eagle-search` is archived and read-only. This page keeps the facts that lived only
+in that repository. How search runs is on [[Eagle Search|Eagle-Search]]; test search and extraction
+are on [[Eagle DEMI|Eagle-DEMI]].
 
-## Status
+## Estate
 
-**Prod still runs the eagle-search code path.** `SEARCH_API_PATH` is `/eagle-search` in the prod
-Mongo `Config` doc, so `projects.eao.gov.bc.ca` search goes through rproxy to
-`eagle-search-api-prod`, which queries the three `eagle-*` indexes on `demi-search-prod` and applies
-the anonymous ACL filter. `eagle-search-sync` in `6cdc9e-prod` keeps those indexes current from prod
-Mongo. None of that changes on archive — the repo is read-only, the estate keeps running, and it is
-the emergency switch-back once prod moves to demi-api the way test already has
-(`SEARCH_API_PATH: /demi-search`).
+**Running (prod, frozen code).** Resource group `rg-eagle-search-prod` in subscription
+`c4b0a8-prod` (`be5924ac-1083-4a1b-be92-7b444882cfd9`): `eagle-search-api-prod` on
+`plan-eagle-search-prod`, `eagle-search-identity-prod` (UAMI), `pe-eagle-search-prod` in
+`c4b0a8-prod-cond-ext-pe-subnet`, `eagle-search-logs-prod`, `eagle-search-insights-prod`. The
+indexes live on `demi-search-prod` in `rg-demi-prod`; `eagle-search-identity-prod` holds Search
+Index Data Contributor there. In `6cdc9e-prod`: the `eagle-search-sync` Deployment, the
+`eagle-search-reindex` CronJob, the `eagle-search-ingest` Secret, Helm release `eagle-search`.
 
-Nothing further is developed here. A change to the running prod estate means unarchiving, or
-rebuilding the one file in whatever repo owns it by then.
+**Frozen (prod).** `eagle-search-prod`, an AI Search service, Basic, 1 replica, 1 partition. It
+stopped receiving writes when `SEARCH_ENDPOINT` moved to `demi-search-prod`, because the worker
+writes through the API. It serves nothing and costs about 100 CAD/month. Delete it when the rollback
+below is no longer wanted; deleting it forfeits that rollback.
 
-Roll forward (prod onto demi-api): set prod `SEARCH_API_PATH` to `/demi-search`, matching test.
-Roll back to eagle-api's Mongo search: set it to `''`. Both are one Mongo field, no deploy:
+**Gone (test).** `eagle-search-api-test`, the `eagle-search-test` AI Search service,
+`pe-eagle-search-test`, the extractor Function App and its queue, and the sync worker release in
+`6cdc9e-test`. Left in `c4b0a8-test-rg`: `eagle-search-identity-test`, `eagle-search-logs-test`,
+`eagle-search-insights-test`.
 
-```javascript
-db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '/eagle-search' } })  // eagle-search
-db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '' } })               // eagle-api Mongo
-```
+A change to the running prod estate means unarchiving the repo or rebuilding the file in whatever
+repo owns it by then.
 
-Propagation is bounded by nginx's `proxy_cache` on that location plus the browser's 60s `max-age` —
-about 40 seconds in practice.
+## Rollback to the frozen index
 
-## Estate at archive time
+Reads and writes moved together, so `eagle-search-prod` drifts from Mongo daily. A rollback is not
+just the app setting:
 
-**Retired with the repo (test):** `eagle-search-api-test` (App Service on the shared
-`demi-plan-test`), the `eagle-search-test` AI Search service, `pe-eagle-search-test` in
-`c4b0a8-test-cond-ext-pe-subnet`, the extractor Function App and `eagle-search-extract-queue`, and
-the sync worker Helm release in `6cdc9e-test`. Already gone before archive: the dev estate and
-`azure/main.bicepparam` (2026-08-11), and `eagle-public-preview-test` / `demi-frontend-test` /
-`demi-frontend-plan-test` (2026-08-15).
+1. Set `searchEndpoint` in `azure/main.searchprod.bicepparam` and the `SEARCH_ENDPOINT` app setting
+   to `https://eagle-search-prod.search.windows.net`. Use `az webapp config appsettings set`, which
+   merges one key; an ARM deploy rewrites the whole collection and blanks `INGEST_KEY`.
+2. `az webapp restart -g rg-eagle-search-prod -n eagle-search-api-prod`. A setting change is not
+   live until the restart, and for about 70 s after it the app returns HTTP 000 or the old
+   endpoint's data. `/health` returns 200 throughout and is not a readiness signal for search.
+3. `oc scale deploy/eagle-search-sync --replicas=0`, then
+   `oc create job --from=cronjob/eagle-search-reindex`, then scale back to 1. About 110 s for the
+   prod corpus. Until it finishes, unpublished documents are still visible in the stale index. The
+   worker stays at 0 for the whole refill: `full-sync.js` stamps every document from one project
+   snapshot taken before the loop, so a live change-stream unpublish can be overwritten and the
+   event is already consumed. At 0 it replays after the refill.
 
-**Frozen and still running (prod):** resource group `rg-eagle-search-prod` in `c4b0a8-prod` holding
-`eagle-search-api-prod`, its private endpoint in the existing `c4b0a8-prod-cond-ext-pe-subnet`, and
-`snet-app-service` (`10.46.50.64/26`, delegated to `Microsoft.Web/serverFarms`). The indexes live on
-`demi-search-prod` in `rg-demi-prod`. In `6cdc9e-prod`: the `eagle-search-sync` Deployment, the
-`eagle-search-reindex` nightly CronJob, and the `eagle-search-ingest` secret.
-
-**`eagle-search-prod`** — the AI Search *service*, Basic, 1 replica / 1 partition — is a frozen
-snapshot of Mongo as of 2026-08-20 and serves nothing. It is the rollback target below, at
-~100 CAD/month, deletable from ~2026-09-04 (14 days of non-empty prod `SEARCH_API_PATH`). Deleting
-it forfeits the rollback.
-
-Sizing, for whoever re-tiers this: Basic holds 15 GB per partition and supports three on services
-created after April 2024. Test's two services held 4.11 GB and 4.31 GB — 8.4 GB of one 15 GB cap,
-which is why test kept its own service rather than sharing `demi-search-test`. At the EAO's 300K-document
-target the index is roughly 20 GB, so two partitions (~$148/mo); S1 is a later decision against a
-measured sample, not that extrapolation. Prod took the other path on 2026-08-20: `demi-search-prod`
-was stood up holding only the three `eagle-*` indexes, so isolation comes from being the sole
-occupant.
-
-## Rollback recipe — repointing prod at the frozen index
-
-Reads and writes moved together at the cutover, because the worker pushes *through* the API
-(`worker/sink.js` → `INGEST_URL` → the app → `SEARCH_ENDPOINT`). So `eagle-search-prod` has received
-nothing since 2026-08-20 and drifts from Mongo daily. A rollback is not just the app setting:
-
-1. Flip `searchEndpoint` in `azure/main.searchprod.bicepparam` and the `SEARCH_ENDPOINT` app setting
-   to `https://eagle-search-prod.search.windows.net`.
-2. `az webapp restart -g rg-eagle-search-prod -n eagle-search-api-prod`.
-3. **Run `worker/full-sync.js`** — 109 s for the prod corpus (368 projects, 62,474 documents), but
-   not zero. Until it finishes, production serves a stale index in which unpublished documents are
-   still visible. That is the direction that matters for the public gate, so it is not a step to
-   skip mid-incident.
+Repointing at `demi-search-prod` again is the same three steps in reverse.
 
 ## Index schema decisions
 
-Three indexes — `eagle-projects`, `eagle-documents`, `eagle-chunks`. Bicep creates the search
-service but cannot create definitions inside it, so the JSON plus its reasoning was the only record;
-it is preserved here in summary.
+Bicep creates the search service but cannot create definitions inside it; the JSON in
+`azure/search/indexes/` is the only record.
 
-- **`read` is the ACL field and the name is load-bearing.** `Collection(Edm.String)`, filterable,
-  never sortable. Naming it `read` rather than Typesense's `allowed_roles` is what let
-  `eagle-demi/src/helpers/access-odata.js` be copied byte-identical instead of re-derived.
-- **Every resolved display name carries an `*Id` companion, and filters use the id.** Filtering an
-  id against a name-valued field matches nothing and renders as an empty table, not an error, so the
-  name fields are deliberately `filterable: false` — filter and facet on `*Id`, search/sort/display
-  the name.
-- **Dates are `Edm.DateTimeOffset`, not epoch seconds.** Typesense's Int64 timestamps existed only
-  because `default_sorting_field` had to be numeric. An omitted date now sorts last on `desc`
-  instead of pretending to be 1970.
-- **`centroid` is `Edm.GeographyPoint`, `sortable: false, facetable: false`** — creation 400s
-  otherwise. It takes GeoJSON `[lng, lat]`, which is what MongoDB already stores; the lat-first swap
-  was a Typesense artifact.
-- **`documentFileName` gets a custom `filename` analyzer** — `PatternTokenizer` on `[^A-Za-z0-9]+`
-  plus `lowercase`, because `en.microsoft` will not split `52_KsiLisimsLNG_25_Conclusions_Final.pdf`.
-- **`content` is `retrievable: false`, not `stored: false`.** Measured 2026-08-08: `stored: false`
-  on a string field is rejected on api-version `2024-07-01` *and* `2026-04-01` — `stored` shipped for
-  vector fields only. So the value is still stored and the storage saving never arrived; highlighting
-  via `@search.highlights.content` is unaffected.
-- **Plain BM25 — no scoring profile, no semantic config, no vector fields.** `semantic` is
-  explicitly `null` rather than omitted so a later edit has to be deliberate.
-- **Chunk keys are `${documentId}_p${pageNumber}_c${chunkIndex}`.** AI Search keys allow only
-  letters, digits, `-`, `_` and `=`, so DEMI's `${id}::p${n}::c${i}` is illegal here. `chunkIndex` is
-  document-global (one 847-page document ran 0…14,333), so `_p` is redundant for uniqueness and kept
-  for readability. Never re-derive a key to delete by it — read it back.
-
-**Applying definitions needs a temporary grant.** The service is `publicNetworkAccess: Disabled`
-(landing-zone `Deny-PublicPaaSEndpoints`) with local auth off, so index PUTs work only from inside
-the VNet. The standing identity holds Search Index Data Contributor, which covers documents but not
-definitions; applying schemas needs a temporary **Search Service Contributor** grant, revoked
-afterwards. That revocation is what keeps the property "the app can push documents but can never
-drop an index".
+- `read` is the ACL field and the name is load-bearing. `Collection(Edm.String)`, filterable, never
+  sortable. Naming it `read` rather than `allowed_roles` let `eagle-demi/src/helpers/access-odata.js`
+  be copied byte-identical.
+- Every resolved display name carries an `*Id` companion; filters use the id. Name fields are
+  `filterable: false`, because filtering an id against a name field matches nothing and renders as
+  an empty table, not an error.
+- Dates are `Edm.DateTimeOffset`, not epoch seconds. An omitted date sorts last on `desc`.
+- `centroid` is `Edm.GeographyPoint`, `sortable: false, facetable: false` (creation 400s
+  otherwise). Takes GeoJSON `[lng, lat]`, what MongoDB stores.
+- `documentFileName` has a custom `filename` analyzer: `PatternTokenizer` on `[^A-Za-z0-9]+` plus
+  `lowercase`, because `en.microsoft` does not split `52_KsiLisimsLNG_25_Conclusions_Final.pdf`.
+- `content` is `retrievable: false`, not `stored: false`. `stored: false` on a string field is
+  rejected on api-version `2024-07-01` and `2026-04-01`; it exists for vector fields only. The
+  value is stored; highlighting via `@search.highlights.content` works.
+- Plain BM25: no scoring profile, no semantic config, no vector fields. `semantic` is explicitly
+  `null` so a later edit has to be deliberate.
+- Chunk keys are `${documentId}_p${pageNumber}_c${chunkIndex}`. AI Search keys allow only letters,
+  digits, `-`, `_` and `=`, so DEMI's `${id}::p${n}::c${i}` is illegal here. `chunkIndex` is
+  document-global. Never re-derive a key to delete by it; read it back.
 
 ## Operational lessons
 
-**Two propagation lags that look exactly like a failed deploy.** App Service CORS and Front Door
-rule sets both keep enforcing the previous config for **up to about three minutes** after ARM
-reports `Succeeded` — measured at 75 s once and 2 min 36 s on a later deploy of the same template.
-A preflight in the window returns `400` with no `Access-Control-Allow-Origin`; a deep link returns
-`index.html` with a **404 status**. Poll; a single check straight after a deploy proves nothing.
-**Purge fixes neither** — it clears cached content and these are config.
+**`INGEST_KEY` and whole-collection PUTs.** `siteConfig.appSettings` is a whole-collection PUT: an
+infra deploy that does not supply `INGEST_KEY` blanks it, and one that mints a fresh key rotates
+the live credential while the OpenShift worker still holds the old one. Either way the worker 401s,
+the index goes stale, and nothing alerts; `what-if` masks `@secure()` values on both sides of the
+diff. Read the current key back from the OpenShift secret before redeploying, and guard the
+readback with `: "${VAR:?readback returned nothing}"`, because an empty readback sets the variable
+to empty, not unset. The admin header is `x-ingest-key`; `x-api-key` returns
+`401 {"error":"unauthorised"}`, which reads like a bad key.
 
-**The INGEST_KEY whole-collection-PUT hazard.** `INGEST_KEY` is a plain app setting, and
-`siteConfig.appSettings` is a whole-collection PUT: any infra deploy that does not supply it blanks
-it, and one that mints a fresh key rotates the live credential while the OpenShift worker still
-holds the old one. Either way the worker 401s, the index quietly goes stale, and **nothing alerts** —
-`what-if` masks `@secure()` values as `*******` on both sides of the diff. The same shape destroyed
-two live credentials in eagle-demi on 2026-08-13. Always read the current key back before
-redeploying (from the OpenShift secret, not from the app you are about to overwrite), and treat
-rotation as a deliberate three-step act, never a side effect of editing a CORS allowlist. A readback
-that returns nothing sets the variable to *empty*, not unset, so guard it with
-`: "${VAR:?readback returned nothing}"`.
+**Config propagation lags that look like a failed deploy.** App Service CORS and Front Door rule
+sets keep enforcing the previous config for up to about three minutes after ARM reports
+`Succeeded`. A preflight in the window returns 400 with no `Access-Control-Allow-Origin`; a deep
+link returns `index.html` with a 404 status. Poll; purge fixes neither.
 
-**The origin stays reachable, and the preview gate is obfuscation.** A request straight to
-`<account>.z13.web.core.windows.net` gets the same bundle with none of the security headers and none
-of the SPA rewrite. Three dead ends, all checked: AFD **Standard** cannot reach an origin over
-Private Link (Premium only); storage `networkAcls` resource-instance rules do not cover
-`Microsoft.Cdn/profiles`; storage cannot inspect `X-Azure-FDID`. Accepted as a known bypass on this
-SKU. Likewise the preview passphrase (`PREVIEW_GATE_PASSPHRASE`) ships in the deployed bundle in
-plain text — `curl https://<host>/env.js` reads it — so it must always be a throwaway value, never a
-credential used elsewhere. Real enforcement without changing SKU is a WAF custom rule (match +
-Block); anything that actually prompts for a credential is an Entra app in front.
+**Cross-service grants answer 404, not 403.** An App Service authenticating to a search service
+owned by another identity fails first on the missing index, not on auth. A 404 for
+`The index 'eagle-projects' for service '…' was not found.` means auth worked.
+
+**Private DNS for a freshly created private endpoint arrives by policy, minutes after the deployment returns.**
+Until then the endpoint exists and its name does not resolve. Check with
+`az network private-endpoint dns-zone-group list -g <rg> --endpoint-name <pe>`.
+
+**Two counts that are not drift.** The raw index total (`/admin/index-stats`) includes non-public
+rows; the anonymous total through the API is what survives the `read[]` filter. Label which one a
+number is.
 
 ## Where things went
 
-- **Search itself → DEMI (`eagle-demi`).** Test is already served by demi-api
-  (`SEARCH_API_PATH: /demi-search`); prod follows. DEMI derives chunk visibility from the parent
-  document at query time rather than cascading stamps, so eagle-search's `resync.js` / `stamp.js` /
-  `awaitParents` machinery was deliberately not ported.
-- **The ACL gate → `eagle-demi/src/scripts/probe-acl.js`**, replacing `scripts/check-acl.js`. The
-  frontend gate (`scripts/check-frontend.py`) has no successor script: check the deployed app in a
-  real browser on the AFD host and watch where the search calls go. That check existed because curl
-  cannot answer its question — during the test rollout every header and path probe passed while the
-  browser's own search calls were being blocked.
-- **Shared Front Door, UAMI and observability Bicep → `digitalspace/eagle-edge`**, including
-  `scripts/deploy-infra.sh`, the guarded deploy path that reads `INGEST_KEY` back instead of
-  blanking it.
-- **Extraction → DEMI.** `docs/extraction-design.md` described building a net-new-document extractor
-  inside eagle-search: `POST /ingest/markdown` with a byte-identical copy of DEMI's chunker, plus a
-  371-line `extract.py` over pypdfium2 and rapidocr-onnxruntime instead of porting the 1,193-line
-  GPU worker. It was never finished, and it does not need to be — DEMI owns extraction and the
-  1,128,733-chunk corpus that backfilled `eagle-chunks` on 2026-08-20 came out of DEMI's Cosmos.
+- Search itself: DEMI (`eagle-demi`). Test is served by demi-api (`SEARCH_API_PATH: /demi-search`).
+  DEMI derives chunk visibility from the parent document at query time, so `resync.js`, `stamp.js`
+  and `awaitParents` were not ported.
+- The ACL gate: `eagle-demi/src/scripts/probe-acl.js`, replacing `scripts/check-acl.js`. The
+  browser gate (`scripts/check-frontend.py`) has no successor script: check the deployed app in a
+  real browser and watch where the search calls go, because curl cannot answer that question.
+- Shared Front Door, UAMI and observability Bicep: `digitalspace/eagle-edge`, including
+  `scripts/deploy-infra.sh`, which reads `INGEST_KEY` back instead of blanking it.
+- Extraction: DEMI. The in-repo extractor (`POST /ingest/markdown`, `extract.py`) was never
+  finished. The `eagle-chunks` corpus came out of DEMI's Cosmos.

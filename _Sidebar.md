@@ -9,10 +9,9 @@
 * [[Helm Charts|Helm-Charts]]
 * [[Reverse Proxy|Reverse-Proxy-Configuration]]
 * [[Rollback Procedures|Rollback-Procedures]]
-* [[Search Cutover|Search-Cutover]] — done 2026-08-21
-* [[Eagle Search Archive|Eagle-Search-Archive]] — repo archived 2026-08-25
+* [[Eagle Search Archive|Eagle-Search-Archive]]
 * [[Azure Migration Strategy|Azure-Migration-Strategy]]
-* [[Azure Hosting Cutover|Azure-Hosting-Cutover]] — awaiting sign-off
+* [[Azure Hosting|Azure-Hosting-Cutover]]
 
 ---
 
@@ -49,6 +48,7 @@
 * [eagle-api](https://github.com/bcgov/eagle-api)
 * [eagle-search](https://github.com/digitalspace/eagle-search)
 * [eagle-demi](https://github.com/digitalspace/eagle-demi)
+* [eagle-edge](https://github.com/digitalspace/eagle-edge)
 * [penguin-analytics](https://github.com/bcgov/penguin-analytics)
 * [eao-nginx](https://github.com/bcgov/eao-nginx)
 

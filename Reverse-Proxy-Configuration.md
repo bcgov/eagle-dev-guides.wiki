@@ -1,215 +1,171 @@
 # Reverse Proxy Configuration
 
-The `eao-nginx` reverse proxy routes traffic to EPIC platform services. It runs as an nginx container deployed via Helm charts.
+`eao-nginx` runs nginx as the `rproxy` deployment and fronts every EPIC service on OpenShift.
+The config is one template, `conf.d/server.conf.tmpl`. Helm values become environment variables on
+the pod, and the container entrypoint substitutes them into the template with `envsubst` at startup.
+
+Reference page. Deploy steps live in [[Deployment Pipeline|Deployment-Pipeline]], chart structure in
+[[Helm Charts|Helm-Charts]].
 
 ## Architecture
 
 ```mermaid
 graph LR
-    subgraph "External"
-        U[Users]
-    end
-    
-    subgraph "OpenShift Routes"
-        R1[eagle-dev.apps...]
-        R2[projects.eao.gov.bc.ca]
-    end
-    
-    subgraph "rproxy"
-        N[nginx:8080]
-    end
-    
-    subgraph "Services"
-        EP[eagle-public]
-        EA[eagle-admin]
-        API[eagle-api]
-        PA[penguin-analytics]
-    end
-    
-    U --> R1 & R2
-    R1 & R2 --> N
-    N -->|/| EP
-    N -->|/admin/| EA
-    N -->|/api| API
-    N -->|/analytics| PA
+    U[Users] --> R["OpenShift Route<br/>(env host)"]
+    R --> N["rproxy<br/>nginx:8080"]
+    N -->|/| EP["eagle-public<br/>(dev) / Front Door (test, prod)"]
+    N -->|/admin/| EA[eagle-admin]
+    N -->|/api| API[eagle-api]
+    N -->|/analytics| PA[penguin-analytics]
+    N -->|/eagle-search/| ES[eagle-search on Azure]
+    N -->|/demi-search/search| DM[demi-api on Azure]
 ```
 
-## Routing
+## Locations
 
-| Path | Service | Description |
-|------|---------|-------------|
-| `/` | **prod:** Azure Front Door · **dev/test:** eagle-public:8080 | Public frontend. Prod cut over 2026-08-21 (eao-nginx `v2.7.14`) — see [[Azure Hosting Cutover\|Azure-Hosting-Cutover]] |
-| `/admin/` | eagle-admin:8080 | Admin frontend |
-| `/api` | eagle-api:3000 | API backend |
-| `/api/analytics` | penguin-analytics-api:3000 | Legacy analytics path (cached clients) |
-| `/analytics` | penguin-analytics-api:3000 | Analytics ingestion |
-| `/eguide` | eagle-api:3000 | E-guide service (prod only) |
-| `/nginx_status` | nginx | Health check |
+| Path | nginx match | Upstream variable | Notes |
+|------|-------------|-------------------|-------|
+| `/` | prefix | `NGINX__EPIC__PROXY__ROOT` | Public frontend. Strips the basic-auth header before proxying |
+| `/admin`, `/admin/` | prefix | `NGINX__EPIC__PROXY__ADMIN` | `eagle-admin:8080` |
+| `/api/config` | exact | `NGINX__EPIC__PROXY__API` | Cached, and serves stale on a backend error |
+| `/api/v2/projects`, `/api/v2/projects/<id>` | exact, regex | `NGINX__EPIC__PROXY__API` | Cached; cache bypassed when an `Authorization` header is present |
+| `/api/demi/` | `^~` prefix | `NGINX__EPIC__PROXY__API` | Long `proxy_read_timeout` for document extraction |
+| `/api` | prefix | `NGINX__EPIC__PROXY__API` | Everything else on the API |
+| `/api/analytics` | exact | `NGINX__EPIC__PROXY__ANALYTICS` | Compatibility path for clients holding a stale `env.js` |
+| `/analytics` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | `penguin-analytics-api:3000` |
+| `/eagle-search/` | `^~` prefix | `NGINX__EPIC__PROXY__SEARCH` | `/api/` appended by `proxy_pass`. `^~` so it beats `/api` |
+| `/demi-search/search` | exact | `NGINX__EPIC__PROXY__DEMI` | `/api/search` appended. Exact match is the access control — one URL, nothing else |
+| `/eguide` | prefix | `NGINX__EPIC__PROXY__EGUIDE` | `eagle-api:3000` |
+| `/nginx_status` | prefix | — | `stub_status`, allowed from `10.0.0.0/8` and localhost only |
 
-**Note**: `/api/analytics` exists as a compatibility route. Clients with stale cached `env.js` (pre-v2.4.1) send analytics to `/api/analytics` instead of `/analytics`. Both paths proxy to penguin-analytics. Added in rproxy v1.0.5.
+A second `server` block redirects `ajax.projects.eao.gov.bc.ca` to a fixed path on
+`projects.eao.gov.bc.ca`.
+
+### Upstreams by environment
+
+| Variable | Dev | Test | Prod |
+|---|---|---|---|
+| `ROOT` | `http://eagle-public:8080` | Front Door `eagle-public-test-…a02.azurefd.net` | Front Door `eagle-public-prod-…a01.azurefd.net` |
+| `API`, `ADMIN`, `ANALYTICS`, `EGUIDE` | in-cluster Services | in-cluster Services | in-cluster Services |
+| `SEARCH` | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel | `https://eagle-search-api-prod.azurewebsites.net` |
+| `DEMI` | `http://localhost:9999` sentinel | `https://demi-api-test.azurewebsites.net` | `https://demi-api-prod.azurewebsites.net` |
+
+The `localhost:9999` sentinel means no upstream is configured; that location 502s. Front Door host
+names are read back from Azure, never composed by hand — the zone code (`a01`, `a02`) resolves
+through a wildcard when wrong and returns 404 on every page instead of failing the rollout.
+
+To move prod's `/` back to the in-cluster pods:
+
+```bash
+oc set env deploy/rproxy NGINX__EPIC__PROXY__ROOT=http://eagle-public:8080 -n 6cdc9e-prod
+```
 
 ## Environments
 
-| Environment | Namespace | URL | Auth |
-|-------------|-----------|-----|------|
-| Dev | `6cdc9e-dev` | https://eagle-dev.apps.silver.devops.gov.bc.ca | Basic (admin/fooey) |
-| Test | `6cdc9e-test` | https://eagle-test.apps.silver.devops.gov.bc.ca | Basic (admin/fooey) |
-| Test (vanity) | `6cdc9e-test` | https://test.projects.eao.gov.bc.ca | Basic (admin/fooey) |
-| Prod | `6cdc9e-prod` | https://projects.eao.gov.bc.ca | None (public) |
+| Environment | Namespace | Host | Basic auth |
+|-------------|-----------|------|------------|
+| Dev | `6cdc9e-dev` | `eagle-dev.apps.silver.devops.gov.bc.ca` | On for `/` and `/demi-search/search` |
+| Test | `6cdc9e-test` | `epic-6cdc9e-test.apps.silver.devops.gov.bc.ca`, `test.projects.eao.gov.bc.ca` | On for `/` and `/demi-search/search` |
+| Prod | `6cdc9e-prod` | `projects.eao.gov.bc.ca` | On for `/eguide` only |
+
+`/api` carries no basic auth in any environment, which is why a local dev server pointed at test can
+call the API but has to reach `/demi-search` by another route.
+
+Credentials are injected at deploy time from GitHub secrets. They are never stored in values files,
+and never written down here.
 
 ## Configuration
 
-### Environment Variables
-
-Set via Helm values, substituted at container startup via `envsubst`:
+Helm values, substituted at container startup:
 
 ```yaml
 nginx:
   epic:
     serverName: "eagle-dev.apps.silver.devops.gov.bc.ca"
     proxy:
-      root: "http://eagle-public:8080"   # dev/test. PROD is the Front Door endpoint since 2026-08-21
+      root: "http://eagle-public:8080"
       api: "http://eagle-api:3000"
       admin: "http://eagle-admin:8080"
       analytics: "http://penguin-analytics-api:3000"
-```
 
-### HTTP Basic Auth
-
-Dev and test environments use basic auth to restrict access:
-
-```yaml
 httpBasic:
   enabled: true
-  username: ""  # Injected via GitHub secrets
-  password: ""  # Injected via GitHub secrets
+  directive: "auth_basic \"Restricted Content\"; auth_basic_user_file /tmp/.htpasswd;"
+  username: ""   # injected at deploy
+  password: ""   # injected at deploy
 ```
 
-**Credentials are injected at deploy time** - never stored in values files.
+## Rate limiting
 
-## Rate Limiting
+Three layers: HAProxy on the OpenShift Route, nginx here, and Express inside eagle-api
+(see [[API Architecture|API-Architecture]]).
 
-Multi-layer rate limiting is applied at the HAProxy (OCP4 Route) and nginx levels. Express-level limiting is handled by eagle-api — see [[API Architecture|API-Architecture]].
+### HAProxy
 
-### HAProxy (OCP4 Route)
+Annotations on the Route. Rejection happens at the TCP connection, which is the cheapest place.
 
-Configured via annotations in `helm/rproxy/templates/route.yaml`. Operates at the TCP connection level — cheapest possible rejection.
+| Annotation | Value |
+|------------|-------|
+| `haproxy.router.openshift.io/rate-limit-connections` | `"true"` |
+| `haproxy.router.openshift.io/rate-limit-connections.concurrent-tcp` | `"100"` |
+| `haproxy.router.openshift.io/rate-limit-connections.rate-tcp` | `"50"` |
 
-| Annotation | Value | Meaning |
-|------------|-------|---------|
-| `haproxy.router.openshift.io/rate-limit-connections` | `"true"` | Enable HAProxy TCP rate control |
-| `haproxy.router.openshift.io/rate-limit-connections.concurrent-tcp` | `"100"` | Max simultaneous TCP connections per client IP |
-| `haproxy.router.openshift.io/rate-limit-connections.rate-tcp` | `"50"` | Max new TCP connections per second per client IP |
+All three environments set `route.enabled: false` — the Route pre-exists Helm — so the chart's
+`route.yaml` does not render and the deploy workflows apply these annotations with `oc patch route`
+after `helm upgrade`. That step is non-fatal, because dev does not always have a Route to patch.
+The chart also carries a post-upgrade hook for the same job, disabled everywhere
+(`route.patchAnnotations.enabled: false`).
 
-> **Ops note**: After deploying, verify annotations are picked up by HAProxy:
-> ```bash
-> oc describe route rproxy -n 6cdc9e-dev | grep -i rate
-> ```
-
-**Implementation**: All three envs have `route.enabled: false` (Route pre-exists Helm). HAProxy annotations are applied by the GitHub Actions deploy workflows via an `oc patch route` step that runs after `helm upgrade`. The step is non-fatal (`|| echo "Warning..."`) — dev sometimes has no pre-existing Route; test and prod Routes do exist. A Helm post-upgrade hook (`helm/rproxy/templates/patch-route-annotations-hook.yaml`) exists in the chart but is disabled (`route.patchAnnotations.enabled: false`) in all env values files.
-
-### nginx (leaky bucket per IP)
-
-Zone definitions live at the top of `conf.d/server.conf.tmpl` — outside any `server {}` block but inside the `http {}` context (this file is included by `nginx.conf` which wraps it in `http {}`).
-
-| Zone | Rate | Burst | Applied to |
-|------|------|-------|------------|
-| `api_search` | 10 r/s | 20 nodelay | `/eagle-search/` |
-| `api_general` | 30 r/s | 50 nodelay | `/api` (all other) |
-| `analytics` | 20 r/s | 30 nodelay | `/analytics`, `/api/analytics` |
-| `conn_per_ip` | — | 50 concurrent | All locations (server-level `limit_conn`) |
-
-- All throttled requests get **HTTP 429** (not default 503)
-- Log level: **warn** (not error — throttling is expected, not a fault)
-- `/eagle-search/` uses the `^~` prefix to take priority over the `/api` prefix block
-- `nodelay` strategy: burst requests pass immediately (no queuing), preventing latency spikes for legitimate traffic
-- Zone size: 10m ≈ 80k tracked client IPs per zone
-
-## Deployment
-
-### GitHub Actions Workflows
-
-| Workflow | Trigger | Action |
-|----------|---------|--------|
-| `deploy-to-dev` | Push to `master` | Build → Scan → Deploy |
-| `deploy-to-test` | Manual | Tag release → Deploy |
-| `deploy-to-prod` | Manual | Deploy tagged version |
-
-### Deploy Commands
+Confirm the annotations landed:
 
 ```bash
-# Dev (automatic, or manual trigger)
-gh workflow run deploy-to-dev.yaml --repo bcgov/eao-nginx
-
-# Test (creates git tag and release)
-gh workflow run deploy-to-test.yaml --repo bcgov/eao-nginx -f version=v1.0.0
-
-# Prod (uses existing release)
-gh workflow run deploy-to-prod.yaml --repo bcgov/eao-nginx -f version=v1.0.0
+oc describe route rproxy -n 6cdc9e-dev | grep -i rate
 ```
 
-### Manual Helm Deployment
+### nginx
 
-```bash
-helm upgrade --install rproxy ./helm/rproxy \
-  -n 6cdc9e-dev \
-  -f ./helm/rproxy/values-dev.yaml \
-  --set httpBasic.username=admin \
-  --set httpBasic.password=fooey
-```
+Zones are declared at the top of `conf.d/server.conf.tmpl`, in the `http` context that
+`nginx.conf` provides.
 
-## Troubleshooting
+| Zone | Size | Rate | Applied to | Burst |
+|------|------|------|------------|-------|
+| `api_general` | 10m | 30 r/s | `/api`, `/api/v2/projects*` | 50 nodelay |
+| `api_general` | 10m | 30 r/s | `/api/demi/` | 5 nodelay |
+| `api_search` | 10m | 10 r/s | `/eagle-search/`, `/demi-search/search` | 20 nodelay |
+| `analytics` | 5m | 20 r/s | `/analytics`, `/api/analytics` | 30 nodelay |
+| `conn_per_ip` | 10m | — | whole server block, `limit_conn` | 50 concurrent |
 
-### Check Deployment Status
+- Throttled requests get HTTP 429, not the nginx default 503.
+- Throttling logs at `warn`: it is expected traffic shaping, not a fault.
+- `nodelay` lets burst requests through immediately instead of queuing them, so legitimate traffic
+  does not pick up latency.
+- A 10m zone tracks roughly 80k client IPs.
+- `location = /api/config` sets no `limit_req` at all. A throttled config fetch fails
+  eagle-admin's boot.
 
-```bash
-oc get deployment rproxy -n 6cdc9e-dev
-oc get pods -l app.kubernetes.io/name=rproxy -n 6cdc9e-dev
-```
+## Operations
 
-### View Logs
+| Task | Command |
+|------|---------|
+| Deployment status | `oc get deployment rproxy -n 6cdc9e-dev` |
+| Pods | `oc get pods -l app.kubernetes.io/name=rproxy -n 6cdc9e-dev` |
+| Logs | `oc logs -l app.kubernetes.io/name=rproxy -n 6cdc9e-dev --tail=100` |
+| Validate config in the pod | `oc exec deployment/rproxy -n 6cdc9e-dev -- nginx -t` |
+| Health check | `curl https://eagle-dev.apps.silver.devops.gov.bc.ca/nginx_status` |
+| Release history | `helm history rproxy -n 6cdc9e-dev` |
+| Roll back one release | `helm rollback rproxy -n 6cdc9e-dev` |
 
-```bash
-oc logs -l app.kubernetes.io/name=rproxy -n 6cdc9e-dev --tail=100
-```
-
-### Test nginx Configuration
-
-```bash
-oc exec deployment/rproxy -n 6cdc9e-dev -- nginx -t
-```
-
-### Verify Routing
-
-```bash
-# Health check
-curl https://eagle-dev.apps.silver.devops.gov.bc.ca/nginx_status
-
-# Test with auth
-curl -u admin:fooey https://eagle-dev.apps.silver.devops.gov.bc.ca/
-```
-
-### Common Issues
-
-| Issue | Cause | Solution |
-|-------|-------|----------|
-| 502 Bad Gateway | Backend service down | Check target service pods |
-| 401 Unauthorized | Wrong credentials | Verify GitHub secrets |
-| 503 Service Unavailable | No endpoints | Check service selectors match pod labels |
-
-### Rollback
-
-```bash
-# View history
-helm history rproxy -n 6cdc9e-dev
-
-# Rollback to previous version
-helm rollback rproxy -n 6cdc9e-dev
-```
+| Symptom | Usual cause |
+|---------|-------------|
+| 502 Bad Gateway | Upstream pod down, or the `localhost:9999` sentinel is still set for that location |
+| 401 Unauthorized | Basic auth credentials wrong or missing |
+| 503 Service Unavailable | Service has no endpoints — check selectors against pod labels |
+| 429 Too Many Requests | Rate limit hit, at HAProxy or nginx |
 
 ## Related
 
-- [[Deployment Pipeline]] - CI/CD workflow details
-- [[Helm Charts]] - Helm chart structure
-- [[Eagle-Search]] - Search architecture and troubleshooting
+- [[Deployment Pipeline|Deployment-Pipeline]] — CI/CD workflows
+- [[Helm Charts|Helm-Charts]] — chart structure and values
+- [[Configuration Management|Configuration-Management]] — what `/api/config` serves
+- [[Eagle Search|Eagle-Search]] — search backends
 - [eao-nginx repository](https://github.com/bcgov/eao-nginx)

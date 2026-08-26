@@ -83,7 +83,7 @@ policy.
 ## Deploying the edge (Bicep)
 
 From `eagle-edge`: read `./scripts/deploy-infra.sh prod` (what-if) locally, then dispatch
-`Deploy edge` with a `version` tag. See [[Deployment Pipeline|Deployment-Pipeline]].
+`Deploy edge` on the tag: `gh workflow run deploy.yaml --ref vX.Y.Z -R digitalspace/eagle-edge`. See [[Deployment Pipeline|Deployment-Pipeline]].
 
 - An ABAC condition on the `c4b0a8` management group Owner assignment denies
   `roleAssignments/write` for Owner, Contributor, User Access Administrator, RBAC Administrator and

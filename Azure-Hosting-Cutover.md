@@ -19,7 +19,7 @@ browser → router → route/prod-external → rproxy → location / → https:/
 
 ## Resources
 
-Resource group `rg-eagle-public-prod`, subscription `c4b0a8-prod`. Bicep lives in
+Resource group `rg-eagle-public-prod`, subscription `c4b0a8-prod` (`be5924ac-1083-4a1b-be92-7b444882cfd9`). Bicep lives in
 `digitalspace/eagle-edge` (`azure/main.bicep`, `main.prod.bicepparam`), not in eagle-public.
 
 | Resource | Name |
@@ -82,18 +82,14 @@ policy.
 
 ## Deploying the edge (Bicep)
 
-By hand from `eagle-edge`; no CI identity holds a resource-group-scoped role:
-
-```bash
-./scripts/deploy-infra.sh prod             # what-if
-CONFIRM_PROD=yes ./scripts/deploy-infra.sh prod --live
-```
+From `eagle-edge`: read `./scripts/deploy-infra.sh prod` (what-if) locally, then dispatch
+`Deploy edge` with a `version` tag. See [[Deployment Pipeline|Deployment-Pipeline]].
 
 - An ABAC condition on the `c4b0a8` management group Owner assignment denies
   `roleAssignments/write` for Owner, Contributor, User Access Administrator, RBAC Administrator and
   two custom roles. Nobody in the subscription can grant Contributor to the CI identity.
-  `roleDefinitions/write` is not denied, so a custom role (`*/read` plus
-  `Microsoft.Resources/deployments/whatIf/action`) is the route to a CI preview.
+  `roleDefinitions/write` is not denied; CI identity `eagle-edge-cicd-prod` holds custom role
+  `eagle-edge-deployer-prod`, created by `scripts/bootstrap-cicd.sh prod` in `eagle-edge`.
 - What-if always reports one `Modify` on `originGroups/og-eagle-public/origins/storage`:
   `hostName` and `originHostHeader` "change" to an unevaluated `reference()` expression. What-if
   cannot resolve runtime `reference()`. The real value does not change.

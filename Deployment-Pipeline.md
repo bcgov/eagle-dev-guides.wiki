@@ -118,7 +118,7 @@ Azure dev.
 |---|---|---|
 | `eagle-public` | `Deploy eagle-public to Azure staging`, dispatch with `version` | `Deploy eagle-public to Azure production (LIVE SITE)`, dispatch with `version`, environment `azure-prod` approval, concurrency `deploy-azure-prod` |
 | `eagle-demi` | `Deploy DEMI API to Azure staging` and `Deploy DEMI Frontend to Azure staging`, push to `main` (path-filtered); `Tag and draft release` cuts a tag per push | `Deploy DEMI to Azure production`, dispatch with a tag; publishes the draft after a green deploy |
-| `eagle-edge` | `./scripts/deploy-infra.sh test` | `CONFIRM_PROD=yes ./scripts/deploy-infra.sh prod --live`, by hand |
+| `eagle-edge` | `Deploy edge`, what-if on pull request, deploy on push to `main` | `Deploy edge`, dispatch with `version` tag, environment `prod` (`v*` tags only, no reviewer gate), concurrency `deploy-prod` |
 | `eagle-search` | archived; see [[Eagle Search Archive|Eagle-Search-Archive]] | frozen |
 
 eagle-public's OpenShift workflows still run and still deploy pods, but prod users are served the

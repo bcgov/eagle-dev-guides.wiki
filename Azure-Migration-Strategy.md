@@ -54,9 +54,9 @@ values, reverted by one `oc set env` or one `helm upgrade`: no DNS TTL, no certi
   OpenShift notices nothing. Each Azure path needs an outside-in check on the public hostname that
   matches content, not status. eagle-public has one (alerting off); see
   [[Azure Hosting|Azure-Hosting-Cutover]].
-- **CI cannot assign roles.** An ABAC condition on the `c4b0a8` management group denies
-  `roleAssignments/write` for Owner, Contributor and User Access Administrator. Edge Bicep is
-  deployed by hand from `eagle-edge`.
+- **CI cannot hold a broad built-in role.** An ABAC condition on the `c4b0a8` management group
+  denies `roleAssignments/write` for Owner, Contributor and User Access Administrator. Edge Bicep
+  deploys from `eagle-edge` CI under a custom role, `eagle-edge-deployer-<env>`.
 
 ## Related
 

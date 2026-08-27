@@ -17,7 +17,7 @@ graph LR
     N -->|/admin/| EA[eagle-admin]
     N -->|/api| API[eagle-api]
     N -->|/analytics| PA[penguin-analytics]
-    N -->|/eagle-search/| ES[eagle-search on Azure]
+    N -->|/eagle-search/| ES[localhost:9999 sentinel, 502]
     N -->|/demi-search/search| DM[demi-api on Azure]
 ```
 
@@ -47,7 +47,7 @@ A second `server` block redirects `ajax.projects.eao.gov.bc.ca` to a fixed path 
 |---|---|---|---|
 | `ROOT` | `http://eagle-public:8080` | Front Door `eagle-public-test-…a02.azurefd.net` | Front Door `eagle-public-prod-…a01.azurefd.net` |
 | `API`, `ADMIN`, `ANALYTICS`, `EGUIDE` | in-cluster Services | in-cluster Services | in-cluster Services |
-| `SEARCH` | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel | `https://eagle-search-api-prod.azurewebsites.net` |
+| `SEARCH` | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel |
 | `DEMI` | `http://localhost:9999` sentinel | `https://demi-api-test.azurewebsites.net` | `https://demi-api-prod.azurewebsites.net` |
 
 The `localhost:9999` sentinel means no upstream is configured; that location 502s. Front Door host

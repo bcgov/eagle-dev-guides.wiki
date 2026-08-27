@@ -46,9 +46,8 @@ Data moves one way. eagle-api pushes to DEMI; nothing writes back into Eagle's M
 | Prod | `rg-demi-prod` | `demi-api-prod.azurewebsites.net` | `demi-search-prod` |
 
 eagle-public reaches demi-api through rproxy at `/demi-search/search`, which keeps the browser
-same-origin. `SEARCH_API_PATH` in the eagle-api `Config` document selects it. In test that value is
-`/demi-search`; in prod it is `/eagle-search`, which reaches `eagle-search-api-prod` querying the
-same `demi-search-prod` service. See [[Eagle Search Archive|Eagle-Search-Archive]].
+same-origin. `SEARCH_API_PATH` in the eagle-api `Config` document selects it: `/demi-search` in both
+test and prod. See [[Eagle Search|Eagle-Search]].
 
 ## API
 
@@ -141,6 +140,6 @@ comparison.
 - [[Architecture Overview|Architecture-Overview]]
 - [[Project Data Models|Project-Data-Models]] — how a project is modelled in Track, Eagle and DEMI
 - [[Eagle Search|Eagle-Search]] — how eagle-public reaches search
-- [[Eagle Search Archive|Eagle-Search-Archive]] — the prod `/eagle-search` path
+- [[Eagle Search Archive|Eagle-Search-Archive]] — the retired eagle-search repo and Azure estate
 - [eagle-demi wiki](https://github.com/digitalspace/eagle-demi/wiki) — architecture, Azure
   environments, extraction pipeline, search and retrieval, identity model, ADRs

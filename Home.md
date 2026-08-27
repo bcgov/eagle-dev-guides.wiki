@@ -13,7 +13,7 @@ Central documentation for the Eagle (EPIC) repositories. Eagle is the Environmen
 | [penguin-analytics](https://github.com/bcgov/penguin-analytics) | Analytics API with Metabase | - |
 | [eagle-demi](https://github.com/digitalspace/eagle-demi) | Central data store and search (Azure) | - |
 | [eagle-edge](https://github.com/digitalspace/eagle-edge) | Azure Front Door and observability (Bicep) | - |
-| [eagle-search](https://github.com/digitalspace/eagle-search) | Archived. Prod still serves `/eagle-search` from it | - |
+| [eagle-search](https://github.com/digitalspace/eagle-search) | Archived and retired; search is served by DEMI | - |
 | [eagle-helper-pods](https://github.com/bcgov/eagle-helper-pods) | OpenShift helper scripts and functional tests | - |
 
 ## System Architecture
@@ -25,7 +25,7 @@ flowchart LR
     RProxy -->|"/admin/"| Admin["eagle-admin"]
     RProxy -->|"/api/"| API["eagle-api"]
     RProxy -->|"/analytics"| Analytics["penguin-analytics"]
-    RProxy -->|"/eagle-search/ · /demi-search/"| DEMI["DEMI search"]
+    RProxy -->|"/demi-search/"| DEMI["DEMI search"]
     API --> MongoDB[("MongoDB")]
     API -->|push on write| DEMI
     Analytics --> TimescaleDB[("TimescaleDB")]

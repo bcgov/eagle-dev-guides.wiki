@@ -7,8 +7,7 @@ bundle), [[Eagle Search|Eagle-Search]] (search backend), [[Eagle DEMI|Eagle-DEMI
 ## Scope
 
 - **eagle-public** is served from Azure Front Door behind rproxy. Done.
-- **Search** is served from Azure AI Search through demi-api (test) and eagle-search-api (prod).
-  Done.
+- **Search** is served from Azure AI Search through demi-api in both test and prod. Done.
 - **DEMI** is the central data store for EPIC and replaces `eagle-api` endpoint by endpoint.
   DEMI has a test estate (`c4b0a8-test-rg`) and a prod estate (`rg-demi-prod`, subscription
   `c4b0a8-prod`). Resource tables: [[Eagle DEMI|Eagle-DEMI]].

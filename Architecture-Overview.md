@@ -30,7 +30,6 @@ flowchart TB
         DEMI["demi-api"]
         Cosmos[("Cosmos DB for NoSQL")]
         AISearch[("Azure AI Search<br/>demi-search-*")]
-        ESearch["eagle-search-api-prod"]
     end
 
     subgraph External["External"]
@@ -49,7 +48,6 @@ flowchart TB
     RProxy -->|"/api, /eguide"| API
     RProxy -->|"/analytics"| Collector
     RProxy -->|"/demi-search/search"| DEMI
-    RProxy -->|"/eagle-search/ in prod"| ESearch
 
     Public & Admin -.->|"/api/config"| API
     Public & Admin -.->|events| Collector
@@ -63,7 +61,6 @@ flowchart TB
     DEMI --> Cosmos
     DEMI --> AISearch
     DEMI --> Store
-    ESearch --> AISearch
     Collector --> Timescale
     Metabase --> Timescale
 ```
@@ -81,7 +78,7 @@ The `rproxy` service is the edge for every environment hostname. It routes by UR
 | `/api`, `/api/config` | eagle-api |
 | `/eguide` | eagle-api |
 | `/analytics` | penguin-analytics |
-| `/eagle-search/` | `eagle-search-api-prod` (prod only) |
+| `/eagle-search/` | none; `localhost:9999` sentinel, 502 |
 | `/demi-search/search` | demi-api |
 
 Upstreams come from `NGINX__EPIC__PROXY__*` environment variables set per environment in

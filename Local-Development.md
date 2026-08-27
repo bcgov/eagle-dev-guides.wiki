@@ -176,8 +176,8 @@ curl -s https://eagle-test.apps.silver.devops.gov.bc.ca/api/config | jq .SEARCH_
 ```
 
 It is one field on the `Config` document, and it turns search over without a deploy. There is no
-local search backend to run: eagle-search and demi-api are Azure services behind private endpoints,
-so pointing at a deployed environment is the only option. See [[Eagle Search|Eagle-Search]].
+local search backend to run: demi-api is an Azure service behind a private endpoint, so pointing at
+a deployed environment is the only option. See [[Eagle Search|Eagle-Search]].
 
 ## Building the Docker image
 

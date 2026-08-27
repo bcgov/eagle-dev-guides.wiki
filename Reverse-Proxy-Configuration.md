@@ -29,7 +29,6 @@ graph LR
 | `/admin`, `/admin/` | prefix | `NGINX__EPIC__PROXY__ADMIN` | `eagle-admin:8080` |
 | `/api/config` | exact | `NGINX__EPIC__PROXY__API` | Cached, and serves stale on a backend error |
 | `/api/v2/projects`, `/api/v2/projects/<id>` | exact, regex | `NGINX__EPIC__PROXY__API` | Cached; cache bypassed when an `Authorization` header is present |
-| `/api/demi/` | `^~` prefix | `NGINX__EPIC__PROXY__API` | Long `proxy_read_timeout` for document extraction |
 | `/api` | prefix | `NGINX__EPIC__PROXY__API` | Everything else on the API |
 | `/api/analytics` | exact | `NGINX__EPIC__PROXY__ANALYTICS` | Compatibility path for clients holding a stale `env.js` |
 | `/analytics` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | `penguin-analytics-api:3000` |
@@ -130,7 +129,6 @@ Zones are declared at the top of `conf.d/server.conf.tmpl`, in the `http` contex
 | Zone | Size | Rate | Applied to | Burst |
 |------|------|------|------------|-------|
 | `api_general` | 10m | 30 r/s | `/api`, `/api/v2/projects*` | 50 nodelay |
-| `api_general` | 10m | 30 r/s | `/api/demi/` | 5 nodelay |
 | `api_search` | 10m | 10 r/s | `/eagle-search/`, `/demi-search/search` | 20 nodelay |
 | `analytics` | 5m | 20 r/s | `/analytics`, `/api/analytics` | 30 nodelay |
 | `conn_per_ip` | 10m | — | whole server block, `limit_conn` | 50 concurrent |

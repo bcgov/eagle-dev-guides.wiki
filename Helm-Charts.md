@@ -75,14 +75,17 @@ The dev and test Routes point at the `rproxy` Service on `8080-tcp`, not at the 
 `eagle-public` at `path: /`, `eagle-admin` at `/admin/`, `eagle-api` at `/api`. Prod renders no Route
 from any chart — see below.
 
-`eagle-api` also renders a second Route in dev and test (`directRoute.enabled`), pointing straight at
-its own Service on `3000-tcp` instead of through `rproxy`, so Azure Front Door can reach it directly:
+`eagle-api` and `eagle-admin` also render a second Route in dev and test (`directRoute.enabled`),
+pointing straight at the chart's own Service instead of through `rproxy`, so Azure Front Door can
+reach each app directly. `eagle-admin`'s direct Route carries no `path`: the container's own nginx
+already serves `/admin/`.
 
 | | Dev | Test |
 |---|---|---|
-| `directRoute.host` | `eagle-api-6cdc9e-dev.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` |
+| `eagle-api` `directRoute.host` | `eagle-api-6cdc9e-dev.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` |
+| `eagle-admin` `directRoute.host` | `eagle-admin-6cdc9e-dev.apps.silver.devops.gov.bc.ca` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca` |
 
-Prod does not set `directRoute` — it stays disabled, same as `route`.
+Prod does not set `directRoute` for either chart — it stays disabled, same as `route`.
 
 MongoDB ships inside the eagle-api chart and is enabled in all three environments:
 

@@ -51,8 +51,10 @@ Location blocks and caching rules live in [[Reverse Proxy Configuration|Reverse-
 
 ## Rate limiting
 
-eagle-api applies one sliding-window limiter with `express-rate-limit`. `app.set('trust proxy', 1)`
-makes Express key on the client IP forwarded by nginx rather than nginx's own address.
+eagle-api applies one sliding-window limiter with `express-rate-limit`. `trust proxy` is set to
+`loopback, linklocal, uniquelocal`, so only in-cluster hops are trusted. Behind Front Door the
+limiter keys on `X-Azure-SocketIP` when `X-Azure-FDID` matches env `FRONT_DOOR_ID` (Secret
+`eagle-api-front-door`, helm `secrets.frontDoorId`); unset, it keys on `req.ip`.
 
 | Setting | Value |
 |---|---|

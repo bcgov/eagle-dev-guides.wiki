@@ -1,10 +1,11 @@
 # Azure hosting — eagle-public
 
-Reference page. `projects.eao.gov.bc.ca` serves the eagle-public Angular bundle from Azure Front
-Door. rproxy (eao-nginx) stays in front, so `/api`, `/api/config`, `/admin/`, `/analytics` and
-`/eagle-search/` keep their in-cluster upstreams and stay same-origin. The public hostname resolves
-to the OpenShift router, not to Front Door; `route/prod-external` terminates TLS with its own
-certificate.
+Reference page for the Azure Front Door edge, repo `digitalspace/eagle-edge`. `projects.eao.gov.bc.ca`
+serves the eagle-public Angular bundle from Front Door. rproxy (eao-nginx) stays in front, so
+`/api`, `/api/config`, `/admin/`, `/analytics` and `/eagle-search/` keep their in-cluster upstreams
+and stay same-origin. The public hostname resolves to the OpenShift router, not to Front Door;
+`route/prod-external` terminates TLS with its own certificate. Test is the same shape, fronting
+`test.projects.eao.gov.bc.ca` and also hosting DEMI's frontend endpoints on the same profile.
 
 Not the same thing as the search backend move; see [[Eagle Search|Eagle-Search]] for that.
 
@@ -17,27 +18,115 @@ browser → router → route/prod-external → rproxy → location / → https:/
 
 `www.projects.eao.gov.bc.ca` has its own certificate-bearing Route to rproxy and behaves the same.
 
-## Resources
+## Two profiles
 
-Resource group `rg-eagle-public-prod`, subscription `c4b0a8-prod` (`be5924ac-1083-4a1b-be92-7b444882cfd9`). Bicep lives in
-`digitalspace/eagle-edge` (`azure/main.bicep`, `main.prod.bicepparam`), not in eagle-public.
+One Bicep template, `azure/main.bicep`, deploys a differently-shaped profile per estate.
 
-| Resource | Name |
-|---|---|
-| Front Door profile | `eagle-edge-prod` |
-| Endpoint | `eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net` |
-| Origin group `og-eagle-public` | route `default`, `/*` → storage `$web` |
-| Origin group `og-eagle-backend` | route `api-passthrough`, `/api`, `/analytics`, `/eagle-search` → `projects.eao.gov.bc.ca`, no rule set |
-| Storage (`$web`) | `eaglepubprodrhj3zycszo6j` (`eaglepubprodrhj3zycszo6j.z9.web.core.windows.net`) |
-| Identity | `eagle-public-cicd-prod`, created by hand; the publish workflow federates into it |
-| Log Analytics | `eagle-public-logs-prod` |
-| Application Insights | `eagle-public-insights-prod` |
-| Web test | `eagle-public-availability-prod` |
+| | Test | Prod |
+|---|---|---|
+| Resource group | `c4b0a8-test-rg` | `rg-eagle-public-prod` |
+| Subscription | `7897ceb1-…` | `be5924ac-1083-4a1b-be92-7b444882cfd9` |
+| Front Door profile | `eagle-edge-test` | `eagle-edge-prod` |
+| eagle-public endpoint | `eagle-public-test-dbg8ghh8gjd0bscx.a02.azurefd.net` | `eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net` |
+| Storage (`$web`) | `eaglepubtestvymaysch2agd` | `eaglepubprodrhj3zycszo6j` (`.z9.web.core.windows.net`) |
+| Also on this profile | DEMI frontend + DEMI admin endpoints (own storage, own CSP) | nothing else |
+| Backend pass-through origin | `eagle-test.apps.silver.devops.gov.bc.ca` | `epic-6cdc9e-prod.apps.silver.devops.gov.bc.ca` |
+| Custom domains | `test.projects.eao.gov.bc.ca`, `www.test.projects.eao.gov.bc.ca` | `projects.eao.gov.bc.ca`, `www.projects.eao.gov.bc.ca` |
+| WAF / security policy | `eagleedgetestwaf` / `sp-test` | `eagleedgeprodwaf` / `sp-prod` |
+| Shared identity, Log Analytics, App Insights | `eagle-search-identity-test`, `eagle-search-logs-test`, `eagle-search-insights-test` (misnamed, shared with demi-api and eagle-search-api — never rename) | none (another subscription); prod's own Log Analytics/App Insights pair belongs to the availability test |
 
-The endpoint zone code is `a01`. It is assigned per profile. Read it from Azure
-(`epic_azure_status` or `az afd endpoint show`), never compose it. A `z01` typo still resolves
-through the `*.z01.azurefd.net` wildcard and returns 404 for every page while `/nginx_status` and
-the readiness probe stay green.
+Endpoint hostnames are `<name>-<hash>.<zone>.azurefd.net` with both the hash and the zone assigned
+by Azure at deploy time — this profile came back `a02`/`a01`, not a `z01` you might expect from
+older docs. Read them from the `edgeEndpointHostNames` deployment output or `epic_azure_status`,
+never compose one. A wrong zone code still resolves through that zone's wildcard and returns 404 for
+every page while `/nginx_status` and the readiness probe stay green.
+
+## Origin groups and routes
+
+| Origin group | Route | Pattern | Origin |
+|---|---|---|---|
+| `og-eagle-public` | `default` | `/*` | Storage static website |
+| `og-eagle-backend` | `api-passthrough` | `/api`, `/api/*`, `/analytics`, `/analytics/*`, `/admin`, `/admin/*`, `/eguide`, `/eguide/*`, `/demi-search/search`, `/s/*` | The OpenShift Route above (rproxy's Service) |
+
+`/demi-search/` is claimed only for the single path `/demi-search/search`, not the whole prefix — any
+other `/demi-search/*` path would loop rproxy → Front Door → rproxy back to itself, since rproxy
+already proxies `/demi-search/search` on to demi-api directly.
+
+The `api-passthrough` route exists for requests that reach the Front Door endpoint directly rather
+than through rproxy: rproxy is in front of Front Door today, so live traffic for these paths still
+resolves at rproxy without touching this route. It carries its own rule set, `rulesbackend`, never
+the site's rule set — that one's SPA fallback would rewrite an extensionless `/api/config` to
+`/index.html`.
+
+Health probe on `og-eagle-backend`: `GET /api/config`, every 120s.
+Origin response timeout is 240s, profile-wide (Front Door's maximum) — nginx allows 120s on `/api`,
+so a shorter profile value would 504 a slow aggregation before nginx would.
+
+## `rulesbackend` rule set
+
+Runs in order, on the `api-passthrough` route only:
+
+| # | Name | Match (on `UrlPath`) | Action |
+|---|---|---|---|
+| 1 | `adminslash` | `= /admin` | 301 redirect to `/admin/` |
+| 2 | `ssdfactsheet` | one PRGT fact-sheet document id | 301 redirect to the file on www2.gov.bc.ca |
+| 3 | `projectsalias` | `= /api/v2/projects` | rewrite to `/api/public/project` |
+| 4 | `projectsaliasprefix` | begins with `/api/v2/projects/` | rewrite to `/api/public/project/`, preserving the remainder |
+| 5 | `analyticsalias` | `= /api/analytics` | rewrite to `/analytics` |
+| 6 | `stripauthsearch` | begins with `/demi-search/` | delete the `Authorization` header |
+| 7 | `stripauthshortlink` | begins with `/s/` | delete the `Authorization` header |
+| 8 | `cacheconfig` | `= /api/config` | cache 30s, `IgnoreQueryString` |
+| 9 | `bypasscacheauth` | request carries an `Authorization` header | no caching |
+
+Rules 6–7 exist because dev and test forward a shared basic-auth credential on every request; passed
+through to demi-api on Azure App Service it trips a forged-credential check there.
+
+Rule 8's 30s cache is inert in practice: eagle-api sends `Cache-Control: no-store` on `/api/config`,
+which wins. Rule 9 must run after rule 8 — two rules that both override the route configuration
+resolve to whichever ran later, so an admin's authenticated `/api/config` request must not be served
+another user's cached response.
+
+Every match condition uses `UrlPath`, not `RequestUri` — a `RequestUri` match evaluates against the
+whole URL including scheme and host, so `Equal '/admin'` would match nothing.
+
+Gotcha: any rule that acts with `RouteConfigurationOverride` (rules 8–9) must set
+`originGroupOverride` explicitly. Without it Front Door forwards the request to the endpoint's
+default origin (storage), not `og-eagle-backend` — `/api/config` would 404 from blob storage instead
+of reaching eagle-api.
+
+## Custom domains and WAF
+
+Both estates declare their public hostnames as Front Door custom domains with a managed TLS
+certificate (TLS 1.2 minimum). Each stays state `Pending`, and serves no traffic, until its
+`_dnsauth` TXT record exists in Province DNS and the hostname's own DNS record points at the
+endpoint — declaring a domain moves nothing on its own. Public DNS for both hostnames still resolves
+to the OpenShift router; rproxy is the edge the browser actually reaches, and rproxy proxies `/` on
+to the Front Door endpoint.
+
+A WAF policy (`Standard_AzureFrontDoor` SKU, custom rules only, no managed rule set) attaches to the
+custom domains, not to the `*.azurefd.net` endpoint — while rproxy sits in front, the WAF would see
+the OpenShift router's address as the client for every request and rate-limit the whole site as one
+caller. Three rate-limit rules, keyed on socket address, 1-minute window, `Prevention` mode:
+
+| Rule | Path prefix | Threshold / min |
+|---|---|---|
+| `search` | `/demi-search/` | 600 |
+| `analytics` | `/analytics` | 1200 |
+| `general` | `/api/` | 1800 |
+
+## Rule set propagation
+
+A rule set change reaches Front Door's edge PoPs after the ARM deployment reports `Succeeded`, up to
+~3 minutes later (measured 2026-08-15 at 75s and 2m36s on two separate deploys). A single check
+right after a deploy proves nothing; poll. Until the rules land, a deep link falls through to
+storage's 404 document — same bytes, 404 status:
+
+```bash
+curl -o /dev/null -w '%{http_code}' https://<endpoint>/projects/deadbeef   # want 200
+```
+
+Purge fixes neither this nor the App Service CORS window described in the eagle-edge README — both
+are config lag, not cached content.
 
 ## Publishing the bundle
 
@@ -166,3 +255,5 @@ Service keeps endpoints.
 - [[Azure Migration Strategy|Azure-Migration-Strategy]]
 - [[Reverse Proxy|Reverse-Proxy-Configuration]]
 - [[Deployment Pipeline|Deployment-Pipeline]]
+- [[Configuration Management|Configuration-Management]] — `/api/config`, including the dev/test
+  access gate this edge does not enforce

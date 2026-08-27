@@ -33,7 +33,7 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 
 ## Keys served
 
-`GET /api/config` returns exactly these 15 keys, listed as `PUBLIC_KEYS` in
+`GET /api/config` returns exactly these 17 keys, listed as `PUBLIC_KEYS` in
 `eagle-api/api/controllers/config.js`.
 
 | Key | Type | Meaning |
@@ -44,6 +44,8 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 | `API_PATH` | string | API route prefix, default `/api` |
 | `SEARCH_API_PATH` | string | Base path for Project, Document and DocumentChunk search |
 | `ADMIN_PATH` | string | Admin frontend path, default `/admin/` |
+| `CONTENT_SEARCH` | boolean | Gates eagle-public's Document Content tab. No default, so absent unless a Config row sets it |
+| `ACCESS_GATE` | boolean | Tells eagle-admin and eagle-public to show a password curtain before the app. See [Access gate](#access-gate) below |
 | `KEYCLOAK_URL` | string | Keycloak server URL |
 | `KEYCLOAK_REALM` | string | Keycloak realm, `eao-epic` |
 | `KEYCLOAK_ENABLED` | boolean | Enable authentication |
@@ -65,6 +67,15 @@ Three keys are deliberately absent from the model and are never served:
 | `API_LOCATION` | The frontend bootstraps from it, so a served value would fight the one baked into `env.js` |
 | `KEYCLOAK_CLIENT_ID` | eagle-admin keeps its own from `env.js`; eagle-public has no Keycloak |
 | `ENGAGE_API_URL` | No consumer in either frontend |
+
+## Access gate
+
+`ACCESS_GATE: true` makes eagle-admin and eagle-public render a password curtain instead of the
+app until `POST /api/public/gate` accepts a password. eagle-api compares the posted password to
+`ACCESS_GATE_PASSWORD` (an environment variable, never served in the config payload) and returns
+204 on match, 401 on mismatch, 404 if `ACCESS_GATE_PASSWORD` is unset — so the route's existence
+is not advertised on prod, which runs no gate. The endpoint carries no `security` block; the global
+`/api` rate limiter is what bounds password guessing.
 
 ## Changing a value
 

@@ -166,4 +166,5 @@ Zones are declared at the top of `conf.d/server.conf.tmpl`, in the `http` contex
 - [[Helm Charts|Helm-Charts]] — chart structure and values
 - [[Configuration Management|Configuration-Management]] — what `/api/config` serves
 - [[Eagle Search|Eagle-Search]] — search backends
+- [[Azure Hosting|Azure-Hosting-Cutover]] — the Front Door profile `ROOT` points at
 - [eao-nginx repository](https://github.com/bcgov/eao-nginx)

@@ -6,46 +6,29 @@ are on [[Eagle DEMI|Eagle-DEMI]].
 
 ## Estate
 
-**Running (prod, frozen code).** Resource group `rg-eagle-search-prod` in subscription
-`c4b0a8-prod` (`be5924ac-1083-4a1b-be92-7b444882cfd9`): `eagle-search-api-prod` on
-`plan-eagle-search-prod`, `eagle-search-identity-prod` (UAMI), `pe-eagle-search-prod` in
-`c4b0a8-prod-cond-ext-pe-subnet`, `eagle-search-logs-prod`, `eagle-search-insights-prod`. The
-indexes live on `demi-search-prod` in `rg-demi-prod`; `eagle-search-identity-prod` holds Search
-Index Data Contributor there. In `6cdc9e-prod`: the `eagle-search-sync` Deployment, the
-`eagle-search-reindex` CronJob, the `eagle-search-ingest` Secret, Helm release `eagle-search`.
+Nothing runs. Deleted from `rg-eagle-search-prod` (subscription `c4b0a8-prod`,
+`be5924ac-1083-4a1b-be92-7b444882cfd9`): `eagle-search-prod` (the AI Search service) and its
+private endpoint `pe-eagle-search-prod`, `eagle-search-api-prod`, `eagle-search-insights-prod`,
+`eagle-search-logs-prod`, and its smart-detector alert rule and action group. Also deleted: the
+`eagle-chunks`, `eagle-documents` and `eagle-projects` indexes on `demi-search-prod`
+(`rg-demi-prod`), and, in `6cdc9e-prod`, `deploy/eagle-search-sync` and
+`cronjob/eagle-search-reindex`. rproxy's `/eagle-search/` location still exists in
+`eao-nginx/helm/rproxy/values-prod.yaml` but proxies to a `localhost:9999` sentinel, so it returns
+502.
 
-**Frozen (prod).** `eagle-search-prod`, an AI Search service, Basic, 1 replica, 1 partition. It
-stopped receiving writes when `SEARCH_ENDPOINT` moved to `demi-search-prod`, because the worker
-writes through the API. It serves nothing and costs about 100 CAD/month. Delete it when the rollback
-below is no longer wanted; deleting it forfeits that rollback.
+Two resources remain in `rg-eagle-search-prod`, both reused by DEMI: `plan-eagle-search-prod`, the
+App Service plan that now hosts `demi-api-prod`, and `eagle-search-identity-prod`, the identity
+`demi-search-prod` runs its indexers as (holds Cosmos Data Reader and Cosmos DB Account Reader on
+`demi-cosmos-prod`).
 
 **Gone (test).** `eagle-search-api-test`, the `eagle-search-test` AI Search service,
 `pe-eagle-search-test`, the extractor Function App and its queue, and the sync worker release in
 `6cdc9e-test`. Left in `c4b0a8-test-rg`: `eagle-search-identity-test`, `eagle-search-logs-test`,
 `eagle-search-insights-test`.
 
-A change to the running prod estate means unarchiving the repo or rebuilding the file in whatever
-repo owns it by then.
-
-## Rollback to the frozen index
-
-Reads and writes moved together, so `eagle-search-prod` drifts from Mongo daily. A rollback is not
-just the app setting:
-
-1. Set `searchEndpoint` in `azure/main.searchprod.bicepparam` and the `SEARCH_ENDPOINT` app setting
-   to `https://eagle-search-prod.search.windows.net`. Use `az webapp config appsettings set`, which
-   merges one key; an ARM deploy rewrites the whole collection and blanks `INGEST_KEY`.
-2. `az webapp restart -g rg-eagle-search-prod -n eagle-search-api-prod`. A setting change is not
-   live until the restart, and for about 70 s after it the app returns HTTP 000 or the old
-   endpoint's data. `/health` returns 200 throughout and is not a readiness signal for search.
-3. `oc scale deploy/eagle-search-sync --replicas=0`, then
-   `oc create job --from=cronjob/eagle-search-reindex`, then scale back to 1. About 110 s for the
-   prod corpus. Until it finishes, unpublished documents are still visible in the stale index. The
-   worker stays at 0 for the whole refill: `full-sync.js` stamps every document from one project
-   snapshot taken before the loop, so a live change-stream unpublish can be overwritten and the
-   event is already consumed. At 0 it replays after the refill.
-
-Repointing at `demi-search-prod` again is the same three steps in reverse.
+There is no rollback to eagle-search: the index, the service and the sync workers that kept it
+current are all deleted. A revival means unarchiving the repo and rebuilding the estate from
+scratch.
 
 ## Index schema decisions
 
@@ -102,10 +85,11 @@ number is.
 
 ## Where things went
 
-- Search itself: DEMI (`eagle-demi`). Prod and test are both served by demi-api
-  (`SEARCH_API_PATH: /demi-search`); eagle-search is prod's standing rollback target
-  (`SEARCH_API_PATH: /eagle-search`). DEMI derives chunk visibility from the parent document at
-  query time, so `resync.js`, `stamp.js` and `awaitParents` were not ported.
+- Search itself: DEMI (`eagle-demi`). Production search is served by `demi-api-prod`
+  (`SEARCH_API_PATH: /demi-search`); the only fallback is the Mongo kill switch
+  (`SEARCH_API_PATH: ''`), which makes eagle-api serve search from MongoDB directly. DEMI derives
+  chunk visibility from the parent document at query time, so `resync.js`, `stamp.js` and
+  `awaitParents` were not ported.
 - The ACL gate: `eagle-demi/src/scripts/probe-acl.js`, replacing `scripts/check-acl.js`. The
   browser gate (`scripts/check-frontend.py`) has no successor script: check the deployed app in a
   real browser and watch where the search calls go, because curl cannot answer that question.

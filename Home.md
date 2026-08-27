@@ -50,6 +50,7 @@ See [[Architecture Overview|Architecture-Overview]] for the full diagram, includ
 - [[Analytics Architecture|Analytics-Architecture]] - penguin-analytics
 - [[Angular Patterns|Angular-Patterns]] - Signals, loading state, RxJS, shared components
 - [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]] - Comment period sync
+- [[BCGW Project Export|BCGW-Project-Export]] - CSV of published projects that DataBC pulls
 - [[Eagle Search|Eagle-Search]] - Search backend by environment
 - [[Document Content Search|Document-Content-Search]] - Full-text search over document content
 - [[Eagle DEMI|Eagle-DEMI]] - Central data store, Cosmos DB, AI Search

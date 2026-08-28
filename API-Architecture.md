@@ -97,6 +97,31 @@ caller's Keycloak roles merged with `['public']`. A document whose `read` array 
 with that set is pruned. A document with no `read` field at all descends into sub-documents rather
 than being dropped.
 
+### Anonymous reads on protected routes
+
+A route that declares `security: - Bearer: []` in `swagger.yaml` rejects an unauthenticated request,
+with two exceptions: anything under `/public`, and an operation that also declares
+`x-anonymous-read: true`. `api/helpers/auth.js` decides on that declaration.
+
+eagle-public runs entirely without a token against `API_PATH` of `/api`, not `/api/public`, so these
+operations carry the flag:
+
+| Operation | Why |
+|---|---|
+| `GET /search` | Search screens, and the `List` lookup at startup |
+| `GET /project`, `GET /project/{projId}`, `GET /project/{projId}/pin` | Project pages |
+| `GET /document`, `GET /document/{docId}`, `GET /document/{docId}/download` | Document lists and downloads |
+| `GET /commentperiod`, `GET /commentperiod/{commentPeriodId}` | Comment period pages |
+| `GET /organization` | Proponent names |
+| `GET /materialized-views/status` | DEMI admin's Uptime screen |
+
+The flag changes nothing when a token is sent: it is still verified, and `x-security-scopes` still
+applies, so staff get their elevated results on the same route. It only decides what happens when no
+token is sent at all.
+
+`test/helpers/anonymousRead.test.js` asserts the list against the real `swagger.yaml`, so adding an
+operation to it fails the build until the list is updated too.
+
 ### Telling real auth from synthetic
 
 `api/middleware/swagger-security.js` always sets `auth_payload` on `req.swagger.params`, including

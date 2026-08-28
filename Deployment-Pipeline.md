@@ -119,19 +119,15 @@ Prod users are served the Azure bundle through rproxy. See [[Azure Hosting|Azure
 
 ### eagle-public release lines
 
-`develop` is the release line: Angular, what prod runs, tags `vX.Y.Z`. `react` is the next line:
-the React rewrite, tags `vX.0.0-beta.N`, feature branches PR into `react`. Next-line tags publish to
-the `eagle-public-next` endpoint on the test Front Door profile (`target=next`; hostname in the
-repo's `azure-next` GitHub environment), never to test or prod.
+eagle-public has a release line (`develop`) and, when a change can't ship behind a flag,
+a next line (`react`, tags `v3.0.0-beta.N`). Cutting and publishing a next-line tag:
 
 ```bash
 gh workflow run "Create Release Tag" --repo bcgov/eagle-public --ref react -f version=v3.0.0-beta.1
 gh workflow run "Deploy eagle-public to Azure staging" --repo bcgov/eagle-public --ref v3.0.0-beta.1 -f version=v3.0.0-beta.1 -f target=next
 ```
 
-A prod bug is fixed on `develop`, tagged and shipped, then ported to `react` in its own commit;
-`react`'s `TODO.md` lists ports pending. Cutover is a merge of `react` into `develop`, tag
-`vX.0.0`, staging then prod. Rollback is the previous `vX.Y.Z` tag.
+See [[Eagle Public Release Lines|Eagle-Public-Release-Lines]].
 
 ## Environment URLs
 

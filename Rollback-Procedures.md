@@ -3,6 +3,18 @@
 How to roll a deployment back in test or production. Every repo follows the same tag-based
 pipeline (see [[Deployment Pipeline|Deployment-Pipeline]]); eao-nginx has one extra rule.
 
+## eagle-public
+
+eagle-public has no pods and no Helm release. Re-run the Azure deploy workflow with the previous
+good tag; it rebuilds, publishes to `$web` and purges the Front Door edge.
+
+```bash
+gh release list --repo bcgov/eagle-public --limit 10
+gh workflow run "Deploy eagle-public to Azure production (LIVE SITE)" --repo bcgov/eagle-public -f version=v2.7.31
+```
+
+The methods below are for the OpenShift repos.
+
 ## Method 1: redeploy an earlier tag
 
 `Deploy to Test` and `Deploy to Prod` accept any existing version tag. Both check out the repo at
@@ -46,11 +58,11 @@ flowchart LR
 Fastest for "the previous release worked". Rolls back the whole release, image and values.
 
 ```bash
-helm history eagle-public -n 6cdc9e-test
-helm rollback eagle-public -n 6cdc9e-test        # previous revision
-helm rollback eagle-public 3 -n 6cdc9e-test      # specific revision
-helm status eagle-public -n 6cdc9e-test
-oc get pods -n 6cdc9e-test -l app.kubernetes.io/name=eagle-public -o jsonpath='{.items[0].spec.containers[0].image}'
+helm history eagle-admin -n 6cdc9e-test
+helm rollback eagle-admin -n 6cdc9e-test        # previous revision
+helm rollback eagle-admin 3 -n 6cdc9e-test      # specific revision
+helm status eagle-admin -n 6cdc9e-test
+oc get pods -n 6cdc9e-test -l app.kubernetes.io/name=eagle-admin -o jsonpath='{.items[0].spec.containers[0].image}'
 ```
 
 Ten revisions are retained. The next workflow run overwrites the rollback, so also redeploy the
@@ -59,18 +71,9 @@ right tag or fix forward.
 ## eao-nginx: the Front Door root
 
 Prod rproxy proxies `location /` to Azure Front Door (see
-[[Azure Hosting|Azure-Hosting-Cutover]]). If the Azure side is down, do not redeploy a tag; change
-the one env var:
-
-```bash
-oc set env deploy/rproxy NGINX__EPIC__PROXY__ROOT=http://eagle-public:8080 -n 6cdc9e-prod
-```
-
-Rolls in 30–60 s, needs no CI. Then revert `nginx.epic.proxy.root` in `helm/rproxy/values-prod.yaml`
-on `master`; the next `helm upgrade` from any rproxy deploy re-applies whatever the file says.
-
-This works only while the OpenShift `eagle-public` Service has endpoints. Keep `deploy/eagle-public`
-in prod at 3 replicas.
+[[Azure Hosting|Azure-Hosting-Cutover]]). The `NGINX__EPIC__PROXY__ROOT` env var picks the
+origin. There is no in-cluster eagle-public to fall back to: the OpenShift deployment is scaled to
+0 and the repo carries no chart. If Front Door is down, fix or redeploy the Azure side.
 
 Tags `v2.7.7`–`v2.7.12` expand `HTTP_BASIC2`, `USERNAME2`, `PASSWORD2` and
 `NGINX__EPIC__PROXY__PUBLIC` in `deployment.yaml`. Removing those values breaks a rollback to
@@ -82,8 +85,8 @@ Dev deploys `ci-latest` on every push to `develop`, so there is no tagged histor
 deploy a tag by hand:
 
 ```bash
-helm upgrade --install eagle-public ./helm/eagle-public -n 6cdc9e-dev \
-  -f ./helm/eagle-public/values-dev.yaml --set image.tag=v1.1.0 --wait
+helm upgrade --install eagle-admin ./helm/eagle-admin -n 6cdc9e-dev \
+  -f ./helm/eagle-admin/values-dev.yaml --set image.tag=v1.1.0 --wait
 ```
 
 ## Checklist for a production incident

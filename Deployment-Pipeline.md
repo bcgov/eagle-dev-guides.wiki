@@ -1,7 +1,7 @@
 # Deployment Pipeline
 
-CI/CD for the OpenShift-hosted repos (`eagle-public`, `eagle-admin`, `eagle-api`, `eao-nginx`) and
-a summary of the Azure-hosted ones. Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
+CI/CD for the OpenShift-hosted repos (`eagle-admin`, `eagle-api`, `eao-nginx`) and
+a summary of the Azure-hosted ones (`eagle-public` among them). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
 details: [[Helm Charts|Helm-Charts]].
 
 ## Quick reference
@@ -19,7 +19,7 @@ gh workflow run "Deploy to Prod" --repo bcgov/eagle-api -f version=v2.10.66
 
 | Repository | Default branch | Deploys as | Runtime |
 |---|---|---|---|
-| `eagle-public` | `develop` | Helm Deployment on OpenShift; bundle also published to Azure (below) | Node 24, Vitest |
+| `eagle-public` | `develop` | Azure Storage `$web` behind Front Door (below); no OpenShift artifacts | Node 24, Vitest |
 | `eagle-admin` | `develop` | Helm Deployment | Node 24, Karma |
 | `eagle-api` | `develop` | Helm Deployment (+ MongoDB Deployment, cronjobs) | Node 24, Mocha |
 | `eao-nginx` (rproxy) | `master` | Helm Deployment | nginx 1.27-alpine |
@@ -102,12 +102,6 @@ flowchart LR
 | `test` | Deploy to Test | yes |
 | `prod` | Deploy to Prod | yes |
 
-### Branch previews in test (eagle-public)
-
-`preview-branch-in-test.yaml` runs on push to `hotfix/**`, `feat/**`, `feature/**` (or dispatch with
-a `branch` input) and deploys a separate release `eagle-public-<branch>` in `6cdc9e-test` with its
-own Route. `teardown-branch-preview.yaml` removes it.
-
 ## Azure-hosted deploys
 
 No image, no registry, no `oc`. OIDC federated credentials into a user-assigned identity. Two
@@ -116,13 +110,28 @@ Azure dev.
 
 | Repository | Staging | Prod |
 |---|---|---|
-| `eagle-public` | `Deploy eagle-public to Azure staging`, dispatch with `version` | `Deploy eagle-public to Azure production (LIVE SITE)`, dispatch with `version`, environment `azure-prod` approval, concurrency `deploy-azure-prod` |
+| `eagle-public` | `Deploy eagle-public to Azure staging`, dispatch with `version` and `target` (`test` or `next`) | `Deploy eagle-public to Azure production (LIVE SITE)`, dispatch with `version`, environment `azure-prod` approval, concurrency `deploy-azure-prod` |
 | `eagle-demi` | `Deploy DEMI API to Azure staging` and `Deploy DEMI Frontend to Azure staging`, push to `main` (path-filtered); `Tag and draft release` cuts a tag per push | `Deploy DEMI to Azure production`, dispatch with a tag; publishes the draft after a green deploy |
 | `eagle-edge` | `Deploy edge`, what-if on pull request, deploy on push to `main` | `Deploy edge`, `gh workflow run deploy.yaml --ref vX.Y.Z`, environment `prod` (`v*` tags only, no reviewer gate), concurrency `deploy-prod` |
 | `eagle-search` | archived; see [[Eagle Search Archive|Eagle-Search-Archive]] | frozen |
 
-eagle-public's OpenShift workflows still run and still deploy pods, but prod users are served the
-Azure bundle through rproxy. See [[Azure Hosting|Azure-Hosting-Cutover]].
+Prod users are served the Azure bundle through rproxy. See [[Azure Hosting|Azure-Hosting-Cutover]].
+
+### eagle-public release lines
+
+`develop` is the release line: Angular, what prod runs, tags `vX.Y.Z`. `react` is the next line:
+the React rewrite, tags `vX.0.0-beta.N`, feature branches PR into `react`. Next-line tags publish to
+the `eagle-public-next` endpoint on the test Front Door profile (`target=next`; hostname in the
+repo's `azure-next` GitHub environment), never to test or prod.
+
+```bash
+gh workflow run "Create Release Tag" --repo bcgov/eagle-public --ref react -f version=v3.0.0-beta.1
+gh workflow run "Deploy eagle-public to Azure staging" --repo bcgov/eagle-public --ref v3.0.0-beta.1 -f version=v3.0.0-beta.1 -f target=next
+```
+
+A prod bug is fixed on `develop`, tagged and shipped, then ported to `react` in its own commit;
+`react`'s `TODO.md` lists ports pending. Cutover is a merge of `react` into `develop`, tag
+`vX.0.0`, staging then prod. Rollback is the previous `vX.Y.Z` tag.
 
 ## Environment URLs
 

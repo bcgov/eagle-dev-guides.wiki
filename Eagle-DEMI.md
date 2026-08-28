@@ -49,6 +49,10 @@ eagle-public reaches demi-api through rproxy at `/demi-search/search`, which kee
 same-origin. `SEARCH_API_PATH` in the eagle-api `Config` document selects it: `/demi-search` in both
 test and prod. See [[Eagle Search|Eagle-Search]].
 
+That one URL carries the `Project`, `Document` and `DocumentChunk` searches. eagle-public reads
+everything else from eagle-api: the project record, participating Indigenous Nations, comment
+periods, recent activities, dropdown lists, and document downloads.
+
 ## API
 
 `demi-api` mounts its router at both `/api` and `/`. Reads are open and filtered by ACL; every

@@ -34,6 +34,7 @@ graph LR
 | `/analytics` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | `penguin-analytics-api:3000` |
 | `/eagle-search/` | `^~` prefix | `NGINX__EPIC__PROXY__SEARCH` | `/api/` appended by `proxy_pass`. `^~` so it beats `/api` |
 | `/demi-search/search` | exact | `NGINX__EPIC__PROXY__DEMI` | `/api/search` appended. Exact match is the access control — one URL, nothing else |
+| `/s/` | `^~` prefix | `NGINX__EPIC__PROXY__DEMI` | `/api/s/` replaces the prefix. Short links (see `Short-Links`) |
 | `/eguide` | prefix | `NGINX__EPIC__PROXY__EGUIDE` | `eagle-api:3000` |
 | `/nginx_status` | prefix | — | `stub_status`, allowed from `10.0.0.0/8` and localhost only |
 
@@ -47,7 +48,7 @@ A second `server` block redirects `ajax.projects.eao.gov.bc.ca` to a fixed path 
 | `ROOT` | `http://eagle-public:8080` | Front Door `eagle-public-test-…a02.azurefd.net` | Front Door `eagle-public-prod-…a01.azurefd.net` |
 | `API`, `ADMIN`, `ANALYTICS`, `EGUIDE` | in-cluster Services | in-cluster Services | in-cluster Services |
 | `SEARCH` | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel |
-| `DEMI` | `http://localhost:9999` sentinel | `https://demi-api-test.azurewebsites.net` | `https://demi-api-prod.azurewebsites.net` |
+| `DEMI` | `http://localhost:9999` sentinel | `https://demi-apim-test.azure-api.net` | `https://demi-apim-prod.azure-api.net` |
 
 The `localhost:9999` sentinel means no upstream is configured; that location 502s. Front Door host
 names are read back from Azure, never composed by hand — the zone code (`a01`, `a02`) resolves

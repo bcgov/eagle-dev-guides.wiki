@@ -33,7 +33,7 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 
 ## Keys served
 
-`GET /api/config` returns exactly these 17 keys, listed as `PUBLIC_KEYS` in
+`GET /api/config` returns exactly these 18 keys, listed as `PUBLIC_KEYS` in
 `eagle-api/api/controllers/config.js`.
 
 | Key | Type | Meaning |
@@ -55,6 +55,7 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 | `ANALYTICS_TRAFFIC_TRACKING` | boolean | Page navigation tracking |
 | `SURVEY_URL` | string | External survey link |
 | `SHOW_SURVEY_BANNER` | boolean | Display the survey banner |
+| `APPINSIGHTS_CONNECTION_STRING` | string | Application Insights connection string, loaded by eagle-public and eagle-admin browser telemetry. Empty default turns telemetry off. See [[Error Logging|Error-Logging]] |
 
 `SEARCH_API_PATH` empty means "use eagle-api": `getSearchApiPath()` falls back to `getApiPath()`.
 That reverts search with no redeploy, which is why anything touching this payload must preserve

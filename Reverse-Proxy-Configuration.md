@@ -19,6 +19,7 @@ graph LR
     N -->|/analytics| PA[penguin-analytics]
     N -->|/eagle-search/| ES[localhost:9999 sentinel, 502]
     N -->|/demi-search/search| DM[demi-api on Azure]
+    N -->|/demi-search/bulk-downloads| DM
 ```
 
 ## Locations
@@ -34,6 +35,7 @@ graph LR
 | `/analytics` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | `penguin-analytics-api:3000` |
 | `/eagle-search/` | `^~` prefix | `NGINX__EPIC__PROXY__SEARCH` | `/api/` appended by `proxy_pass`. `^~` so it beats `/api` |
 | `/demi-search/search` | exact | `NGINX__EPIC__PROXY__DEMI` | `/api/search` appended. Exact match is the access control — one URL, nothing else |
+| `/demi-search/bulk-downloads` | `^~` prefix | `NGINX__EPIC__PROXY__DEMI` | `/api/bulk-downloads` replaces the prefix; `GET .../<id>` polls a job. X-Forwarded-For passes through untouched so demi can read the client address (see demi wiki `Bulk-Download`) |
 | `/s/` | `^~` prefix | `NGINX__EPIC__PROXY__DEMI` | `/api/s/` replaces the prefix. Short links (see `Short-Links`) |
 | `/eguide` | prefix | `NGINX__EPIC__PROXY__EGUIDE` | `eagle-api:3000` |
 | `/nginx_status` | prefix | — | `stub_status`, allowed from `10.0.0.0/8` and localhost only |
@@ -64,8 +66,8 @@ oc set env deploy/rproxy NGINX__EPIC__PROXY__ROOT=http://eagle-public:8080 -n 6c
 
 | Environment | Namespace | Host | Basic auth |
 |-------------|-----------|------|------------|
-| Dev | `6cdc9e-dev` | `eagle-dev.apps.silver.devops.gov.bc.ca` | On for `/` and `/demi-search/search` |
-| Test | `6cdc9e-test` | `epic-6cdc9e-test.apps.silver.devops.gov.bc.ca`, `test.projects.eao.gov.bc.ca` | On for `/` and `/demi-search/search` |
+| Dev | `6cdc9e-dev` | `eagle-dev.apps.silver.devops.gov.bc.ca` | On for `/`, `/demi-search/search` and `/demi-search/bulk-downloads` |
+| Test | `6cdc9e-test` | `epic-6cdc9e-test.apps.silver.devops.gov.bc.ca`, `test.projects.eao.gov.bc.ca` | On for `/`, `/demi-search/search` and `/demi-search/bulk-downloads` |
 | Prod | `6cdc9e-prod` | `projects.eao.gov.bc.ca` | On for `/eguide` only |
 
 `/api` carries no basic auth in any environment, which is why a local dev server pointed at test can
@@ -130,7 +132,7 @@ Zones are declared at the top of `conf.d/server.conf.tmpl`, in the `http` contex
 | Zone | Size | Rate | Applied to | Burst |
 |------|------|------|------------|-------|
 | `api_general` | 10m | 30 r/s | `/api`, `/api/v2/projects*` | 50 nodelay |
-| `api_search` | 10m | 10 r/s | `/eagle-search/`, `/demi-search/search` | 20 nodelay |
+| `api_search` | 10m | 10 r/s | `/eagle-search/`, `/demi-search/search`, `/demi-search/bulk-downloads` | 20 nodelay |
 | `analytics` | 5m | 20 r/s | `/analytics`, `/api/analytics` | 30 nodelay |
 | `conn_per_ip` | 10m | — | whole server block, `limit_conn` | 50 concurrent |
 

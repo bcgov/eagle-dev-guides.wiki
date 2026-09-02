@@ -139,6 +139,36 @@ project's publication state flips.
 eagle-api hard-deletes records, so a delete produces no push. Reconciling deletions needs an id-set
 comparison.
 
+## eagle-notify push contract
+
+When a `RecentActivity` (an "Update") becomes active, eagle-api posts the event to eagle-notify.
+
+```
+POST {NOTIFY_API_BASE}/api/events
+x-functions-key: {NOTIFY_API_KEY}
+
+{
+  "kind": "project-updated",
+  "serviceName": "project:{projectId}",
+  "title": "...",
+  "url": "...",
+  "projectName": "...",
+  "excerpt": "...",
+  "idempotencyKey": "{recentActivity._id}"
+}
+```
+
+`serviceName` is `eao:updates` when the Update has no project. An atomic `notifiedAt` claim on the
+`RecentActivity` record stops an edit from pushing the same event twice. Unpublishing or deleting
+the Update pushes the same `idempotencyKey` with `cancelled: true` instead of the content fields. A
+failed push releases the claim, so the next edit retries.
+
+The push needs both `NOTIFY_API_BASE` and `NOTIFY_API_KEY` set; either unset means pushes are dark.
+`NOTIFY_API_KEY` is a key scoped to eagle-notify's `recordEvent` function, not its host key.
+
+eagle-notify turns the event into a paced campaign after a 10-minute recall window. See the
+eagle-notify repo `docs/STATUS.md` for that side.
+
 ## Related
 
 - [[Architecture Overview|Architecture-Overview]]

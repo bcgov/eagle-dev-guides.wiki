@@ -30,6 +30,7 @@ flowchart TB
         DEMI["demi-api"]
         Cosmos[("Cosmos DB for NoSQL")]
         AISearch[("Azure AI Search<br/>demi-search-*")]
+        Notify["eagle-notify"]
     end
 
     subgraph External["External"]
@@ -58,6 +59,7 @@ flowchart TB
     API --> Mongo
     Matview --> Mongo
     API -.->|"PUT /api/eagle/*"| DEMI
+    API -.->|"POST /api/events"| Notify
     DEMI --> Cosmos
     DEMI --> AISearch
     DEMI --> Store
@@ -129,6 +131,10 @@ On every project and document write, eagle-api pushes the raw record to DEMI wit
 `PUT /api/eagle/{projects,documents}/{eagleId}` and an `X-Api-Key` header. The push is
 fire-and-forget: two attempts, 10-second timeout, failures logged and swallowed. It is disabled
 unless both `DEMI_API_BASE` and `DEMI_API_KEY` are set, which is the case in test only.
+
+When a project Update (`RecentActivity`) becomes active, eagle-api pushes it to eagle-notify with
+`POST /api/events` and an `x-functions-key` header. See [[Eagle DEMI|Eagle-DEMI]] for the payload
+shape and retry behaviour.
 
 ### DEMI
 
@@ -222,6 +228,8 @@ Image tags and promotion are covered in [[Deployment Pipeline|Deployment-Pipelin
 - eagle-api gates every read on a `read[]` array on the document. `'public'` in that array is what
   makes a record publicly visible.
 - The eagle-api to DEMI push authenticates with a registry API key, sent as `X-Api-Key`.
+- The eagle-api to eagle-notify push authenticates with a function key scoped to one function, sent
+  as `x-functions-key`.
 - Trivy scans container images for CRITICAL and HIGH vulnerabilities.
 
 ## Related

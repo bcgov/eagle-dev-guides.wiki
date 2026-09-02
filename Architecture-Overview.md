@@ -59,7 +59,7 @@ flowchart TB
     API --> Mongo
     Matview --> Mongo
     API -.->|"PUT /api/eagle/*"| DEMI
-    API -.->|"POST /api/events"| Notify
+    DEMI -.->|"POST /api/events"| Notify
     DEMI --> Cosmos
     DEMI --> AISearch
     DEMI --> Store
@@ -127,20 +127,20 @@ Endpoints used by every frontend:
 Two CronJobs reuse the eagle-api image and connect straight to MongoDB to refresh materialized
 views: `eagle-cron-hot` every 30 minutes and `eagle-cron-cold` at 02:00.
 
-On every project and document write, eagle-api pushes the raw record to DEMI with
-`PUT /api/eagle/{projects,documents}/{eagleId}` and an `X-Api-Key` header. The push is
+On every project, document and update write, eagle-api pushes the raw record to DEMI with
+`PUT /api/eagle/{projects,documents,updates}/{eagleId}` and an `X-Api-Key` header. The push is
 fire-and-forget: two attempts, 10-second timeout, failures logged and swallowed. It is disabled
-unless both `DEMI_API_BASE` and `DEMI_API_KEY` are set, which is the case in test only.
-
-When a project Update (`RecentActivity`) becomes active, eagle-api pushes it to eagle-notify with
-`POST /api/events` and an `x-functions-key` header. See [[Eagle DEMI|Eagle-DEMI]] for the payload
-shape and retry behaviour.
+unless both `DEMI_API_BASE` and `DEMI_APIM_KEY` are set, which is the case in test only.
 
 ### DEMI
 
 `demi-api` on Azure App Service with Cosmos DB for NoSQL and Azure AI Search. DEMI is EPIC's
-central data store for projects, documents and chunks. Nothing writes back into Eagle's MongoDB.
-See [[Eagle DEMI|Eagle-DEMI]].
+central data store for projects, documents, updates and chunks. Nothing writes back into Eagle's
+MongoDB. See [[Eagle DEMI|Eagle-DEMI]].
+
+When an update (`RecentActivity`) it holds becomes published, demi-api pushes the event to
+eagle-notify with `POST /api/events` and an `x-functions-key` header. See [[Eagle DEMI|Eagle-DEMI]]
+for the payload shape and retry behaviour.
 
 ### penguin-analytics
 
@@ -228,7 +228,7 @@ Image tags and promotion are covered in [[Deployment Pipeline|Deployment-Pipelin
 - eagle-api gates every read on a `read[]` array on the document. `'public'` in that array is what
   makes a record publicly visible.
 - The eagle-api to DEMI push authenticates with a registry API key, sent as `X-Api-Key`.
-- The eagle-api to eagle-notify push authenticates with a function key scoped to one function, sent
+- The demi-api to eagle-notify push authenticates with a function key scoped to one function, sent
   as `x-functions-key`.
 - Trivy scans container images for CRITICAL and HIGH vulnerabilities.
 

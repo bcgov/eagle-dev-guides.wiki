@@ -116,11 +116,13 @@ DEMI re-derives the denormalised document `read[]`.
 ## Eagle push contract
 
 eagle-api sends the raw Eagle record, not a DEMI-shaped one, because DEMI owns the merge rules.
+Three kinds mirror this way: projects, documents, and updates (Eagle's `RecentActivity`).
 
 ```
 PUT {DEMI_API_BASE}/api/eagle/projects/{eagleId}
 PUT {DEMI_API_BASE}/api/eagle/documents/{eagleId}
-X-Api-Key: {DEMI_API_KEY}
+PUT {DEMI_API_BASE}/api/eagle/updates/{eagleId}
+X-Api-Key: {DEMI_APIM_KEY}
 
 { "doc": { ... raw Eagle document ... } }
 ```
@@ -130,18 +132,23 @@ carry a `labels` object resolving the `List` ObjectId references (`type`, `miles
 `projectPhase`, `documentAuthorType`) to names.
 
 The push is fire-and-forget from eagle-api's side: two attempts, a 10-second timeout, and failures
-are logged rather than raised. It is disabled unless both `DEMI_API_BASE` and `DEMI_API_KEY` are set.
+are logged rather than raised. It is disabled unless both `DEMI_API_BASE` and `DEMI_APIM_KEY` are set.
 
-DEMI merges the push against the existing record's `sources.track` block if there is one, preserves
-every other `sources` block, writes an audit event, and cascades document visibility when the
-project's publication state flips.
+DEMI merges the project and document push against the existing record's `sources.track` block if
+there is one, preserves every other `sources` block, writes an audit event, and cascades document
+visibility when the project's publication state flips. An update push stores the record in the
+`updates` Cosmos container keyed by the Eagle id, with `projectId`, `isPublished` set from the
+Eagle record's `active` field, and a `notifiedAt` claim used by the eagle-notify push below.
 
-eagle-api hard-deletes records, so a delete produces no push. Reconciling deletions needs an id-set
-comparison.
+eagle-api hard-deletes records. For projects and documents that means a delete produces no push, and
+reconciling deletions needs an id-set comparison. An update delete is the one exception: eagle-api
+pushes the deleted record once more with `active: false`, so DEMI unpublishes it the same way an
+edit would.
 
 ## eagle-notify push contract
 
-When a `RecentActivity` (an "Update") becomes active, eagle-api posts the event to eagle-notify.
+demi-api posts the event to eagle-notify when an update it holds transitions to published. Because
+DEMI owns updates, DEMI is the side that announces the transition, not eagle-api.
 
 ```
 POST {NOTIFY_API_BASE}/api/events
@@ -154,17 +161,19 @@ x-functions-key: {NOTIFY_API_KEY}
   "url": "...",
   "projectName": "...",
   "excerpt": "...",
-  "idempotencyKey": "{recentActivity._id}"
+  "idempotencyKey": "{update.id}"
 }
 ```
 
-`serviceName` is `eao:updates` when the Update has no project. An atomic `notifiedAt` claim on the
-`RecentActivity` record stops an edit from pushing the same event twice. Unpublishing or deleting
-the Update pushes the same `idempotencyKey` with `cancelled: true` instead of the content fields. A
-failed push releases the claim, so the next edit retries.
+`serviceName` is `eao:updates` when the update has no project. `idempotencyKey` is the update's id
+(the Eagle `_id`). An atomic `notifiedAt` claim on the DEMI `updates` record, set with a conditional
+Cosmos patch, stops two concurrent pushes of the same newly published update from notifying twice.
+Unpublishing or deleting the update pushes the same `idempotencyKey` with `cancelled: true` instead
+of the content fields. A failed push releases the claim, so the next push retries.
 
-The push needs both `NOTIFY_API_BASE` and `NOTIFY_API_KEY` set; either unset means pushes are dark.
-`NOTIFY_API_KEY` is a key scoped to eagle-notify's `recordEvent` function, not its host key.
+The push needs both `NOTIFY_API_BASE` and `NOTIFY_API_KEY` app settings set; either unset means
+pushes are dark. `NOTIFY_API_KEY` comes from Key Vault secret `notify-api-key`, sourced from the
+OpenShift secret `demi-app-secrets` by `scripts/deploy-infra.sh`.
 
 eagle-notify turns the event into a paced campaign after a 10-minute recall window. See the
 eagle-notify repo `docs/STATUS.md` for that side.

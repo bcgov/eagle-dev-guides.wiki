@@ -8,11 +8,6 @@ How a project is modelled in each of the three systems that hold one: Track, Eag
 | Eagle (`eagle-api`) | MongoDB, shared `epic` collection | `_id` (ObjectId) | EA process history |
 | DEMI (`eagle-demi`) | Cosmos DB for NoSQL | `id` (Track id as string) | Central data store, merge of both |
 
-Rendered field tables:
-
-- [Track project ERD](https://claude.ai/code/artifact/dec5663d-4a3d-4a50-b1f2-e3b41e13d00d)
-- [Eagle project model](https://claude.ai/code/artifact/a4699308-6fd7-4d60-ac07-d6d4fffaa058)
-- [DEMI project model](https://claude.ai/code/artifact/9a977e29-57fd-404b-afb3-0f437e7e3ff3)
 
 ---
 

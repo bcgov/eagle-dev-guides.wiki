@@ -49,6 +49,7 @@ flowchart TB
     RProxy -->|"/api, /eguide"| API
     RProxy -->|"/analytics"| Collector
     RProxy -->|"/demi-search/search"| DEMI
+    RProxy -->|"/demi-projects/{id}"| DEMI
 
     Public & Admin -.->|"/api/config"| API
     Public & Admin -.->|events| Collector
@@ -82,13 +83,15 @@ The `rproxy` service is the edge for every environment hostname. It routes by UR
 | `/analytics` | penguin-analytics |
 | `/eagle-search/` | none; `localhost:9999` sentinel, 502 |
 | `/demi-search/search` | demi-api |
+| `/demi-projects/<id>` | demi-api, as `/api/projects/<id>` |
 
 Upstreams come from `NGINX__EPIC__PROXY__*` environment variables set per environment in
 `helm/rproxy/values-{dev,test,prod}.yaml`. An unset variable renders a `http://localhost:9999`
 sentinel, so dev has no search upstream and falls back to eagle-api's Mongo search.
 
-`/demi-search/search` is an exact-match location, not a prefix. A prefix match would publish
-demi-api's whole route table anonymously on a gov.bc.ca origin.
+`/demi-search/search` is an exact-match location and `/demi-projects/<id>` a regex that admits a
+24-character hex id only. A prefix match would publish demi-api's whole route table anonymously on a
+gov.bc.ca origin.
 
 Repository: [bcgov/eao-nginx](https://github.com/bcgov/eao-nginx). Config template
 `conf.d/server.conf.tmpl`. Details in [[Reverse Proxy|Reverse-Proxy-Configuration]].

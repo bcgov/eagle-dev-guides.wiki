@@ -20,6 +20,7 @@ graph LR
     N -->|/eagle-search/| ES[localhost:9999 sentinel, 502]
     N -->|/demi-search/search| DM[demi-api on Azure]
     N -->|/demi-search/bulk-downloads| DM
+    N -->|"/demi-projects/{id}"| DM
 ```
 
 ## Locations
@@ -37,6 +38,7 @@ graph LR
 | `/demi-search/search` | exact | `NGINX__EPIC__PROXY__DEMI` | `/api/search` appended. Exact match is the access control — one URL, nothing else |
 | `/demi-search/bulk-downloads` | `^~` prefix | `NGINX__EPIC__PROXY__DEMI` | `/api/bulk-downloads` replaces the prefix; `GET .../<id>` polls a job. X-Forwarded-For passes through untouched so demi can read the client address (see demi wiki `Bulk-Download`) |
 | `/s/` | `^~` prefix | `NGINX__EPIC__PROXY__DEMI` | `/api/s/` replaces the prefix. Short links (see `Short-Links`) |
+| `/demi-projects/<id>` | regex | `NGINX__EPIC__PROXY__DEMI` | Rewritten to `/api/projects/<id>`. The regex admits a 24-character hex id and nothing else, and `limit_except GET` blocks other methods, so only the single-project read is published. eagle-public reads project phases from it |
 | `/eguide` | prefix | `NGINX__EPIC__PROXY__EGUIDE` | `eagle-api:3000` |
 | `/nginx_status` | prefix | — | `stub_status`, allowed from `10.0.0.0/8` and localhost only |
 
@@ -131,7 +133,7 @@ Zones are declared at the top of `conf.d/server.conf.tmpl`, in the `http` contex
 
 | Zone | Size | Rate | Applied to | Burst |
 |------|------|------|------------|-------|
-| `api_general` | 10m | 30 r/s | `/api`, `/api/v2/projects*` | 50 nodelay |
+| `api_general` | 10m | 30 r/s | `/api`, `/api/v2/projects*`; `/s/` and `/demi-projects/<id>` share the zone | 50 nodelay, 10 on the two demi paths |
 | `api_search` | 10m | 10 r/s | `/eagle-search/`, `/demi-search/search`, `/demi-search/bulk-downloads` | 20 nodelay |
 | `analytics` | 5m | 20 r/s | `/analytics`, `/api/analytics` | 30 nodelay |
 | `conn_per_ip` | 10m | — | whole server block, `limit_conn` | 50 concurrent |

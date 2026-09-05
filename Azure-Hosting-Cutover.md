@@ -46,11 +46,12 @@ every page while `/nginx_status` and the readiness probe stay green.
 | Origin group | Route | Pattern | Origin |
 |---|---|---|---|
 | `og-eagle-public` | `default` | `/*` | Storage static website |
-| `og-eagle-backend` | `api-passthrough` | `/api`, `/api/*`, `/analytics`, `/analytics/*`, `/admin`, `/admin/*`, `/eguide`, `/eguide/*`, `/demi-search/search`, `/s/*` | The OpenShift Route above (rproxy's Service) |
+| `og-eagle-backend` | `api-passthrough` | `/api`, `/api/*`, `/analytics`, `/analytics/*`, `/admin`, `/admin/*`, `/eguide`, `/eguide/*`, `/demi-search/search`, `/demi-search/bulk-downloads`, `/demi-search/bulk-downloads/*`, `/demi-projects/*`, `/s/*` | The OpenShift Route above (rproxy's Service) |
 
-`/demi-search/` is claimed only for the single path `/demi-search/search`, not the whole prefix — any
-other `/demi-search/*` path would loop rproxy → Front Door → rproxy back to itself, since rproxy
-already proxies `/demi-search/search` on to demi-api directly.
+A pattern is claimed only where rproxy has a matching location: `/demi-search/search`,
+`/demi-search/bulk-downloads*`, `/demi-projects/*` and `/s/*`, never the bare `/demi-search/*`
+prefix. A path Front Door claims but rproxy does not serve loops rproxy → Front Door → rproxy back
+to itself.
 
 The `api-passthrough` route exists for requests that reach the Front Door endpoint directly rather
 than through rproxy: rproxy is in front of Front Door today, so live traffic for these paths still

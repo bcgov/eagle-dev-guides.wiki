@@ -10,7 +10,7 @@ Central documentation for the Eagle (EPIC) repositories. Eagle is the Environmen
 | [eagle-admin](https://github.com/bcgov/eagle-admin) | Admin Angular application | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca/admin/) · [Test](https://eagle-test.apps.silver.devops.gov.bc.ca/admin/) · [Prod](https://projects.eao.gov.bc.ca/admin/) |
 | [eagle-api](https://github.com/bcgov/eagle-api) | Node.js REST API | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca/api/) · [Test](https://eagle-test.apps.silver.devops.gov.bc.ca/api/) · [Prod](https://projects.eao.gov.bc.ca/api/) |
 | [eao-nginx](https://github.com/bcgov/eao-nginx) | Reverse proxy (rproxy) | - |
-| [penguin-analytics](https://github.com/bcgov/penguin-analytics) | Analytics API with Metabase | - |
+| [eagle-analytics](https://github.com/digitalspace/eagle-analytics) | Product analytics and audit events (Azure) | - |
 | [eagle-demi](https://github.com/digitalspace/eagle-demi) | Central data store and search (Azure) | - |
 | [eagle-edge](https://github.com/digitalspace/eagle-edge) | Azure Front Door and observability (Bicep) | - |
 | [eagle-search](https://github.com/digitalspace/eagle-search) | Archived and retired; search is served by DEMI | - |
@@ -24,7 +24,7 @@ flowchart LR
     RProxy -->|"/"| Edge["Azure Front Door<br/>eagle-public bundle"]
     RProxy -->|"/admin/"| Admin["eagle-admin"]
     RProxy -->|"/api/"| API["eagle-api"]
-    RProxy -->|"/analytics"| Analytics["penguin-analytics"]
+    RProxy -->|"/analytics"| Analytics["demi-apim-&lt;env&gt; (eagle-analytics)"]
     RProxy -->|"/demi-search/"| DEMI["DEMI search"]
     API --> MongoDB[("MongoDB")]
     API -->|push on write| DEMI
@@ -49,7 +49,7 @@ See [[Architecture Overview|Architecture-Overview]] for the full diagram, includ
 ### Architecture
 - [[Architecture Overview|Architecture-Overview]] - Components and request flow
 - [[API Architecture|API-Architecture]] - eagle-api structure
-- [[Analytics Architecture|Analytics-Architecture]] - penguin-analytics
+- [[Analytics Architecture|Analytics-Architecture]] - eagle-analytics
 - [[Angular Patterns|Angular-Patterns]] - Signals, loading state, RxJS, shared components
 - [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]] - Comment period sync
 - [[BCGW Project Export|BCGW-Project-Export]] - CSV of published projects that DataBC pulls

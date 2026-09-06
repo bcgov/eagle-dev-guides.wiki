@@ -203,6 +203,13 @@ oc get cronjob eagle-api-mongodb-backup -n 6cdc9e-{env} \
 
 ## Penguin Analytics
 
+penguin-analytics serves epic-engage and the GC Notify webhook in every environment, the legacy
+single-event ingest from the deployed eagle-public and eagle-admin plugins in every environment
+during the migration, and — in prod only — every other analytics call, until prod cuts over.
+eagle-public, eagle-admin and eagle-api events reach eagle-analytics in dev and test; eagle-demi
+audit rows go straight to the Direct data collection rule in every environment — see [[Analytics
+Architecture|Analytics-Architecture]].
+
 ### Metabase CrashLoopBackOff, database connection refused
 
 Metabase logs show `Connection to penguin-analytics-database:5432 refused`. The usual cause is a

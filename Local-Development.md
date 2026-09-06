@@ -162,9 +162,13 @@ server does not cut off long document extraction calls.
 
 ### Analytics locally
 
-Deployed, nginx sends `/analytics` straight to penguin-analytics. Locally the proxy sends it to
-eagle-api on :3000, which forwards to penguin-analytics on :3001 through its own `/analytics`
-Express route. That way `API_LOCATION` is the only target to configure.
+eagle-analytics has no local upstream. `/analytics` calls proxy to `API_LOCATION` — the deployed
+test or dev environment, in the default `env.js` — so they land on that environment's rproxy and
+follow its analytics split: `/analytics/events` and other `/analytics/` paths reach the eagle-analytics
+APIM gateway, and the bare `/analytics` single-event path the deployed browser plugins still use
+reaches penguin-analytics instead. See [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]
+for the two upstreams and [[Analytics Architecture|Analytics-Architecture]] for what eagle-analytics
+does with the traffic.
 
 ### If search returns nothing
 

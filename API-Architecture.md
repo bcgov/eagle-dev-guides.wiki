@@ -30,7 +30,7 @@ graph LR
     RProxy -->|"location /api"| API["eagle-api:3000"]
     RProxy -->|"location /admin/"| Admin["eagle-admin:8080"]
     RProxy -->|"location /"| Public["eagle-public:8080"]
-    RProxy -->|"location /analytics"| PA["penguin-analytics:3000"]
+    RProxy -->|"location /analytics"| PA["demi-apim-&lt;env&gt; (eagle-analytics)"]
     API --> Mongo[(MongoDB)]
 
     style Route fill:#e1f5ff

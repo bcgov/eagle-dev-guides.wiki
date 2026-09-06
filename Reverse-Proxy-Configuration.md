@@ -16,7 +16,8 @@ graph LR
     N -->|/| EP["eagle-public<br/>(dev) / Front Door (test, prod)"]
     N -->|/admin/| EA[eagle-admin]
     N -->|/api| API[eagle-api]
-    N -->|/analytics| PA[penguin-analytics]
+    N -->|"/analytics (exact), /api/analytics"| PL["penguin-analytics<br/>(legacy single-event ingest)"]
+    N -->|/analytics/| PA["dev, test: demi-apim-&lt;env&gt; (eagle-analytics)<br/>prod: penguin-analytics"]
     N -->|/eagle-search/| ES[localhost:9999 sentinel, 502]
     N -->|/demi-search/search| DM[demi-api on Azure]
     N -->|/demi-search/bulk-downloads| DM
@@ -32,8 +33,10 @@ graph LR
 | `/api/config` | exact | `NGINX__EPIC__PROXY__API` | Cached, and serves stale on a backend error |
 | `/api/v2/projects`, `/api/v2/projects/<id>` | exact, regex | `NGINX__EPIC__PROXY__API` | Cached; cache bypassed when an `Authorization` header is present |
 | `/api` | prefix | `NGINX__EPIC__PROXY__API` | Everything else on the API |
-| `/api/analytics` | exact | `NGINX__EPIC__PROXY__ANALYTICS` | Compatibility path for clients holding a stale `env.js` |
-| `/analytics` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | `penguin-analytics-api:3000` |
+| `/api/analytics` | exact | — | Compatibility path for clients holding a stale `env.js`. Internal rewrite to `/analytics`, so it lands on `ANALYTICS_LEGACY` below |
+| `= /analytics` | exact | `NGINX__EPIC__PROXY__ANALYTICS_LEGACY` | Single-event ingest the deployed eagle-public and eagle-admin plugins POST to. Penguin in every environment. Removed once penguin retires |
+| `^~ /analytics/` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | eagle-analytics API (`/events` ingest, `/query`, `/dashboards`). `demi-apim-<env>` in dev and test; still penguin in prod, where the one live path is `/analytics/webhook/gcnotify` |
+| `^~ /analytics/events` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | Same upstream as `/analytics/`, but strips `Authorization` — anonymous event ingest needs no identity |
 | `/eagle-search/` | `^~` prefix | `NGINX__EPIC__PROXY__SEARCH` | `/api/` appended by `proxy_pass`. `^~` so it beats `/api` |
 | `/demi-search/search` | exact | `NGINX__EPIC__PROXY__DEMI` | `/api/search` appended. Exact match is the access control — one URL, nothing else |
 | `/demi-search/bulk-downloads` | `^~` prefix | `NGINX__EPIC__PROXY__DEMI` | `/api/bulk-downloads` replaces the prefix; `GET .../<id>` polls a job. X-Forwarded-For passes through untouched so demi can read the client address (see demi wiki `Bulk-Download`) |
@@ -50,7 +53,9 @@ A second `server` block redirects `ajax.projects.eao.gov.bc.ca` to a fixed path 
 | Variable | Dev | Test | Prod |
 |---|---|---|---|
 | `ROOT` | `http://eagle-public:8080` | Front Door `eagle-public-test-…a02.azurefd.net` | Front Door `eagle-public-prod-…a01.azurefd.net` |
-| `API`, `ADMIN`, `ANALYTICS`, `EGUIDE` | in-cluster Services | in-cluster Services | in-cluster Services |
+| `API`, `ADMIN`, `EGUIDE` | in-cluster Services | in-cluster Services | in-cluster Services |
+| `ANALYTICS` | `https://demi-apim-test.azure-api.net` (dev shares the test estate) | `https://demi-apim-test.azure-api.net` | `http://penguin-analytics-api:3000` until prod cuts over |
+| `ANALYTICS_LEGACY` | `http://penguin-analytics-api:3000` | `http://penguin-analytics-api:3000` | `http://penguin-analytics-api:3000` |
 | `SEARCH` | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel |
 | `DEMI` | `http://localhost:9999` sentinel | `https://demi-apim-test.azure-api.net` | `https://demi-apim-prod.azure-api.net` |
 
@@ -90,7 +95,8 @@ nginx:
       root: "http://eagle-public:8080"
       api: "http://eagle-api:3000"
       admin: "http://eagle-admin:8080"
-      analytics: "http://penguin-analytics-api:3000"
+      analytics: "https://demi-apim-test.azure-api.net"
+      analyticsLegacy: "http://penguin-analytics-api:3000"
 
 httpBasic:
   enabled: true
@@ -135,7 +141,7 @@ Zones are declared at the top of `conf.d/server.conf.tmpl`, in the `http` contex
 |------|------|------|------------|-------|
 | `api_general` | 10m | 30 r/s | `/api`, `/api/v2/projects*`; `/s/` and `/demi-projects/<id>` share the zone | 50 nodelay, 10 on the two demi paths |
 | `api_search` | 10m | 10 r/s | `/eagle-search/`, `/demi-search/search`, `/demi-search/bulk-downloads` | 20 nodelay |
-| `analytics` | 5m | 20 r/s | `/analytics`, `/api/analytics` | 30 nodelay |
+| `analytics` | 5m | 20 r/s | `/analytics`, `/analytics/`, `/analytics/events`, `/api/analytics` | 30 nodelay |
 | `conn_per_ip` | 10m | — | whole server block, `limit_conn` | 50 concurrent |
 
 - Throttled requests get HTTP 429, not the nginx default 503.

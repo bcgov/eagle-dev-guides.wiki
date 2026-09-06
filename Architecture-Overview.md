@@ -20,9 +20,6 @@ flowchart TB
         API["eagle-api<br/>Express"]
         Mongo[("MongoDB")]
         Matview["matview CronJobs<br/>hot 30m, cold 02:00"]
-        Collector["penguin-analytics"]
-        Timescale[("TimescaleDB")]
-        Metabase["Metabase"]
     end
 
     subgraph Azure["Azure"]
@@ -47,12 +44,12 @@ flowchart TB
     RProxy -->|"/ in dev"| Public
     RProxy -->|"/admin/"| Admin
     RProxy -->|"/api, /eguide"| API
-    RProxy -->|"/analytics"| Collector
+    RProxy -->|"/analytics"| APIM["demi-apim-&lt;env&gt;"]
     RProxy -->|"/demi-search/search"| DEMI
     RProxy -->|"/demi-projects/{id}"| DEMI
 
     Public & Admin -.->|"/api/config"| API
-    Public & Admin -.->|events| Collector
+    Public & Admin -.->|events| APIM
     Staff -.->|OIDC login| Keycloak
     Admin & API -.->|token validation| Keycloak
     Engage -.->|comment period push| API
@@ -64,8 +61,7 @@ flowchart TB
     DEMI --> Cosmos
     DEMI --> AISearch
     DEMI --> Store
-    Collector --> Timescale
-    Metabase --> Timescale
+    APIM --> Analytics["analytics-api-fc-&lt;env&gt;"]
 ```
 
 ## Components
@@ -80,7 +76,7 @@ The `rproxy` service is the edge for every environment hostname. It routes by UR
 | `/admin/` | eagle-admin |
 | `/api`, `/api/config` | eagle-api |
 | `/eguide` | eagle-api |
-| `/analytics` | penguin-analytics |
+| `/analytics` | `demi-apim-<env>` (eagle-analytics) |
 | `/eagle-search/` | none; `localhost:9999` sentinel, 502 |
 | `/demi-search/search` | demi-api |
 | `/demi-projects/<id>` | demi-api, as `/api/projects/<id>` |
@@ -145,15 +141,11 @@ When an update (`RecentActivity`) it holds becomes published, demi-api pushes th
 eagle-notify with `POST /api/events` and an `x-functions-key` header. See [[Eagle DEMI|Eagle-DEMI]]
 for the payload shape and retry behaviour.
 
-### penguin-analytics
+### eagle-analytics
 
-Express on TimescaleDB, with a Metabase instance for dashboards.
-
-| Endpoint | Purpose |
-|----------|---------|
-| `POST /analytics` | Single event |
-| `POST /analytics/batch` | Batch, up to 1000 events |
-| `GET /health`, `GET /analytics/health` | Health, liveness and readiness |
+Azure Functions app behind `demi-apim-<env>` at `/analytics`. Receives batched events from
+eagle-public, eagle-admin and eagle-api, writes them to Log Analytics, and serves the query API
+behind the dashboard screens in eagle-demi-admin.
 
 See [[Analytics Architecture|Analytics-Architecture]].
 

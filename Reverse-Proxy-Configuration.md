@@ -37,6 +37,8 @@ graph LR
 | `= /analytics` | exact | `NGINX__EPIC__PROXY__ANALYTICS_LEGACY` | Single-event ingest the deployed eagle-public and eagle-admin plugins POST to. Penguin in every environment. Removed once penguin retires |
 | `^~ /analytics/` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | eagle-analytics API (`/events` ingest, `/query`, `/dashboards`). `demi-apim-<env>` in dev and test; still penguin in prod, where the one live path is `/analytics/webhook/gcnotify` |
 | `^~ /analytics/events` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | Same upstream as `/analytics/`, but strips `Authorization` — anonymous event ingest needs no identity |
+| `^~ /api/usage/` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | Browser-facing prefix for the eagle-analytics API. Rewritten to `/analytics/` on the upstream. Ad blockers block any path containing the string `analytics`, so browser clients call this prefix instead of `/analytics/` directly. The bare path `/api/usage` (no trailing slash) does not match and falls through to `/api` below, landing on eagle-api |
+| `^~ /api/usage/events` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | Same upstream as `/api/usage/`, rewritten to `/analytics/events`. Strips `Authorization`, same as `/analytics/events` |
 | `/eagle-search/` | `^~` prefix | `NGINX__EPIC__PROXY__SEARCH` | `/api/` appended by `proxy_pass`. `^~` so it beats `/api` |
 | `/demi-search/search` | exact | `NGINX__EPIC__PROXY__DEMI` | `/api/search` appended. Exact match is the access control — one URL, nothing else |
 | `/demi-search/bulk-downloads` | `^~` prefix | `NGINX__EPIC__PROXY__DEMI` | `/api/bulk-downloads` replaces the prefix; `GET .../<id>` polls a job. X-Forwarded-For passes through untouched so demi can read the client address (see demi wiki `Bulk-Download`) |
@@ -141,7 +143,7 @@ Zones are declared at the top of `conf.d/server.conf.tmpl`, in the `http` contex
 |------|------|------|------------|-------|
 | `api_general` | 10m | 30 r/s | `/api`, `/api/v2/projects*`; `/s/` and `/demi-projects/<id>` share the zone | 50 nodelay, 10 on the two demi paths |
 | `api_search` | 10m | 10 r/s | `/eagle-search/`, `/demi-search/search`, `/demi-search/bulk-downloads` | 20 nodelay |
-| `analytics` | 5m | 20 r/s | `/analytics`, `/analytics/`, `/analytics/events`, `/api/analytics` | 30 nodelay |
+| `analytics` | 5m | 20 r/s | `/analytics`, `/analytics/`, `/analytics/events`, `/api/analytics`, `/api/usage/`, `/api/usage/events` | 30 nodelay |
 | `conn_per_ip` | 10m | — | whole server block, `limit_conn` | 50 concurrent |
 
 - Throttled requests get HTTP 429, not the nginx default 503.

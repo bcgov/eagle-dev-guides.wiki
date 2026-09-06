@@ -166,7 +166,9 @@ eagle-analytics has no local upstream. `/analytics` calls proxy to `API_LOCATION
 test or dev environment, in the default `env.js` — so they land on that environment's rproxy and
 follow its analytics split: `/analytics/events` and other `/analytics/` paths reach the eagle-analytics
 APIM gateway, and the bare `/analytics` single-event path the deployed browser plugins still use
-reaches penguin-analytics instead. See [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]
+reaches penguin-analytics instead. The browser-facing prefix for the eagle-analytics API is
+`/api/usage/` — rproxy rewrites it to `/analytics/` on the upstream — because ad blockers block any
+path containing the string `analytics`. See [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]
 for the two upstreams and [[Analytics Architecture|Analytics-Architecture]] for what eagle-analytics
 does with the traffic.
 

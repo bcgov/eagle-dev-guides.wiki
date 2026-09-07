@@ -68,6 +68,11 @@ Full schema, endpoints and limits: [eagle-analytics
   Anonymous events, such as a public document download, carry no user id.
 - Retention: 400 days for raw events (`EagleEvents_CL`), 730 days for the daily rollup
   (`EagleEventsDaily_CL`), 2556 days (seven years) for audit rows (`EagleAudit_CL`).
+- eagle-public sends the typed search term with the `Search Executed` event, stored as
+  `Detail.search_term`. It is kept as typed so staff can see what visitors search for. The public
+  search box takes no login and no personal fields, so the term is not linked to a person, and the
+  session id stays per tab and is never reused. Search terms follow the same 400 day raw and 730 day
+  daily retention as other events.
 
 ## Configuration
 

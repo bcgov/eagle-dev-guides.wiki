@@ -64,16 +64,13 @@ Full schema, endpoints and limits: [eagle-analytics
 
 ## Configuration
 
-eagle-public and eagle-admin read four keys from `/api/config`, backed by the single
+eagle-public and eagle-admin read one key from `/api/config`, backed by the single
 `_schemaName: 'Config'` document in eagle-api's MongoDB — see [[Configuration
 Management|Configuration-Management]].
 
 | Key | Effect |
 |---|---|
-| `ANALYTICS_API_URL` | Base path the client posts events to; `/analytics` |
-| `ANALYTICS_ENHANCED_TRACKING` | Sends full browser context (screen, device, timezone) instead of path and title only |
-| `ANALYTICS_TRAFFIC_TRACKING` | Adds UTM parameters, referrer and derived traffic channel to `Page Viewed` |
-| `ANALYTICS_DEBUG` | Logs outgoing events to the browser console |
+| `EAGLE_ANALYTICS_URL` | Base path the client posts events to; `/api/usage` |
 
 eagle-api, which posts its own events and audit rows through the analytics APIM gateway rather than
 through rproxy, takes three settings from its own environment rather than from Mongo:
@@ -105,21 +102,16 @@ EagleAudit_CL
 Endpoint and auth reference: [eagle-analytics
 `README.md`](https://github.com/digitalspace/eagle-analytics/blob/main/README.md).
 
-## Migration status
+## Retired: penguin-analytics
 
-eagle-analytics is built and not yet deployed to any environment (checked 2026-09-06). It replaces
-[penguin-analytics](https://github.com/digitalspace/penguin-analytics) for eagle-public, eagle-admin,
-eagle-api and eagle-demi. Cutover happens one app at a time by changing `ANALYTICS_API_URL` in eagle-api's
-`Config` document, after a week of dual-write on test to compare event counts. Full steps: [eagle-analytics
-`docs/MIGRATION.md`](https://github.com/digitalspace/eagle-analytics/blob/main/docs/MIGRATION.md).
+eagle-analytics replaces penguin-analytics (an Express API on TimescaleDB with Metabase for
+dashboards) for eagle-public, eagle-admin, eagle-api and eagle-demi. penguin-analytics is
+uninstalled from `6cdc9e-dev`, `6cdc9e-test` and `6cdc9e-prod`, along with the standalone `metabase`
+Helm release in `6cdc9e-prod`. Final `pg_dump` files sit on the ops box under
+`/root/backups/penguin/`.
 
-epic-engage and the GC Notify webhook stay on penguin-analytics; nobody has decided to move them.
-
-### Previous system
-
-penguin-analytics is an Express API on TimescaleDB with Metabase for dashboards, running on
-OpenShift. It still serves epic-engage and the GC Notify webhook. Its own docs are in the
-[penguin-analytics wiki](https://github.com/digitalspace/penguin-analytics/wiki).
+epic-engage keeps its own copy of penguin-analytics in `c72cba-*`, including the GC Notify webhook.
+That copy belongs to the Engage team and is out of scope here.
 
 ## Related pages
 

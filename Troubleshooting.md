@@ -181,9 +181,8 @@ readinessProbe:
 ### Backup CronJob times out connecting to MongoDB
 
 `dial tcp <ip>:27017: i/o timeout`. The deny-by-default NetworkPolicy blocks pod-to-pod traffic;
-`eagle-epic-allow-services-to-database` admits only `role: api-eagle-epic`,
-`role: metabase-eagle-epic`, `role: backup`, and `role: database-mongo-migration`. The backup pod is
-missing its label.
+`eagle-epic-allow-services-to-database` admits only `role: api-eagle-epic`, `role: backup`, and
+`role: database-mongo-migration`. The backup pod is missing its label.
 
 ```yaml
 # mongodb-backup-cronjob.yaml
@@ -201,63 +200,13 @@ oc get cronjob eagle-api-mongodb-backup -n 6cdc9e-{env} \
   -o jsonpath='{.spec.jobTemplate.spec.template.metadata.labels}'
 ```
 
-## Penguin Analytics
+## Retired services
 
-penguin-analytics serves epic-engage and the GC Notify webhook in every environment, the legacy
-single-event ingest from the deployed eagle-public and eagle-admin plugins in every environment
-during the migration, and — in prod only — every other analytics call, until prod cuts over.
-eagle-public, eagle-admin and eagle-api events reach eagle-analytics in dev and test; eagle-demi
-audit rows go straight to the Direct data collection rule in every environment — see [[Analytics
-Architecture|Analytics-Architecture]].
-
-### Metabase CrashLoopBackOff, database connection refused
-
-Metabase logs show `Connection to penguin-analytics-database:5432 refused`. The usual cause is a
-full database volume.
-
-```bash
-oc logs deploy/penguin-analytics-database -n 6cdc9e-{env} --previous 2>&1 | tail -20
-# look for: PANIC: could not create file … No space left on device
-oc exec deploy/penguin-analytics-database -n 6cdc9e-{env} -- df -h /home/postgres/pgdata
-```
-
-`netapp-block-standard` supports live expansion. Expand, restart the database, then restart
-Metabase:
-
-```bash
-oc patch pvc penguin-analytics-database-pvc -n 6cdc9e-{env} \
-  -p '{"spec":{"resources":{"requests":{"storage":"20Gi"}}}}'
-oc delete pod -n 6cdc9e-{env} -l app.kubernetes.io/name=penguin-analytics-database
-oc delete pod -n 6cdc9e-{env} -l app.kubernetes.io/name=penguin-analytics-metabase
-```
-
-Update `helm/penguin-analytics/clusters/eagle.yaml` to the new size so the next Helm deploy does not
-revert it. Then check that TimescaleDB compression is enabled, which is what keeps the volume from
-filling again — see [[Analytics Architecture|Analytics-Architecture]].
-
-### GeoIP initContainer CrashLoopBackOff
-
-`penguin-analytics-api` pods stick at `Init:CrashLoopBackOff` and the download-geoip container logs
-`tar: invalid magic`. The MaxMind credentials in the OpenShift Secret are empty; they live in GitHub
-Secrets and are synced by a workflow.
-
-```bash
-oc get secret penguin-analytics-geoip-secrets -n 6cdc9e-{env} \
-  -o jsonpath='{.data.MAXMIND_ACCOUNT_ID}' | base64 -d | wc -c   # 0 means missing
-
-gh workflow run "Update GeoIP Databases" --repo digitalspace/penguin-analytics -f environment=test
-```
-
-### password authentication failed for user "analytics_user"
-
-A Helm upgrade rotated the Secret but the running database still has the old password.
-
-```bash
-DB_PASS=$(oc exec -n 6cdc9e-{env} deploy/penguin-analytics-database -- sh -c 'echo $POSTGRES_PASSWORD')
-oc patch secret penguin-analytics-secrets -n 6cdc9e-{env} --type=json \
-  -p="[{\"op\":\"replace\",\"path\":\"/data/POSTGRES_PASSWORD\",\"value\":\"$(echo -n $DB_PASS | base64)\"}]"
-oc rollout restart deployment/penguin-analytics-api -n 6cdc9e-{env}
-```
+penguin-analytics and the standalone `metabase` Helm release are uninstalled from
+`6cdc9e-dev`, `6cdc9e-test` and `6cdc9e-prod`. eagle-analytics replaces both — see [[Analytics
+Architecture|Analytics-Architecture]]. Final `pg_dump` files for penguin's database and Metabase's
+own Postgres sit on the ops box under `/root/backups/penguin/`. epic-engage keeps its own copy of
+penguin-analytics, including the GC Notify webhook; that copy belongs to the Engage team.
 
 ## Frontends
 

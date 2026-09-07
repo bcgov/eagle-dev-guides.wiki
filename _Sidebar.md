@@ -52,7 +52,7 @@
 * [eagle-search](https://github.com/digitalspace/eagle-search)
 * [eagle-demi](https://github.com/digitalspace/eagle-demi)
 * [eagle-edge](https://github.com/digitalspace/eagle-edge)
-* [penguin-analytics](https://github.com/bcgov/penguin-analytics)
+* [eagle-analytics](https://github.com/digitalspace/eagle-analytics)
 * [eao-nginx](https://github.com/bcgov/eao-nginx)
 
 ---

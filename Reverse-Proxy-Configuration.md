@@ -16,8 +16,7 @@ graph LR
     N -->|/| EP["eagle-public<br/>(dev) / Front Door (test, prod)"]
     N -->|/admin/| EA[eagle-admin]
     N -->|/api| API[eagle-api]
-    N -->|"/analytics (exact), /api/analytics"| PL["penguin-analytics<br/>(legacy single-event ingest)"]
-    N -->|/analytics/| PA["dev, test: demi-apim-&lt;env&gt; (eagle-analytics)<br/>prod: penguin-analytics"]
+    N -->|/analytics/| PA["demi-apim-&lt;env&gt; (eagle-analytics)"]
     N -->|/eagle-search/| ES[localhost:9999 sentinel, 502]
     N -->|/demi-search/search| DM[demi-api on Azure]
     N -->|/demi-search/bulk-downloads| DM
@@ -33,9 +32,9 @@ graph LR
 | `/api/config` | exact | `NGINX__EPIC__PROXY__API` | Cached, and serves stale on a backend error |
 | `/api/v2/projects`, `/api/v2/projects/<id>` | exact, regex | `NGINX__EPIC__PROXY__API` | Cached; cache bypassed when an `Authorization` header is present |
 | `/api` | prefix | `NGINX__EPIC__PROXY__API` | Everything else on the API |
-| `/api/analytics` | exact | — | Compatibility path for clients holding a stale `env.js`. Internal rewrite to `/analytics`, so it lands on `ANALYTICS_LEGACY` below |
-| `= /analytics` | exact | `NGINX__EPIC__PROXY__ANALYTICS_LEGACY` | Single-event ingest the deployed eagle-public and eagle-admin plugins POST to. Penguin in every environment. Removed once penguin retires |
-| `^~ /analytics/` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | eagle-analytics API (`/events` ingest, `/query`, `/dashboards`). `demi-apim-<env>` in dev and test; still penguin in prod, where the one live path is `/analytics/webhook/gcnotify` |
+| `/api/analytics` | exact | — | Compatibility path for clients holding a stale `env.js`. Internal rewrite to `/analytics` |
+| `= /analytics` | exact | — | Returns 410. Cached old bundles may still POST here |
+| `^~ /analytics/` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | eagle-analytics API (`/events` ingest, `/query`, `/dashboards`). `demi-apim-<env>` in every environment |
 | `^~ /analytics/events` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | Same upstream as `/analytics/`, but strips `Authorization` — anonymous event ingest needs no identity |
 | `^~ /api/usage/` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | Browser-facing prefix for the eagle-analytics API. Rewritten to `/analytics/` on the upstream. Ad blockers block any path containing the string `analytics`, so browser clients call this prefix instead of `/analytics/` directly. The bare path `/api/usage` (no trailing slash) does not match and falls through to `/api` below, landing on eagle-api |
 | `^~ /api/usage/events` | prefix | `NGINX__EPIC__PROXY__ANALYTICS` | Same upstream as `/api/usage/`, rewritten to `/analytics/events`. Strips `Authorization`, same as `/analytics/events` |
@@ -56,8 +55,7 @@ A second `server` block redirects `ajax.projects.eao.gov.bc.ca` to a fixed path 
 |---|---|---|---|
 | `ROOT` | `http://eagle-public:8080` | Front Door `eagle-public-test-…a02.azurefd.net` | Front Door `eagle-public-prod-…a01.azurefd.net` |
 | `API`, `ADMIN`, `EGUIDE` | in-cluster Services | in-cluster Services | in-cluster Services |
-| `ANALYTICS` | `https://demi-apim-test.azure-api.net` (dev shares the test estate) | `https://demi-apim-test.azure-api.net` | `http://penguin-analytics-api:3000` until prod cuts over |
-| `ANALYTICS_LEGACY` | `http://penguin-analytics-api:3000` | `http://penguin-analytics-api:3000` | `http://penguin-analytics-api:3000` |
+| `ANALYTICS` | `https://demi-apim-test.azure-api.net` (dev shares the test estate) | `https://demi-apim-test.azure-api.net` | `https://demi-apim-prod.azure-api.net` |
 | `SEARCH` | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel |
 | `DEMI` | `http://localhost:9999` sentinel | `https://demi-apim-test.azure-api.net` | `https://demi-apim-prod.azure-api.net` |
 
@@ -98,7 +96,6 @@ nginx:
       api: "http://eagle-api:3000"
       admin: "http://eagle-admin:8080"
       analytics: "https://demi-apim-test.azure-api.net"
-      analyticsLegacy: "http://penguin-analytics-api:3000"
 
 httpBasic:
   enabled: true

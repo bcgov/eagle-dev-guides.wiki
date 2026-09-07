@@ -9,9 +9,11 @@ Every product reports to one Application Insights component per environment:
 - `eagle-insights-test` — resource group `c4b0a8-test-rg`, subscription `c4b0a8-test`
 - `eagle-insights-prod` — resource group `rg-eagle-public-prod`, subscription `c4b0a8-prod`
 
-Both are backed by a Log Analytics workspace `eagle-logs-<env>`, region `canadacentral`, 30-day
-retention, daily ingestion cap 0.15 GB (test) / 0.25 GB (prod). Defined in the eagle-edge repo,
-`azure/modules/observability.bicep`.
+Both are backed by a Log Analytics workspace, region `canadacentral`, 30-day retention, daily
+ingestion cap 0.15 GB (test) / 0.25 GB (prod). The workspace is `eagle-logs-test` in test, defined in
+the eagle-edge repo, `azure/modules/observability.bicep`. In prod it is `eagle-public-logs-prod`, not
+`eagle-logs-prod` — see the `eagleLogsWorkspaceId` parameter and its comment in the eagle-analytics
+repo, `azure/main.prod.bicepparam`.
 
 `eagle-public`, `eagle-admin`, `eagle-demi-frontend` and `eagle-demi-admin` all report here.
 `eagle-api` is not connected. Products are told apart by the `AppRoleName` column.
@@ -21,7 +23,8 @@ retention, daily ingestion cap 0.15 GB (test) / 0.25 GB (prod). Defined in the e
 
 ## Read errors for a product
 
-1. Open the Log Analytics workspace `eagle-logs-<env>` in the Azure portal, or run queries with:
+1. Open the environment's Log Analytics workspace (`eagle-logs-test` or `eagle-public-logs-prod`,
+   see above) in the Azure portal, or run queries with:
    ```bash
    az monitor log-analytics query -w <workspace customer id> --analytics-query "<kql>"
    ```

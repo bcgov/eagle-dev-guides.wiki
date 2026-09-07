@@ -29,6 +29,13 @@ reaches that path through Azure Front Door; eagle-admin, which stays on OpenShif
 rproxy. Both land on `demi-apim-<env>`, which rate-limits ingest and forwards to the Function
 `analytics-api-fc-<env>`.
 
+Both eagle-public release lines vendor the client (see [[Eagle Public Release
+Lines|Eagle-Public-Release-Lines]] for what "line" means). The Angular `develop` line carries it from
+the branch `feat/develop-eagle-analytics`; the React `react` line carries it with the penguin-analytics
+dual-write removed. Both stay anonymous — neither calls the client's `identify()` — and both run with
+`enhancedTracking` on and `trafficTracking` off. Both read `EAGLE_ANALYTICS_URL` from `/api/config`
+(value `/api/usage` on every environment); rproxy rewrites that path to the gateway.
+
 eagle-api posts server-side events and staff audit rows through the same gateway, on two separate
 APIM APIs: an anonymous one for events, a keyed one for audit. Server rows carry no session id — they
 come from a pod handling a request, not a browser tab — and the user id, where one is attached, is
@@ -84,6 +91,11 @@ audit rows go dark.
 Staff query through the Analytics Explorer and Dashboards screens in eagle-demi-admin, which build a
 request from measure, dimension and filter pickers and never accept typed KQL. For anything the
 builder cannot express, query the workspace directly.
+
+The builder can optionally union in eagle-demi's own events, read cross-workspace from
+`DemiEventsHourly_CL`, not the raw `DemiEvents_CL`: the raw table is on the Auxiliary plan, which
+answers an interactive query with no rows, while the hourly rollup is on the Analytics plan and
+carries pre-summed events and users.
 
 ```kql
 EagleEvents_CL

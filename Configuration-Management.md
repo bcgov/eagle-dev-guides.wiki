@@ -33,7 +33,7 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 
 ## Keys served
 
-`GET /api/config` returns exactly these 19 keys, listed as `PUBLIC_KEYS` in
+`GET /api/config` returns exactly these 17 keys, listed as `PUBLIC_KEYS` in
 `eagle-api/api/controllers/config.js`.
 
 | Key | Type | Meaning |
@@ -49,10 +49,8 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 | `KEYCLOAK_URL` | string | Keycloak server URL |
 | `KEYCLOAK_REALM` | string | Keycloak realm, `eao-epic` |
 | `KEYCLOAK_ENABLED` | boolean | Enable authentication |
-| `ANALYTICS_API_URL` | string | Analytics endpoint, default `/analytics` |
-| `ANALYTICS_DEBUG` | boolean | Debug logging |
-| `ANALYTICS_ENHANCED_TRACKING` | boolean | Browser fingerprinting |
-| `ANALYTICS_TRAFFIC_TRACKING` | boolean | Page navigation tracking |
+| `ANALYTICS_API_URL` | string | Always empty string. Retirement shim: keeps the retired penguin-analytics client off in frontends whose `env.js` still bakes in `/analytics`. Goes away once eagle-public reaches v3.0.0 |
+| `EAGLE_ANALYTICS_URL` | string | eagle-analytics endpoint, `/api/usage` on deployed environments |
 | `SURVEY_URL` | string | External survey link |
 | `SHOW_SURVEY_BANNER` | boolean | Display the survey banner |
 | `APPINSIGHTS_CONNECTION_STRING` | string | Application Insights connection string, loaded by eagle-public and eagle-admin browser telemetry. Empty default turns telemetry off. See [[Error Logging|Error-Logging]] |

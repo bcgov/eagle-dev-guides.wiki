@@ -1,23 +1,36 @@
 # Eagle Search
 
-Search for `projects.eao.gov.bc.ca` is DEMI's: [digitalspace/eagle-demi wiki,
+Search and read for `projects.eao.gov.bc.ca` is DEMI's: [digitalspace/eagle-demi wiki,
 Search-and-Retrieval](https://github.com/digitalspace/eagle-demi/wiki/Search-and-Retrieval) covers
-how it works. The retired `eagle-search` repo and what remains of its Azure estate are on
+how it works, [ADR-011-Public-Read-Surface](https://github.com/digitalspace/eagle-demi/wiki/ADR-011-Public-Read-Surface)
+covers what DEMI exposes to eagle-public, and
+[Sync-Architecture](https://github.com/digitalspace/eagle-demi/wiki/Sync-Architecture) and
+[Search-Index-Reference](https://github.com/digitalspace/eagle-demi/wiki/Search-Index-Reference)
+cover the index. The retired `eagle-search` repo and what remains of its Azure estate are on
 [[Eagle Search Archive|Eagle-Search-Archive]].
+
+Reads go to DEMI. Writes — comment submit, attachment upload, CAC sign-up, gate password — always
+go to eagle-api; DEMI never takes a write from eagle-public.
 
 ## Which backend answers
 
-`SEARCH_API_PATH` in the Mongo `Config` document (`_schemaName: 'Config'`) decides. eagle-public
-reads it from `/api/config` and sends `Project`, `Document` and `DocumentChunk` searches to that
-base path; everything else goes to `/api`.
+Two keys in the Mongo `Config` document (`_schemaName: 'Config'`), read from `/api/config`, decide.
+
+| Key | Empty value means | Routes |
+|---|---|---|
+| `SEARCH_API_PATH` | fall back to eagle-api `/api/search` | every dataset in the table below |
+| `DEMI_PROJECTS_PATH` | eagle-public issues no request | DEMI project point read (phases, short URL, EA certificate) |
+
+Both empty is the kill switch: pure eagle-api mode, nothing leaves eagle-public for DEMI.
 
 | Environment | `SEARCH_API_PATH` | Who answers |
 |---|---|---|
 | prod | `/demi-search` | rproxy `location = /demi-search/search` proxies to `demi-api-prod`; demi-api reads `demi-cosmos-prod` |
 | test | `/demi-search` | rproxy `location = /demi-search/search` proxies to `demi-api-test.azurewebsites.net`; demi-api reads Cosmos |
-| dev | empty | eagle-api serves search from MongoDB |
+| dev | empty | eagle-api serves everything from MongoDB |
 
-Empty is the kill switch. Set it and search reverts to eagle-api with no deploy:
+Empty is the kill switch for search alone too. Set it and search reverts to eagle-api with no
+deploy:
 
 ```javascript
 db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '' } })             // kill switch: eagle-api Mongo
@@ -29,8 +42,47 @@ Run with the root user from the `eagle-api-mongodb` secret, auth database `admin
 Propagation is bounded by the `/api/config` cache and the browser's 60 s `max-age`, about 40 s to
 two minutes.
 
+## Datasets read through `/demi-search/search`
+
+On the `react` line (see [[Eagle Public Release Lines|Eagle-Public-Release-Lines]]), eagle-public
+sends these datasets to `SEARCH_API_PATH` instead of eagle-api:
+
+- Project
+- Document
+- DocumentChunk
+- List
+- Organization
+- RecentActivity, including the `top=true` home news list
+- ProjectNotification
+- CommentPeriod
+- Comment
+
+## Fallbacks with no eagle-api `/search` equivalent
+
+Two reads have no matching shape on the `/api/search` side, so eagle-public keeps a direct
+eagle-api call for them regardless of `SEARCH_API_PATH`:
+
+- Comments: `GET /api/public/comment?period=<id>`
+- Home page top news: `GET /api/public/recentActivity?top=true`
+
+## Document download
+
+eagle-public asks `/demi-search/bulk-downloads` for a presigned URL and navigates the browser to
+it directly; it never fetches the bytes itself, because the Content-Security-Policy has no blob
+host to hold them in-page. If that request fails, eagle-public falls back to eagle-api's
+`/api/document/:id/download`.
+
+## Query-shape gotchas
+
+- Filters are `and[key]=value`, not bare query params.
+- `top` and `docIds` are the exception: sent bare, not wrapped in `and[]`.
+- `pageSize` on a filtered search caps at 500.
+- A single-record read filters on `and[_id]=<id>`. A bare `_id=<id>` is silently ignored by
+  eagle-api's `/api/search`, so it only works against `/demi-search`.
+
 ## See also
 
 - [[Eagle Search Archive|Eagle-Search-Archive]] — the retired repo, what remains of its Azure estate
 - [[Eagle DEMI|Eagle-DEMI]] — where the search backend and chunk corpus live
 - [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] — the `/demi-search/search` block
+- [[Eagle Public Release Lines|Eagle-Public-Release-Lines]] — `develop` (Angular) vs `react` (next line)

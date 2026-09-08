@@ -21,6 +21,7 @@ graph LR
     N -->|/demi-search/search| DM[demi-api on Azure]
     N -->|/demi-search/bulk-downloads| DM
     N -->|"/demi-projects/{id}"| DM
+    N -->|/demi-search/config| DM
 ```
 
 ## Locations
@@ -43,6 +44,7 @@ graph LR
 | `/demi-search/bulk-downloads` | `^~` prefix | `NGINX__EPIC__PROXY__DEMI` | `/api/bulk-downloads` replaces the prefix; `GET .../<id>` polls a job. X-Forwarded-For passes through untouched so demi can read the client address (see demi wiki `Bulk-Download`) |
 | `/s/` | `^~` prefix | `NGINX__EPIC__PROXY__DEMI` | `/api/s/` replaces the prefix. Short links (see `Short-Links`) |
 | `/demi-projects/<id>` | regex | `NGINX__EPIC__PROXY__DEMI` | Rewritten to `/api/projects/<id>`. The regex admits a 24-character hex id and nothing else, and `limit_except GET` blocks other methods, so only the single-project read is published. eagle-public reads project phases from it |
+| `/demi-search/config` | exact | `NGINX__EPIC__PROXY__DEMI` | `/api/config/public` replaces the path. `proxy_cache`s 200s for 1 minute, serves stale on upstream error; strips `Authorization`. eagle-public's alternate config source — see [[Configuration Management|Configuration-Management]]. Dark until eagle-public's `CONFIG_PATH` is set to this path |
 | `/eguide` | prefix | `NGINX__EPIC__PROXY__EGUIDE` | `eagle-api:3000` |
 | `/nginx_status` | prefix | — | `stub_status`, allowed from `10.0.0.0/8` and localhost only |
 
@@ -139,7 +141,7 @@ Zones are declared at the top of `conf.d/server.conf.tmpl`, in the `http` contex
 | Zone | Size | Rate | Applied to | Burst |
 |------|------|------|------------|-------|
 | `api_general` | 10m | 30 r/s | `/api`, `/api/v2/projects*`; `/s/` and `/demi-projects/<id>` share the zone | 50 nodelay, 10 on the two demi paths |
-| `api_search` | 10m | 10 r/s | `/eagle-search/`, `/demi-search/search`, `/demi-search/bulk-downloads` | 20 nodelay |
+| `api_search` | 10m | 10 r/s | `/eagle-search/`, `/demi-search/search`, `/demi-search/bulk-downloads`, `/demi-search/config` | 20 nodelay |
 | `analytics` | 5m | 20 r/s | `/analytics`, `/analytics/`, `/analytics/events`, `/api/analytics`, `/api/usage/`, `/api/usage/events` | 30 nodelay |
 | `conn_per_ip` | 10m | — | whole server block, `limit_conn` | 50 concurrent |
 
@@ -149,7 +151,11 @@ Zones are declared at the top of `conf.d/server.conf.tmpl`, in the `http` contex
   does not pick up latency.
 - A 10m zone tracks roughly 80k client IPs.
 - `location = /api/config` sets no `limit_req` at all. A throttled config fetch fails
-  eagle-admin's boot.
+  eagle-admin's boot. `location = /demi-search/config` does carry `limit_req`: eagle-public falls
+  back to `/api/config` on any non-2xx, so a throttled request there is survivable.
+- `location = /demi-search/config` uses `proxy_connect_timeout 1s` and `proxy_send_timeout`/
+  `proxy_read_timeout 3s`, tighter than the other `/demi-search` locations, so nginx gives up before
+  the browser's 5 s fetch timeout does.
 
 ## Operations
 

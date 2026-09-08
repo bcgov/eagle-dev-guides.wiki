@@ -68,6 +68,41 @@ Three keys are deliberately absent from the model and are never served:
 | `KEYCLOAK_CLIENT_ID` | eagle-admin keeps its own from `env.js`; eagle-public has no Keycloak |
 | `ENGAGE_API_URL` | No consumer in either frontend |
 
+## Public config via DEMI (eagle-public react line)
+
+eagle-public's react line (see [[Eagle Public Release Lines|Eagle-Public-Release-Lines]]) can read
+its config from DEMI instead of eagle-api. `env.js`'s `CONFIG_PATH` selects the source: empty means
+`/api/config` as above; a path means DEMI's `/config/public` is tried first.
+
+```
+MongoDB `Config` document → eagle-api GET /api/config
+  → db:seed-public-config (devbox, dry-run default, --live to write)
+  → DEMI Cosmos `config` container, item `public`
+  → GET /config/public → rproxy /demi-search/config → eagle-public
+```
+
+Fetch order in `fetchRemoteConfig()` (`src/app/config/config.ts`):
+
+1. `CONFIG_PATH` set: one attempt, 5 s timeout. The body must carry `ENVIRONMENT` and a boolean
+   `ACCESS_GATE`, or it counts as a failure — a partial payload would leave `ACCESS_GATE` unset and
+   drop the access curtain.
+2. Missing, timed out, or partial: falls through to the `/api/config` retry loop unchanged (3
+   attempts, 5 s each).
+3. `CONFIG_PATH` empty: `/api/config` only, exactly as described above.
+
+DEMI's copy is seeded, not synced. eagle-api's Mongo `Config` document stays the source of truth.
+`npm run db:seed-public-config` in eagle-demi reads eagle-api's live `/api/config` and writes DEMI's
+copy of the allowlisted keys. **Editing the Mongo `Config` document leaves DEMI's copy stale until
+that script runs again.** See eagle-demi wiki `Seeding` for the command and `Eagle-DEMI` below for
+the endpoint.
+
+A missing or unseeded document answers `503` with `Cache-Control: no-store` rather than a default
+payload, so a hole in DEMI closes the access curtain instead of opening it. eagle-public's fallback
+to `/api/config` is what keeps the site booting through that 503.
+
+No deploy workflow sets `CONFIG_PATH`; `env.js` ships it empty in dev, test and prod, so every
+environment reads `/api/config` only.
+
 ## Access gate
 
 `ACCESS_GATE: true` makes eagle-admin and eagle-public render a password curtain instead of the
@@ -227,4 +262,4 @@ curl -sI https://<host>/admin/env.js   # no-store correct; max-age=31536000 mean
 - [[Local Development|Local-Development]] — running the frontends locally
 - [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] — how `/api/config` is proxied
 - [[Analytics Architecture|Analytics-Architecture]] — tracking and privacy
-- [[Eagle DEMI|Eagle-DEMI]] — DEMI's own config store
+- [[Eagle DEMI|Eagle-DEMI]] — DEMI's own config store and its `/config/public` endpoint

@@ -53,6 +53,11 @@ That one URL carries the `Project`, `Document` and `DocumentChunk` searches. eag
 everything else from eagle-api: the project record, participating Indigenous Nations, comment
 periods, recent activities, dropdown lists, and document downloads.
 
+`/config/public` serves a seeded copy of eagle-api's `/api/config`, reachable through rproxy at
+`/demi-search/config`. It answers `503` when the copy has not been seeded rather than a default
+payload. See [[Configuration Management|Configuration-Management]] for the fetch order and reseed
+rule, and the eagle-demi wiki `Seeding` page for the seed command.
+
 ## API
 
 `demi-api` mounts its router at both `/api` and `/`. Reads are open and filtered by ACL; every
@@ -62,6 +67,7 @@ mutation is gated.
 |----------|--------|--------|
 | `/api-docs`, `/health` | GET | Open |
 | `/config` | GET | Open |
+| `/config/public` | GET | Open |
 | `/search` | GET | ACL-filtered |
 | `/search/summary` | GET | Privileged |
 | `/projects`, `/projects/:id` | GET | ACL-filtered |

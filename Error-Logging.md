@@ -10,20 +10,20 @@ Every product reports to one Application Insights component per environment:
 - `eagle-insights-prod` — resource group `rg-eagle-public-prod`, subscription `c4b0a8-prod`
 
 Both are backed by a Log Analytics workspace, region `canadacentral`, 30-day retention, daily
-ingestion cap 0.15 GB (test) / 0.25 GB (prod). The workspace is `eagle-logs-test` in test, defined in
-the eagle-edge repo, `azure/modules/observability.bicep`. In prod it is `eagle-public-logs-prod`, not
-`eagle-logs-prod` — see the `eagleLogsWorkspaceId` parameter and its comment in the eagle-analytics
-repo, `azure/main.prod.bicepparam`.
+ingestion cap 0.15 GB (test) / 0.25 GB (prod). The workspace is `eagle-logs-test` in test and
+`eagle-logs-prod` in prod, both defined in the eagle-edge repo, `azure/modules/observability.bicep`.
 
-`eagle-public`, `eagle-admin`, `eagle-demi-frontend` and `eagle-demi-admin` all report here.
-`eagle-api` is not connected. Products are told apart by the `AppRoleName` column.
+`eagle-public`, `eagle-admin`, `eagle-demi-frontend` and `eagle-demi-admin` all report here, on both
+environments. `eagle-api` reports here too, on test and prod, via OpenTelemetry (secret
+`eagle-api-appinsights`); it is not connected on dev. Products are told apart by the `AppRoleName`
+column.
 
 `eagle-demi` (the API) and `eagle-notify` report to their own components, `demi-insights-<env>` and
 `notify-insights-<env>`, not this one.
 
 ## Read errors for a product
 
-1. Open the environment's Log Analytics workspace (`eagle-logs-test` or `eagle-public-logs-prod`,
+1. Open the environment's Log Analytics workspace (`eagle-logs-test` or `eagle-logs-prod`,
    see above) in the Azure portal, or run queries with:
    ```bash
    az monitor log-analytics query -w <workspace customer id> --analytics-query "<kql>"

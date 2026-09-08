@@ -53,10 +53,12 @@ That one URL carries the `Project`, `Document` and `DocumentChunk` searches. eag
 everything else from eagle-api: the project record, participating Indigenous Nations, comment
 periods, recent activities, dropdown lists, and document downloads.
 
-`/config/public` serves a seeded copy of eagle-api's `/api/config`, reachable through rproxy at
-`/demi-search/config`. It answers `503` when the copy has not been seeded rather than a default
-payload. See [[Configuration Management|Configuration-Management]] for the fetch order and reseed
-rule, and the eagle-demi wiki `Seeding` page for the seed command.
+`/config/public` serves DEMI's live mirror of eagle-api's `/api/config`, reachable through rproxy at
+`/demi-search/config`. eagle-api keeps it current with `PUT /eagle/config/public`, fired whenever a
+read of `/api/config` sees the served payload change. It answers `503` when the document has not
+been seeded rather than a default payload. See [[Configuration Management|Configuration-Management]]
+for the fetch order and push mechanism, and the eagle-demi wiki `Seeding` page for the bootstrap
+command.
 
 ## API
 
@@ -81,6 +83,7 @@ mutation is gated.
 | `/boundaries`, `/boundaries/:id` | GET | ACL-filtered |
 | `/boundaries`, `/boundaries/:id` | POST, PUT, DELETE | Write |
 | `/eagle/projects/:eagleId`, `/eagle/documents/:eagleId` | PUT | Write |
+| `/eagle/config/public` | PUT | Write |
 | `/db/stats`, `/admin/index-progress` | GET | Privileged |
 | `/admin/sync/wildfires` | POST | Write |
 | `/admin/api-keys`, `/admin/api-keys/:id` | GET, POST, DELETE | Write |

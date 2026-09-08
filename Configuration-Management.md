@@ -76,7 +76,7 @@ its config from DEMI instead of eagle-api. `env.js`'s `CONFIG_PATH` selects the 
 
 ```
 MongoDB `Config` document → eagle-api GET /api/config
-  → db:seed-public-config (devbox, dry-run default, --live to write)
+  → PUT /eagle/config/public (eagle-api mirrors on change)
   → DEMI Cosmos `config` container, item `public`
   → GET /config/public → rproxy /demi-search/config → eagle-public
 ```
@@ -90,11 +90,19 @@ Fetch order in `fetchRemoteConfig()` (`src/app/config/config.ts`):
    attempts, 5 s each).
 3. `CONFIG_PATH` empty: `/api/config` only, exactly as described above.
 
-DEMI's copy is seeded, not synced. eagle-api's Mongo `Config` document stays the source of truth.
-`npm run db:seed-public-config` in eagle-demi reads eagle-api's live `/api/config` and writes DEMI's
-copy of the allowlisted keys. **Editing the Mongo `Config` document leaves DEMI's copy stale until
-that script runs again.** See eagle-demi wiki `Seeding` for the command and `Eagle-DEMI` below for
-the endpoint.
+DEMI's copy follows eagle-api automatically. `GET /api/config` has no write controller of its own —
+a hand edit in Mongo is the only way the document changes — so the mirror hangs off that read path:
+each pod compares the payload it just served against the last one it pushed, and on a change (or on
+the first read after the pod starts) it calls `PUT /eagle/config/public` with the new payload. The
+push is fire-and-forget; the request that triggered it does not wait on DEMI. A push that DEMI
+rejects is retried on a later read, after the pod backs off for 60 s. The mirror is dark — no
+attempt, no error — when `DEMI_API_BASE` or `DEMI_APIM_KEY` is unset.
+
+Editing the Mongo `Config` document needs no follow-up step: the next `GET /api/config` (from a
+frontend, a health check, or `curl`) carries the change to DEMI. `npm run db:seed-public-config` in
+eagle-demi still exists, for bootstrapping the document before the first push and for forcing it
+back to eagle-api's live payload. See eagle-demi wiki `Seeding` for the command and `Eagle-DEMI`
+below for the endpoint.
 
 A missing or unseeded document answers `503` with `Cache-Control: no-store` rather than a default
 payload, so a hole in DEMI closes the access curtain instead of opening it. eagle-public's fallback

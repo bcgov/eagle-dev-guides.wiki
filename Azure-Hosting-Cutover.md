@@ -59,7 +59,12 @@ resolves at rproxy without touching this route. It carries its own rule set, `ru
 the site's rule set — that one's SPA fallback would rewrite an extensionless `/api/config` to
 `/index.html`.
 
-Health probe on `og-eagle-backend`: `GET /api/config`, every 120s.
+Health probe on `og-eagle-backend`: `GET /healthz` over HTTPS, every 120s. eao-nginx (v2.7.38 and
+later) answers `/healthz` itself with `200 ok` and does not log it; the request never reaches
+eagle-api or Mongo, so origin health never depends on eagle-api or any upstream. eao-nginx prod must
+be at v2.7.38 or later before the eagle-edge prod deploy that carries this probe path takes effect
+(eagle-edge PR #30).
+
 Origin response timeout is 240s, profile-wide (Front Door's maximum) — nginx allows 120s on `/api`,
 so a shorter profile value would 504 a slow aggregation before nginx would.
 

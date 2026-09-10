@@ -36,6 +36,12 @@ dual-write removed. Both stay anonymous — neither calls the client's `identify
 `enhancedTracking` on and `trafficTracking` off. Both read `EAGLE_ANALYTICS_URL` from `/api/config`
 (value `/api/usage` on every environment); rproxy rewrites that path to the gateway.
 
+The Function checks the request's `Origin` header against `ALLOWED_ORIGINS` (bicep param
+`allowedOrigins`, set in `azure/main.test.bicepparam`) and returns 403 for a host not on the list.
+Every frontend host that posts events, including the eagle-public `react` line's Azure site, must be
+added there, and the infra redeployed by hand with `scripts/deploy-infra.sh test` before that host's
+events are accepted.
+
 eagle-api posts server-side events and staff audit rows through the same gateway, on two separate
 APIM APIs: an anonymous one for events, a keyed one for audit. Server rows carry no session id — they
 come from a pod handling a request, not a browser tab — and the user id, where one is attached, is

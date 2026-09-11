@@ -45,6 +45,7 @@ See [[Architecture Overview|Architecture-Overview]] for the full diagram, includ
 - [[Azure Hosting|Azure-Hosting-Cutover]] - eagle-public on Front Door
 - [[Error Logging|Error-Logging]] - Application Insights, connecting a product, querying errors
 - [[Eagle Search Archive|Eagle-Search-Archive]] - Frozen eagle-search estate and rollback
+- [[Secrets Management|Secrets-Management]] - Key Vault, secret-sync, adding and rotating a secret
 
 ### Architecture
 - [[Architecture Overview|Architecture-Overview]] - Components and request flow

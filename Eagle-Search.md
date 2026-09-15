@@ -72,6 +72,40 @@ it directly; it never fetches the bytes itself, because the Content-Security-Pol
 host to hold them in-page. If that request fails, eagle-public falls back to eagle-api's
 `/api/document/:id/download`.
 
+## Unified search page (react line)
+
+On the react line (see [[Eagle Public Release Lines|Eagle-Public-Release-Lines]]), one `/search`
+page in eagle-public covers all four record types, chosen by a `record` query param: `projects`,
+`documents`, `activities`, `notifications` (default `projects`).
+
+Common params: `keywords`, `sortBy`, `currentPage`, `pageSize`, `cols` (hidden columns, comma
+list). Documents also take `scope` (`names` or `inside`; `inside` searches document contents and
+is gated by the `CONTENT_SEARCH` config flag). Every active filter is sent as `and[<id>]` on
+`/demi-search/search`, one query param per filter id, using the same wire ids as the rest of this
+page.
+
+The header Search link points at `/search`.
+
+Old addresses redirect client-side, keywords and paging carried over:
+
+| Old address | Redirects to |
+|---|---|
+| `/projects-list` | `/search?record=projects` |
+| `/search` (bare, or with document filters) | `/search?record=documents` |
+| `/search/content` | `/search?record=documents&scope=inside` |
+| `/news` | `/search?record=activities` |
+| `/project-notifications` | `/search?record=notifications` |
+| `#/<any of the above>` | the path without `#`, then the row above |
+
+`/search-help` is unchanged.
+
+Tab counts come from DEMI `GET /search/counts`. An environment where that route 404s falls back to
+four `pageSize=1` reads, one per record type. A `null` count hides that pill's badge; the
+notifications count is `null` when DEMI's `SEARCH_INDEX_PROJECT_NOTIFICATIONS` is unset.
+
+The old per-type page components, their table configs and the `TableList` shell are retired.
+`TableTemplate` still renders the comments table and the project-notification documents table.
+
 ## Query-shape gotchas
 
 - Filters are `and[key]=value`, not bare query params.

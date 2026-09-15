@@ -6,8 +6,10 @@ Full-text search of document contents, the text inside PDFs, not just titles and
 Backends by environment are on [[Eagle Search|Eagle-Search]]: prod serves `DocumentChunk` from the
 `eagle-chunks` index on `demi-search-prod`; test from demi-api over Cosmos.
 
-The UI is the `search/content` route in eagle-public, on `develop`. Prod `v2.7.28` does not ship
-it, so nothing in prod queries the dataset yet.
+The UI is the `search/content` route in eagle-public on `develop`; prod `v2.7.28` does not ship
+it, so nothing in prod queries the dataset yet. On the `react` line the same search is a scope of
+the documents tab on the unified search page, `/search?record=documents&scope=inside`, still
+behind the `CONTENT_SEARCH` flag; see [[Eagle Search|Eagle-Search]].
 
 ## Where the text comes from
 

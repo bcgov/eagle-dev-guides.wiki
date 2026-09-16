@@ -13,6 +13,7 @@
 * [[Eagle Search Archive|Eagle-Search-Archive]]
 * [[Azure Migration Strategy|Azure-Migration-Strategy]]
 * [[Azure Hosting|Azure-Hosting-Cutover]]
+* [[Front Door Per-App Split|Front-Door-Per-App-Split]]
 * [[Error Logging|Error-Logging]]
 * [[Secrets Management|Secrets-Management]]
 

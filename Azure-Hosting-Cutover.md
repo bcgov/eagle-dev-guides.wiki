@@ -1,15 +1,24 @@
 # Azure hosting — eagle-public
 
-Reference page for the Azure Front Door edge, repo `digitalspace/eagle-edge`. `projects.eao.gov.bc.ca`
-serves the eagle-public Angular bundle from Front Door. rproxy (eao-nginx) stays in front, so
-`/api`, `/api/config`, `/admin/`, `/analytics` and `/eagle-search/` keep their in-cluster upstreams
-and stay same-origin. The public hostname resolves to the OpenShift router, not to Front Door;
-`route/prod-external` terminates TLS with its own certificate. Test is the same shape, fronting
-`test.projects.eao.gov.bc.ca` and also hosting DEMI's frontend endpoints on the same profile.
+Reference page for the Azure Front Door edge, repo `digitalspace/eagle-edge`. Both estates serve the
+eagle-public Angular bundle from Front Door. The two estates differ in how the API, admin and DEMI
+traffic reaches its backend:
+
+- **Test** (`test.projects.eao.gov.bc.ca`, profile `eagle-edge-test`): Front Door holds a separate
+  origin group per app and talks to eagle-api, eagle-admin and DEMI directly. rproxy is not in the
+  path for app traffic.
+- **Prod** (`projects.eao.gov.bc.ca`, profile `eagle-edge-prod`): rproxy (eao-nginx) still sits in
+  front. `/api`, `/api/config`, `/admin/`, `/analytics` and `/eagle-search/` reach their in-cluster
+  upstreams through it. The public hostname resolves to the OpenShift router, not to Front Door;
+  `route/prod-external` terminates TLS with its own certificate.
+
+Test also hosts DEMI's frontend and admin endpoints on the same profile.
 
 Not the same thing as the search backend move; see [[Eagle Search|Eagle-Search]] for that.
 
 ## Request path
+
+Prod:
 
 ```
 browser → router → route/prod-external → rproxy → location / → https://eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net
@@ -17,6 +26,18 @@ browser → router → route/prod-external → rproxy → location / → https:/
 ```
 
 `www.projects.eao.gov.bc.ca` has its own certificate-bearing Route to rproxy and behaves the same.
+
+Test:
+
+```
+browser → Front Door (eagle-edge-test) → route eagle-api  → eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca
+                                        → route admin      → eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca
+                                        → route demi/demi-cached, usage, analytics → demi-apim-test.azure-api.net
+                                        → route default    → storage static website (eagle-public bundle)
+```
+
+`eagle-test.apps.silver.devops.gov.bc.ca`, the OpenShift host that used to front test app traffic
+through rproxy, is not in this path. See [[Front Door per-app split|Front-Door-Per-App-Split]].
 
 ## Two profiles
 
@@ -30,7 +51,7 @@ One Bicep template, `azure/main.bicep`, deploys a differently-shaped profile per
 | eagle-public endpoint | `eagle-public-test-dbg8ghh8gjd0bscx.a02.azurefd.net` | `eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net` |
 | Storage (`$web`) | `eaglepubtestvymaysch2agd` | `eaglepubprodrhj3zycszo6j` (`.z9.web.core.windows.net`) |
 | Also on this profile | DEMI frontend + DEMI admin endpoints (own storage, own CSP) | nothing else |
-| Backend pass-through origin | `eagle-test.apps.silver.devops.gov.bc.ca` | `epic-6cdc9e-prod.apps.silver.devops.gov.bc.ca` |
+| Backend origin | per-app: `eagle-api-6cdc9e-test...`, `eagle-admin-6cdc9e-test...`, `demi-apim-test.azure-api.net` — see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] | pass-through: `epic-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (rproxy's Route) |
 | Custom domains | `test.projects.eao.gov.bc.ca`, `www.test.projects.eao.gov.bc.ca` | `projects.eao.gov.bc.ca`, `www.projects.eao.gov.bc.ca` |
 | WAF / security policy | `eagleedgetestwaf` / `sp-test` | `eagleedgeprodwaf` / `sp-prod` |
 | Shared identity, Log Analytics, App Insights | `eagle-search-identity-test`, `eagle-search-logs-test`, `eagle-search-insights-test` (misnamed, shared with demi-api and eagle-search-api — never rename) | none (another subscription); prod's own Log Analytics/App Insights pair belongs to the availability test |
@@ -41,11 +62,12 @@ older docs. Read them from the `edgeEndpointHostNames` deployment output or `epi
 never compose one. A wrong zone code still resolves through that zone's wildcard and returns 404 for
 every page while `/nginx_status` and the readiness probe stay green.
 
-## Origin groups and routes
+## Prod: `og-eagle-backend` / `api-passthrough`
+
+Prod still routes app traffic through rproxy. One origin group, one route:
 
 | Origin group | Route | Pattern | Origin |
 |---|---|---|---|
-| `og-eagle-public` | `default` | `/*` | Storage static website |
 | `og-eagle-backend` | `api-passthrough` | `/api`, `/api/*`, `/analytics`, `/analytics/*`, `/admin`, `/admin/*`, `/eguide`, `/eguide/*`, `/demi-search/search`, `/demi-search/bulk-downloads`, `/demi-search/bulk-downloads/*`, `/demi-projects/*`, `/s/*` | The OpenShift Route above (rproxy's Service) |
 
 A pattern is claimed only where rproxy has a matching location: `/demi-search/search`,
@@ -54,7 +76,7 @@ prefix. A path Front Door claims but rproxy does not serve loops rproxy → Fron
 to itself.
 
 The `api-passthrough` route exists for requests that reach the Front Door endpoint directly rather
-than through rproxy: rproxy is in front of Front Door today, so live traffic for these paths still
+than through rproxy: rproxy is in front of Front Door on prod, so live traffic for these paths still
 resolves at rproxy without touching this route. It carries its own rule set, `rulesbackend`, never
 the site's rule set — that one's SPA fallback would rewrite an extensionless `/api/config` to
 `/index.html`.
@@ -68,7 +90,7 @@ be at v2.7.38 or later before the eagle-edge prod deploy that carries this probe
 Origin response timeout is 240s, profile-wide (Front Door's maximum) — nginx allows 120s on `/api`,
 so a shorter profile value would 504 a slow aggregation before nginx would.
 
-## `rulesbackend` rule set
+## `rulesbackend` rule set (prod)
 
 Runs in order, on the `api-passthrough` route only:
 
@@ -177,8 +199,13 @@ policy.
 
 ## Deploying the edge (Bicep)
 
-From `eagle-edge`: read `./scripts/deploy-infra.sh prod` (what-if) locally, then dispatch
-`Deploy edge` on the tag: `gh workflow run deploy.yaml --ref vX.Y.Z -R digitalspace/eagle-edge`. See [[Deployment Pipeline|Deployment-Pipeline]].
+A merge to `main` deploys test. Prod deploys only from a `v*` tag:
+`gh workflow run deploy.yaml --ref vX.Y.Z -R digitalspace/eagle-edge`. Read
+`./scripts/deploy-infra.sh prod` (what-if) locally first. See [[Deployment Pipeline|Deployment-Pipeline]].
+
+An incremental deploy never deletes a route or rule set that a param change stops declaring — it
+keeps holding the patterns the new routes claim. Delete it by hand first with
+`az afd route delete` / `az afd rule delete`, then deploy.
 
 - An ABAC condition on the `c4b0a8` management group Owner assignment denies
   `roleAssignments/write` for Owner, Contributor, User Access Administrator, RBAC Administrator and
@@ -189,7 +216,9 @@ From `eagle-edge`: read `./scripts/deploy-infra.sh prod` (what-if) locally, then
   `hostName` and `originHostHeader` "change" to an unevaluated `reference()` expression. What-if
   cannot resolve runtime `reference()`. The real value does not change.
 
-## The nginx side
+## The nginx side (prod)
+
+Applies to prod only; test's rproxy is scaled to 0, see § rproxy retirement (test).
 
 `eao-nginx/conf.d/server.conf.tmpl`, `location /`; `NGINX__EPIC__PROXY__ROOT` from
 `helm/rproxy/values-prod.yaml` `nginx.epic.proxy.root`.
@@ -251,13 +280,17 @@ monitoring is the detection.
 
 ## Rollback
 
-See [[Rollback Procedures|Rollback-Procedures]] § eao-nginx. Short form:
+Prod: see [[Rollback Procedures|Rollback-Procedures]] § eao-nginx. Short form:
 `oc set env deploy/rproxy NGINX__EPIC__PROXY__ROOT=http://eagle-public:8080 -n 6cdc9e-prod`, then
 revert `values-prod.yaml` on `master`. `deploy/eagle-public` stays at 3 replicas so the in-cluster
 Service keeps endpoints.
 
+Test: `oc scale deploy rproxy -n 6cdc9e-test --replicas=2` restores rproxy; see
+[[Front Door Per-App Split|Front-Door-Per-App-Split]] for reverting the edge routes.
+
 ## Related
 
+- [[Front Door Per-App Split|Front-Door-Per-App-Split]]
 - [[Azure Migration Strategy|Azure-Migration-Strategy]]
 - [[Reverse Proxy|Reverse-Proxy-Configuration]]
 - [[Deployment Pipeline|Deployment-Pipeline]]

@@ -17,21 +17,15 @@ Test has no single backend origin group. Front Door holds one origin group per a
 | `og-demi` | `demi`, `demi-cached` | `/demi-search/*`, `/demi-projects/*`, `/s/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept) | `demi-apim-test.azure-api.net` | none — APIM Consumption bills per call |
 | `og-analytics` | `usage`, `analytics` | `/api/usage/*`, `/api/analytics`, `/analytics`, `/analytics/*` | `demi-apim-test.azure-api.net` | — |
 
-The path rewrites rproxy used to do for these routes moved to Front Door rule sets: `rulesdemi`
-rewrites `/demi-search/search` to `/api/search`, `/demi-projects/<id>` to `/api/projects/<id>`, and
-`/s/` to `/api/s/`; `rulesusage` rewrites `/api/usage/` to `/analytics/` and `/api/analytics` to
-`/analytics`; `ruleseagleapi` still carries the `/api/v2/projects` to `/api/public/project` alias.
-
-Historical (until 2026-09-16): test used the same single `og-eagle-backend` / `api-passthrough`
-shape prod still uses (see [[Azure Hosting|Azure-Hosting-Cutover]]), pointed at
-`eagle-test.apps.silver.devops.gov.bc.ca`.
+Front Door rule sets carry the path rewrites for these routes: `rulesdemi` rewrites
+`/demi-search/search` to `/api/search`, `/demi-projects/<id>` to `/api/projects/<id>`, and `/s/` to
+`/api/s/`; `rulesusage` rewrites `/api/usage/` to `/analytics/` and `/api/analytics` to `/analytics`;
+`ruleseagleapi` carries the `/api/v2/projects` to `/api/public/project` alias.
 
 ## rproxy retirement (test)
 
-The `rproxy` Deployment in `6cdc9e-test` is scaled to 0 replicas since 2026-09-16, held until
-2026-09-23 to confirm the per-app split carries all test traffic. While it is at 0,
-`eagle-test.apps.silver.devops.gov.bc.ca` (the OpenShift host that used to front test) returns 503;
-that is expected, since nothing routes app traffic to it anymore.
+The `rproxy` Deployment in `6cdc9e-test` is scaled to 0 replicas. `eagle-test.apps.silver.devops.gov.bc.ca`
+(the OpenShift route that fronted test app traffic) returns 503; nothing routes app traffic to it.
 
 Rollback: `oc scale deploy rproxy -n 6cdc9e-test --replicas=2`. Front Door's routes on test are not
 reverted by this; rolling back the edge itself needs the four per-app origin params redeployed empty

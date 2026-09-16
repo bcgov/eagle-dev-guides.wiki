@@ -20,16 +20,23 @@ Central documentation for the Eagle (EPIC) repositories. Eagle is the Environmen
 
 ```mermaid
 flowchart LR
-    User["User"] --> RProxy["eao-nginx"]
-    RProxy -->|"/"| Edge["Azure Front Door<br/>eagle-public bundle"]
-    RProxy -->|"/admin/"| Admin["eagle-admin"]
-    RProxy -->|"/api/"| API["eagle-api"]
-    RProxy -->|"/analytics"| Analytics["demi-apim-&lt;env&gt; (eagle-analytics)"]
-    RProxy -->|"/demi-search/"| DEMI["DEMI search"]
+    User["User"] --> Edge["Azure Front Door<br/>eagle-public bundle"]
+    Edge -->|"prod only, being retired"| RProxy["eao-nginx"]
+    RProxy --> Admin["eagle-admin"]
+    RProxy --> API["eagle-api"]
+    RProxy --> Analytics["demi-apim-&lt;env&gt;"]
+    RProxy --> DEMI["DEMI search"]
+    Edge -->|"test"| Admin
+    Edge -->|"test"| API
+    Edge -->|"test"| Analytics
+    Edge -->|"test"| DEMI
     API --> MongoDB[("MongoDB")]
     API -->|push on write| DEMI
     Analytics --> TimescaleDB[("TimescaleDB")]
 ```
+
+Test and prod differ in how Front Door reaches the app backends; see
+[[Azure Hosting|Azure-Hosting-Cutover]].
 
 See [[Architecture Overview|Architecture-Overview]] for the full diagram, including authentication and data flows.
 

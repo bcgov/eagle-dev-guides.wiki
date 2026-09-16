@@ -36,7 +36,7 @@ browser → Front Door (eagle-edge-test) → route eagle-api  → eagle-api-6cdc
                                         → route default    → storage static website (eagle-public bundle)
 ```
 
-`eagle-test.apps.silver.devops.gov.bc.ca`, the OpenShift host that used to front test app traffic
+`eagle-test.apps.silver.devops.gov.bc.ca`, the OpenShift route that fronted test app traffic
 through rproxy, is not in this path. See [[Front Door per-app split|Front-Door-Per-App-Split]].
 
 ## Two profiles

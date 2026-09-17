@@ -21,21 +21,16 @@ Central documentation for the Eagle (EPIC) repositories. Eagle is the Environmen
 ```mermaid
 flowchart LR
     User["User"] --> Edge["Azure Front Door<br/>eagle-public bundle"]
-    Edge -->|"prod only, being retired"| RProxy["eao-nginx"]
-    RProxy --> Admin["eagle-admin"]
-    RProxy --> API["eagle-api"]
-    RProxy --> Analytics["demi-apim-&lt;env&gt;"]
-    RProxy --> DEMI["DEMI search"]
-    Edge -->|"test"| Admin
-    Edge -->|"test"| API
-    Edge -->|"test"| Analytics
-    Edge -->|"test"| DEMI
+    Edge --> Admin["eagle-admin"]
+    Edge --> API["eagle-api"]
+    Edge --> Analytics["demi-apim-&lt;env&gt;"]
+    Edge --> DEMI["DEMI search"]
     API --> MongoDB[("MongoDB")]
     API -->|push on write| DEMI
     Analytics --> TimescaleDB[("TimescaleDB")]
 ```
 
-Test and prod differ in how Front Door reaches the app backends; see
+Front Door holds a separate origin group per app on both test and prod; see
 [[Azure Hosting|Azure-Hosting-Cutover]].
 
 See [[Architecture Overview|Architecture-Overview]] for the full diagram, including authentication and data flows.
@@ -50,7 +45,7 @@ See [[Architecture Overview|Architecture-Overview]] for the full diagram, includ
 - [[Eagle Public Release Lines|Eagle-Public-Release-Lines]] - When a change needs its own branch and preview URL, and how to ship it
 - [[Azure Migration Strategy|Azure-Migration-Strategy]] - What runs on Azure and in what order
 - [[Azure Hosting|Azure-Hosting-Cutover]] - eagle-public on Front Door
-- [[Front Door Per-App Split|Front-Door-Per-App-Split]] - test's per-app origin groups, rproxy retirement on test
+- [[Front Door Per-App Split|Front-Door-Per-App-Split]] - per-app origin groups, rproxy retirement
 - [[Error Logging|Error-Logging]] - Application Insights, connecting a product, querying errors
 - [[Eagle Search Archive|Eagle-Search-Archive]] - Frozen eagle-search estate and rollback
 - [[Secrets Management|Secrets-Management]] - Key Vault, secret-sync, adding and rotating a secret

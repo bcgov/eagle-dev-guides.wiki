@@ -19,7 +19,10 @@ share the same routes and patterns; only the origin hostname differs:
 Front Door rule sets carry the path rewrites for these routes: `rulesdemi` rewrites
 `/demi-search/search` to `/api/search`, `/demi-projects/<id>` to `/api/projects/<id>`, and `/s/` to
 `/api/s/`; `rulesusage` rewrites `/api/usage/` to `/analytics/` and `/api/analytics` to `/analytics`;
-`ruleseagleapi` carries the `/api/v2/projects` to `/api/public/project` alias.
+`ruleseagleapi` carries the `/api/v2/projects` to `/api/public/project` alias. `rulesadmin`
+also holds the `adminslash` redirect rule and `ruleseagleapi` also holds the `ssdfactsheet`
+redirect rule, both carried over from the retired `rulesbackend` set (source:
+`eagle-edge/azure/modules/front-door.bicep` lines ~956-959).
 
 ## rproxy retirement
 

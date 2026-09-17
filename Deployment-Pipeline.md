@@ -102,6 +102,36 @@ flowchart LR
 | `test` | Deploy to Test | yes |
 | `prod` | Deploy to Prod | yes |
 
+## DEMI re-push after a push-shape change
+
+`eagle-api` pushes every write to DEMI (Cosmos) through `api/helpers/demiPush.js`. If a release
+changes the shape of what that helper sends — a new resolved field, a renamed field, a new kind —
+documents already stored in DEMI keep the old shape until re-pushed. DEMI's AI Search data source
+reads the new field path, so old documents show as empty on the public site until they are
+re-pushed.
+
+After deploying an eagle-api tag that changes `demiPush.js`, re-push every affected kind on that
+environment. Kinds: `project`, `document`, `commentPeriod`, `comment`, `organization`,
+`projectNotification`.
+
+Run from the eagle-api pod of the environment:
+
+1. Dry run, prints the count and sends nothing:
+   ```
+   node scripts/demi-repush.js --kind project
+   ```
+2. Live push:
+   ```
+   LOG_LEVEL=info node scripts/demi-repush.js --kind project --live --concurrency 1
+   ```
+   `LOG_LEVEL=info` is required in prod: prod pods run `LOG_LEVEL=error`, and the script prints
+   nothing at that level. `--concurrency 1` avoids APIM rate limits.
+
+The DEMI indexer picks up re-pushed rows on its 5 minute schedule; no manual reset needed.
+
+Verify: `GET https://<public host>/demi-projects/<id>` returns resolved objects, not bare id
+strings, and DEMI `GET /health/search-data` returns `200`.
+
 ## Azure-hosted deploys
 
 No image, no registry, no `oc`. OIDC federated credentials into a user-assigned identity. Two

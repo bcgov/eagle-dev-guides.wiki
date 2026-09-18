@@ -99,6 +99,10 @@ Old addresses redirect client-side, keywords and paging carried over:
 
 `/search-help` is unchanged.
 
+`/updates/:id` is not a redirect. It renders the home page with that update open in a reader
+dialog (DEMI `dataset=RecentActivity&and[_id]=<id>`); closing the dialog navigates back to `/`.
+react line only.
+
 Tab counts come from DEMI `GET /search/counts`. An environment where that route 404s falls back to
 four `pageSize=1` reads, one per record type. A `null` count hides that pill's badge; the
 notifications count is `null` when DEMI's `SEARCH_INDEX_PROJECT_NOTIFICATIONS` is unset.

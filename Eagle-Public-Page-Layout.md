@@ -13,7 +13,7 @@ properties on `:root`:
 |---|---|---|
 | `--page-max-width` | `1440px` | Cap on every content band. |
 | `--page-gutter` | `16px` below 860px, `24px` from 860px up | Side padding. |
-| `--page-measure` | `78ch` | Reading width, used by long-text blocks (e.g. the compliance tab, `src/styles.css`). |
+| `--page-measure` | `78ch` | Reading width, used by long-text blocks (e.g. `.compliance-tab__intro` in `compliance-tab.css`, `.content-wrapper` in `src/styles.css`). |
 
 The `.page-container` class applies max-width, centering and the side gutter. Bootstrap's
 `.container`, `.container-fluid` and the `.container-{sm,md,lg,xl,xxl}` family are folded
@@ -125,13 +125,4 @@ masthead and the wider page container and no longer describe the built page. Str
 measurement checks still run. Unparking needs new references captured from an updated
 design handoff, with `yarn parity:reference`.
 
-## Adding a new page
-
-1. Wrap the page's content in `page-container` (or nest it inside a band that already
-   carries the class, such as `PageMasthead`'s inner wrapper).
-2. Use `PageMasthead` for a page that opens with a titled band; pass `title` and, unless
-   the page is the site root, `breadcrumbs` ending in the current page.
-3. Do not add a competing width, max-width or side-padding rule; use `--page-max-width`,
-   `--page-gutter` or `--page-measure` if a bespoke rule is unavoidable.
-4. A full-bleed page (like the map) opts out of the container on its own route class,
-   rather than overriding `.page-container` globally.
+For steps on wiring a new page into this layout, see [[Eagle Public Adding A Page]].

@@ -56,6 +56,7 @@ See [[Architecture Overview|Architecture-Overview]] for the full diagram, includ
 - [[Analytics Architecture|Analytics-Architecture]] - eagle-analytics
 - [[Angular Patterns|Angular-Patterns]] - Signals, loading state, RxJS, shared components
 - [[Eagle Public Page Layout|Eagle-Public-Page-Layout]] - Page container, shared masthead band, breadcrumbs (react line)
+- [[Eagle Public Adding A Page|Eagle-Public-Adding-A-Page]] - Steps for wiring a new page into the shared layout (react line)
 - [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]] - Comment period sync
 - [[BCGW Project Export|BCGW-Project-Export]] - CSV of published projects that DataBC pulls
 - [[Eagle Search|Eagle-Search]] - Search backend by environment

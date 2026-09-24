@@ -188,6 +188,25 @@ limits first.
 
 `api/controllers/recentActivity.js` is the reference implementation.
 
+This order only holds when the sort field is already on the row, or the row's own id can stand in
+for it.
+
+A Project sort on a joined field — `proponent`, `currentPhaseName`, `eacDecision`,
+`CEAAInvolvement`, `applicableRegulation` — and a RecentActivity sort on `project.*` still run the
+join first: `searchCollection` in `api/controllers/search.js` detects the sort and reorders the
+`$lookup`/`$unwind` stages ahead of `$sort`/`$skip`/`$limit` for that request only.
+
+A Document sort on `type`, `milestone` or `project.*` does not join first. `withSortRanks` in
+`api/aggregators/documentAggregator.js` fetches every List item (for `type`/`milestone`) or every
+Project (for `project.*`) once, case-insensitively by name, and ranks each row with
+`$indexOfArray` against that list — a row whose id is not in the list ranks lowest. It sorts and
+pages on the rank, then runs the join on the page only.
+
+Every `$sort` stage in both paths carries an `_id` tiebreak (`withIdTiebreak`, exported from both
+`api/helpers/aggregators.js` and `api/helpers/utils.js`), so a page cannot repeat or skip a row
+when the sort field ties. A request with no `sortBy` still gets a `$sort` on `_id` alone, for the
+same reason.
+
 ## Materialized views
 
 Expensive aggregations are pre-computed on a schedule and cached in the `materialized_views`

@@ -13,7 +13,10 @@ properties on `:root`:
 |---|---|---|
 | `--page-max-width` | `1440px` | Cap on every content band. |
 | `--page-gutter` | `16px` below 860px, `24px` from 860px up | Side padding. |
-| `--page-measure` | `78ch` | Reading width, used by long-text blocks (e.g. `.compliance-tab__intro` in `compliance-tab.css`, `.content-wrapper` in `src/styles.css`). |
+
+Text has no reading-width cap of its own; a long-text block (`.compliance-tab__intro`,
+`.content-wrapper`) runs the full width of its container, bounded only by `--page-max-width`
+and the gutter above.
 
 The `.page-container` class applies max-width, centering and the side gutter. Bootstrap's
 `.container`, `.container-fluid` and the `.container-{sm,md,lg,xl,xxl}` family are folded

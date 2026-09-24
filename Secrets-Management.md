@@ -99,5 +99,7 @@ until they are deleted: `eagle-api-minio-keys`, `getok-credentials`, `eagle-cron
 `eagle-cron-secret`, `forms-flow-*`, `met-fider-*`, `pn-details-card-*`, `mongo-migration`,
 `prod-minio-readonly`, `certbot`, `test-vanity-certificates`, `demi-keycloak-admin`,
 `notify-push-secret`, `eagle-analytics-secrets`. `demi-app-secrets` in the test namespace is
-likewise unused once its values live in the vault. Deleting a secret in `6cdc9e-prod` needs
+likewise unused once its values live in the vault. DEMI test does not read
+`eagle-api-minio-keys` either: it reaches the same test object-store account through
+`minio-access-key` / `minio-secret-key` in `demi-kv-test`. Deleting a secret in `6cdc9e-prod` needs
 Daniel's own login, not the automation service account.

@@ -119,8 +119,9 @@ environment. Kinds: `project`, `document`, `commentPeriod`, `comment`, `organiza
 > project push also widens the project's documents. Never re-push a whole kind: every live run
 > takes an `--ids-file`, and the script refuses a live project run without one.
 
-`recentActivity` is not re-pushed on prod: a pushed Update emails subscribers until DEMI's 7-day
-notify window (#448) is deployed there. See eagle-api `migrations/README.md`.
+`recentActivity` is not re-pushed on prod: DEMI's 7-day notify window (#448) is not deployed there,
+so a pushed Update emails subscribers for every published, unclaimed update. Skip this kind on
+prod. See eagle-api `migrations/README.md`.
 
 Run from the eagle-api pod of the environment. `LOG_LEVEL=info` is required in prod: prod pods run
 `LOG_LEVEL=error`, and the script prints nothing at that level.
@@ -131,7 +132,7 @@ Run from the eagle-api pod of the environment. `LOG_LEVEL=info` is required in p
    and children alike, remove:
    - ids with a `record.takedown` or `record.narrow` row in the DEMI audit log;
    - ids that are both a hidden notification in DEMI and a Track project id;
-   - documents and comments whose parent is a project notification: DEMI does not yet limit a
+   - documents and comments whose parent is a project notification: DEMI does not limit a
      notification's children to what the notification allows.
 2. Dry run each command below with the same kinds and `--ids-file`, without `--live`. It prints the
    count and sends nothing:

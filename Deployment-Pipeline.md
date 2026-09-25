@@ -110,22 +110,62 @@ documents already stored in DEMI keep the old shape until re-pushed. DEMI's AI S
 reads the new field path, so old documents show as empty on the public site until they are
 re-pushed.
 
-After deploying an eagle-api tag that changes `demiPush.js`, re-push every affected kind on that
+After deploying an eagle-api tag that changes `demiPush.js`, re-push the affected kinds on that
 environment. Kinds: `project`, `document`, `commentPeriod`, `comment`, `organization`,
 `projectNotification`.
 
-Run from the eagle-api pod of the environment:
+> **Warning: every push replaces DEMI's access.** Each kind, not only projects, rebuilds the row's
+> `read` from Eagle. A re-push undoes any DEMI takedown or narrowed access on that record, and a
+> project push also widens the project's documents. Never re-push a whole kind: every live run
+> takes an `--ids-file`, and the script refuses a live project run without one.
 
-1. Dry run, prints the count and sends nothing:
+`recentActivity` is not re-pushed on prod: a pushed Update emails subscribers until DEMI's 7-day
+notify window (#448) is deployed there. See eagle-api `migrations/README.md`.
+
+Run from the eagle-api pod of the environment. `LOG_LEVEL=info` is required in prod: prod pods run
+`LOG_LEVEL=error`, and the script prints nothing at that level.
+
+1. Build the id files, one per run below. `--ids-file` takes 24-character Mongo ids, separated by
+   newlines, spaces, or commas.
+   The project file holds only the projects that need the changed shape. From every file, projects
+   and children alike, remove:
+   - ids with a `record.takedown` or `record.narrow` row in the DEMI audit log;
+   - ids that are both a hidden notification in DEMI and a Track project id;
+   - documents and comments whose parent is a project notification: DEMI does not yet limit a
+     notification's children to what the notification allows.
+2. Dry run each command below with the same kinds and `--ids-file`, without `--live`. It prints the
+   count and sends nothing:
    ```
-   node scripts/demi-repush.js --kind project
+   LOG_LEVEL=info node scripts/demi-repush.js --kind project --concurrency 1 --ids-file /tmp/project-ids.txt
    ```
-2. Live push:
+3. Projects, on their own and one at a time:
    ```
-   LOG_LEVEL=info node scripts/demi-repush.js --kind project --live --concurrency 1
+   LOG_LEVEL=info node scripts/demi-repush.js --kind project --concurrency 1 --ids-file /tmp/project-ids.txt --state /tmp/repush-project.json --live --rate 60
    ```
-   `LOG_LEVEL=info` is required in prod: prod pods run `LOG_LEVEL=error`, and the script prints
-   nothing at that level. `--concurrency 1` avoids APIM rate limits.
+   The script only runs projects at `--concurrency 1`. A project push makes DEMI update every
+   document under it, which can take longer than eagle-api's 10 s limit per attempt. eagle-api then
+   retries, and the retry starts a second update of the same project while the first is still
+   running.
+4. Notifications, then documents:
+   ```
+   LOG_LEVEL=info node scripts/demi-repush.js --kinds projectNotification,document --ids-file /tmp/notification-document-ids.txt --state /tmp/repush-nd.json --live --rate 60
+   ```
+5. Comment periods, then comments:
+   ```
+   LOG_LEVEL=info node scripts/demi-repush.js --kinds commentPeriod,comment --ids-file /tmp/period-comment-ids.txt --state /tmp/repush-pc.json --live --rate 60
+   ```
+
+`--kinds` runs kinds in the order given and stops after a kind with failures, because the children of
+a failed parent would all be refused. With `--kinds`, `--state` becomes one file per kind
+(`/tmp/repush-nd.projectNotification.json`). A rerun with the same command resumes where it stopped.
+
+`--rate` caps HTTP calls per minute, retries included. The APIM subscription allows 300 calls a
+minute and the live pods share it without any pacing of their own. Prod live traffic has not been
+measured, so start low (`--rate 60`), watch for `429` responses (`push-dropped ... rejected 429`
+lines, or APIM metrics), and raise the rate only while none appear.
+
+A push that never lands logs a `push-dropped` line. The eagle-api `migrations/README.md` shows how to
+turn those lines into an `--ids-file` for a rerun; remove the step 1 ids from it first.
 
 The DEMI indexer picks up re-pushed rows on its 5 minute schedule; no manual reset needed.
 

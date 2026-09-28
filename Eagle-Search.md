@@ -108,7 +108,21 @@ four `pageSize=1` reads, one per record type. A `null` count hides that pill's b
 notifications count is `null` when DEMI's `SEARCH_INDEX_PROJECT_NOTIFICATIONS` is unset.
 
 The old per-type page components, their table configs and the `TableList` shell are retired.
-`TableTemplate` still renders the comments table and the project-notification documents table.
+`TableTemplate` has no importers left; the comments page renders its own list and the
+notification documents tab reuses the project `DocumentsTab`.
+
+## Project notification detail page (react line)
+
+A notification row in the `notifications` search results links to `/pn/:projId`, or to
+`/p/:associatedProjectId` when the notification has been promoted to a full project. `/pn/:projId`
+reuses the project detail page shell (masthead, summary panel, tab strip) with three tabs, in
+order — `overview`, `engagement`, `documents` — and its index redirects to `overview`.
+`/pn/:projId/cp/:commentPeriodId/details` is a sibling route under the app shell, not a child of
+`/pn/:projId`; it renders the comment period page as its own full page, same as the project
+comment period route.
+
+There is no eagle-api public endpoint for a notification; the detail page reads DEMI dataset
+`ProjectNotification`. Its documents tab reads dataset `Document` scoped to the notification id.
 
 ## Query-shape gotchas
 

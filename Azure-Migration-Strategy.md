@@ -1,12 +1,12 @@
 # Azure migration strategy
 
-Explanation page: what moves to Azure, in what order, and why rproxy is the instrument each time.
+Explanation page: what moves to Azure, in what order, and how each cutover is switched and reverted. The OpenShift proxy rproxy, the instrument for earlier cutovers, is retired (2026-09); Azure Front Door is the edge.
 Mechanics of the pieces already on Azure: [[Azure Hosting|Azure-Hosting-Cutover]] (eagle-public
 bundle, eagle-admin), [[Eagle Search|Eagle-Search]] (search backend), [[Eagle DEMI|Eagle-DEMI]] (DEMI).
 
 ## Scope
 
-- **eagle-public** is served from Azure Front Door behind rproxy. Done.
+- **eagle-public** is served from Azure Front Door. Done.
 - **Search** is served from Azure AI Search through demi-api in both test and prod. Done.
 - **DEMI** is the central data store for EPIC and replaces `eagle-api` endpoint by endpoint.
   DEMI has a test estate (`c4b0a8-test-rg`) and a prod estate (`rg-demi-prod`, subscription
@@ -22,17 +22,16 @@ bundle, eagle-admin), [[Eagle Search|Eagle-Search]] (search backend), [[Eagle DE
 
 1. eagle-public hosting. Done.
 2. Search read path. Done.
-3. API surface to DEMI, read paths first. Each path is one rproxy upstream switch, revertible on
-   its own. eagle-api pushes to DEMI. The only writer into Eagle is DEMI's sync-out worker, and it
-   goes through eagle-api's API; nothing writes Eagle Mongo directly.
-4. rproxy last. It only disappears once nothing behind it runs on OpenShift, at which point Front
-   Door rules take over its routing.
+3. API surface to DEMI, read paths first. Each path is one Front Door route or origin change, revertible
+   on its own. Write direction is eagle-api pushing to DEMI; nothing writes back into Eagle Mongo.
+4. Retire rproxy. Front Door rules and per-app origins now do its routing on test and prod. Done.
 
-## Why rproxy is the instrument
+## Why the public hostname does not move
 
-The public hostname never moves. `projects.eao.gov.bc.ca` resolves to the OpenShift router and
-`route/prod-external` terminates TLS. Each cutover is one upstream value in the rproxy Helm
-values, reverted by one `oc set env` or one `helm upgrade`: no DNS TTL, no certificate re-issue.
+`projects.eao.gov.bc.ca` points at Front Door. Each cutover changes a route or origin behind it,
+reverted by a Front Door change: no DNS TTL, no certificate re-issue. Routes are in
+[[Front Door Per-App Split|Front-Door-Per-App-Split]]; rollback steps are in
+[[Rollback Procedures|Rollback-Procedures]].
 
 ## What is a rewrite, not a migration
 
@@ -53,7 +52,7 @@ values, reverted by one `oc set env` or one `helm upgrade`: no DNS TTL, no certi
 - **Azure Static Web Apps is ruled out.** The Resource-Locations policy on `bcgov-managed-lz-live`
   has no region in common with the `staticSites` region list. Storage `$web` behind Front Door is
   the pattern.
-- **Detection is built, not inherited.** rproxy stays healthy when an Azure upstream fails, so
+- **Detection is built, not inherited.** OpenShift health checks stay green when an Azure upstream fails, so
   OpenShift notices nothing. Each Azure path needs an outside-in check on the public hostname that
   matches content, not status. eagle-public has one (alerting off); see
   [[Azure Hosting|Azure-Hosting-Cutover]].

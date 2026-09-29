@@ -48,7 +48,7 @@ for the flow and the DEMI wiki page `Sync-Architecture` and `ADR-014-Sync-Out` f
 | Test | `c4b0a8-test-rg` | `demi-api-test.azurewebsites.net` | `demi-search-test` |
 | Prod | `rg-demi-prod` | `demi-api-prod.azurewebsites.net` | `demi-search-prod` |
 
-eagle-public reaches demi-api through rproxy at `/demi-search/search`, which keeps the browser
+eagle-public reaches demi-api through Front Door at `/demi-search/search`, which keeps the browser
 same-origin. `SEARCH_API_PATH` in the eagle-api `Config` document selects it: `/demi-search` in both
 test and prod. See [[Eagle Search|Eagle-Search]].
 
@@ -56,7 +56,7 @@ That one URL carries the `Project`, `Document` and `DocumentChunk` searches. eag
 everything else from eagle-api: the project record, participating Indigenous Nations, comment
 periods, recent activities, dropdown lists, and document downloads.
 
-`/config/public` serves DEMI's live mirror of eagle-api's `/api/config`, reachable through rproxy at
+`/config/public` serves DEMI's live mirror of eagle-api's `/api/config`, reachable through Front Door at
 `/demi-search/config`. eagle-api keeps it current with `PUT /eagle/config/public`, fired whenever a
 read of `/api/config` sees the served payload change. It answers `503` when the document has not
 been seeded rather than a default payload. See [[Configuration Management|Configuration-Management]]

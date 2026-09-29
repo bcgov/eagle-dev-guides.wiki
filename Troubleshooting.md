@@ -3,6 +3,51 @@
 Symptom, cause, fix. Namespaces are `6cdc9e-dev`, `6cdc9e-test`, `6cdc9e-prod`; `{env}` below stands
 for one of them.
 
+## Edge and routing
+
+Test and prod are served by Azure Front Door; see
+[[Front Door Per-App Split|Front-Door-Per-App-Split]] for routes and origins. Dev still runs the
+`rproxy` nginx proxy for the eagle-public `/` Route on `eagle-dev.apps.silver.devops.gov.bc.ca`.
+The dev `/api` and `/admin/` Routes go straight to the app Services.
+
+### /api/config returns 503 or "Application is not available"
+
+Check the OpenShift Route and the eagle-api pods:
+
+```bash
+oc get route eagle-api -n 6cdc9e-{env} -o jsonpath='{.spec.to.name} {.spec.port.targetPort}'
+# expected: eagle-api 3000-tcp
+oc get pods -n 6cdc9e-{env} | grep eagle-api
+oc get endpoints eagle-api -n 6cdc9e-{env}
+```
+
+If the Route target is wrong, patch the port:
+
+```bash
+oc patch route eagle-api -n 6cdc9e-{env} --type=json \
+  -p='[{"op":"replace","path":"/spec/port/targetPort","value":"3000-tcp"}]'
+```
+
+On test and prod, Front Door reaches eagle-api through Route `eagle-api-6cdc9e-<env>` (prod:
+`eagle-api-direct`) and probes `GET /api/config`. If the Route answers but the public hostname does
+not, check the Front Door origin group `og-eagle-api`.
+
+### /admin redirects to localhost or shows port 8080
+
+The redirect from `/admin` to `/admin/` is the Front Door rule `adminslash` in rule set
+`rulesadmin`. If `/admin` leaks the internal port, check that rule.
+
+### Dev: eagle-public `/` returns 502 or "Application is not available"
+
+Dev only. The eagle-public Route targets the `rproxy` Service on `8080-tcp`.
+
+```bash
+oc get route eagle-public -n 6cdc9e-dev -o jsonpath='{.spec.to.name} {.spec.port.targetPort}'
+# expected: rproxy 8080-tcp
+oc get pods -n 6cdc9e-dev -l app.kubernetes.io/name=rproxy
+oc rollout restart deploy/rproxy -n 6cdc9e-dev
+```
+
 ## eagle-api
 
 ### Migration job fails or Helm upgrade hangs
@@ -152,8 +197,7 @@ fallback to `env.js` or `/api/config`. Read the endpoint:
 curl -s -o /dev/null -w '%{http_code}\n' https://<host>/demi-search/config
 ```
 
-A non-200 answer means demi-api or the Azure edge route is failing. See [[Eagle
-Search|Eagle-Search]] for the routes the site calls.
+Either eagle-api is down, its Service has no endpoints, or the Route or Front Door origin for `/api` is wrong (see "Edge and routing" above).
 
 ### Public site is blank or a list is empty
 

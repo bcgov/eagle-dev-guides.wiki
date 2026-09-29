@@ -13,8 +13,6 @@ flowchart TB
     end
 
     subgraph OpenShift["OpenShift 6cdc9e-*"]
-        Route["Route"]
-        RProxy["eao-nginx (rproxy)"]
         Public["eagle-public<br/>Angular (prod) or React (next)"]
         Admin["eagle-admin<br/>Angular SPA"]
         API["eagle-api<br/>Express"]
@@ -37,17 +35,14 @@ flowchart TB
         Engage["ENGAGE met-api<br/>c72cba-*"]
     end
 
-    User --> Route
-    Staff --> Route
-    Route --> RProxy
+    User --> AFD
+    Staff --> AFD
 
-    RProxy -->|"/ in test and prod"| AFD
-    RProxy -->|"/ in dev"| Public
-    AFD -->|"/admin/ in test and prod"| AdminStatic
-    RProxy -->|"/api, /eguide"| API
-    RProxy -->|"/analytics"| APIM["demi-apim-&lt;env&gt;"]
-    RProxy -->|"/demi-search/search"| DEMI
-    RProxy -->|"/demi-projects/{id}"| DEMI
+    AFD -->|"/admin"| Admin
+    AFD -->|"/api, /eguide"| API
+    AFD -->|"/analytics"| APIM["demi-apim-&lt;env&gt;"]
+    AFD -->|"/demi-search/search"| DEMI
+    AFD -->|"/demi-projects/{id}"| DEMI
 
     Admin -.->|"/api/config"| API
     Public -.->|"/demi-search/config"| DEMI
@@ -74,34 +69,27 @@ sends its transactional email through it with `POST /api/messages`.
 
 ## Components
 
-### eao-nginx
+### Front Door
 
-The `rproxy` service is the edge for every environment hostname. It routes by URL path:
+Azure Front Door is the edge for `projects.eao.gov.bc.ca` on test and prod. It routes by URL path:
 
-| Path | Upstream |
-|------|----------|
-| `/` | Azure Front Door in test and prod, the in-cluster `eagle-public` Service in dev |
-| `/admin/` | Front Door serves it from storage on test and prod; rproxy is not used. Dev has no admin app |
-| `/api`, `/api/config` | eagle-api |
-| `/eguide` | eagle-api |
-| `/analytics` | `demi-apim-<env>` (eagle-analytics) |
-| `/eagle-search/` | none; `localhost:9999` sentinel, 502 |
-| `/demi-search/search` | demi-api, for the Angular eagle-public line only; the React line does not call it |
-| `/demi-projects/<id>` | demi-api, as `/api/projects/<id>` |
+| Path | Origin |
+|------|--------|
+| `/` | eagle-public static site (Storage) |
+| `/admin` | eagle-admin static site (Storage) |
+| `/api`, `/api/config`, `/eguide` | eagle-api |
+| `/analytics`, `/api/usage/`, `/api/analytics` | `demi-apim-<env>` (eagle-analytics) |
+| `/demi-search/*`, `/demi-projects/*`, `/s/*` | `demi-apim-<env>` (demi-api) |
+| `/demi/api/*` | `demi-apim-<env>` (demi-api), rewritten to `/api/*` |
 
-Upstreams come from `NGINX__EPIC__PROXY__*` environment variables set per environment in
-`helm/rproxy/values-{dev,test,prod}.yaml`. An unset variable renders a `http://localhost:9999`
-sentinel, so dev has no search upstream and falls back to eagle-api's Mongo search.
+Route, rewrite and rate-limit detail is in
+[[Front Door Per-App Split|Front-Door-Per-App-Split]] and
+[[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] (where each retired nginx function
+lives).
 
-`/demi/api/*` is not an rproxy location. Front Door serves it on the `demi` route and rewrites it to
-APIM's `/api/*`; see [[Front Door Per-App Split|Front-Door-Per-App-Split]].
-
-`/demi-search/search` is an exact-match location and `/demi-projects/<id>` a regex that admits a
-24-character hex id only. A prefix match would publish demi-api's whole route table anonymously on a
-gov.bc.ca origin.
-
-Repository: [bcgov/eao-nginx](https://github.com/bcgov/eao-nginx). Config template
-`conf.d/server.conf.tmpl`. Details in [[Reverse Proxy|Reverse-Proxy-Configuration]].
+Dev has no Front Door of its own. The dev host `eagle-dev.apps.silver.devops.gov.bc.ca` uses
+OpenShift Routes: `/api` to eagle-api, and `/` to the `rproxy` nginx proxy. rproxy passes `/` to the
+Front Door test beta site. Dev has no admin app.
 
 ### eagle-public
 
@@ -205,21 +193,23 @@ EAGLE never calls ENGAGE. See [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integrat
 ```mermaid
 sequenceDiagram
     participant User
-    participant RProxy as eao-nginx
+    participant Edge as Front Door
     participant Public as eagle-public
     participant DEMI as demi-api
 
-    User->>RProxy: GET /p/project-123
-    RProxy->>Public: GET /p/project-123
+    User->>Edge: GET /p/project-123
+    Edge->>Public: GET /p/project-123
     Public-->>User: Angular SPA
 
-    User->>RProxy: GET /demi-search/config
-    RProxy->>DEMI: GET /config/public
-    DEMI-->>User: Runtime configuration
+    User->>Edge: GET /api/config
+    Edge->>API: GET /api/config
+    API-->>User: Runtime configuration
 
-    User->>RProxy: GET /demi-projects/project-123
-    RProxy->>DEMI: GET /demi-projects/project-123
-    DEMI-->>User: Project JSON
+    User->>Edge: GET /api/public/project/project-123
+    Edge->>API: GET /api/public/project/project-123
+    API->>DB: Query project
+    DB-->>API: Project document
+    API-->>User: Project JSON
 ```
 
 ## Runtime configuration

@@ -9,7 +9,7 @@ Central documentation for the Eagle (EPIC) repositories. Eagle is the Environmen
 | [eagle-public](https://github.com/bcgov/eagle-public) | Public Angular application | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca) · [Test](https://eagle-test.apps.silver.devops.gov.bc.ca) · [Prod](https://projects.eao.gov.bc.ca) |
 | [eagle-admin](https://github.com/bcgov/eagle-admin) | Admin Angular application | [Test](https://test.projects.eao.gov.bc.ca/admin/) · [Prod](https://projects.eao.gov.bc.ca/admin/) |
 | [eagle-api](https://github.com/bcgov/eagle-api) | Node.js REST API | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca/api/) · [Test](https://eagle-test.apps.silver.devops.gov.bc.ca/api/) · [Prod](https://projects.eao.gov.bc.ca/api/) |
-| [eao-nginx](https://github.com/bcgov/eao-nginx) | Reverse proxy (rproxy) | - |
+| [eao-nginx](https://github.com/bcgov/eao-nginx) | Reverse proxy (rproxy), retired; dev still runs it | - |
 | [eagle-analytics](https://github.com/digitalspace/eagle-analytics) | Product analytics and audit events (Azure) | - |
 | [eagle-demi](https://github.com/digitalspace/eagle-demi) | Central data store and search (Azure) | - |
 | [eagle-notify](https://github.com/digitalspace/eagle-notify) | Email subscriptions and campaigns (Azure) | - |
@@ -41,12 +41,12 @@ See [[Architecture Overview|Architecture-Overview]] for the full diagram, includ
 ### Operations
 - [[Deployment Pipeline|Deployment-Pipeline]] - CI/CD workflows, triggers, promotion
 - [[Helm Charts|Helm-Charts]] - OpenShift deployment configuration
-- [[Reverse Proxy|Reverse-Proxy-Configuration]] - rproxy paths and upstreams
+- [[Reverse Proxy|Reverse-Proxy-Configuration]] - where each retired rproxy function lives
 - [[Rollback Procedures|Rollback-Procedures]] - Rolling back a release
 - [[Eagle Public Release Lines|Eagle-Public-Release-Lines]] - When a change needs its own branch and preview URL, and how to ship it
 - [[Azure Migration Strategy|Azure-Migration-Strategy]] - What runs on Azure and in what order
 - [[Azure Hosting|Azure-Hosting-Cutover]] - eagle-public on Front Door
-- [[Front Door Per-App Split|Front-Door-Per-App-Split]] - per-app origin groups, rproxy retirement
+- [[Front Door Per-App Split|Front-Door-Per-App-Split]] - per-app origin groups
 - [[Front Door Ban Ladder|Front-Door-Ban-Ladder]] - socket-address ban rules for document downloads
 - [[Error Logging|Error-Logging]] - Application Insights, connecting a product, querying errors
 - [[Eagle Search Archive|Eagle-Search-Archive]] - Frozen eagle-search estate and rollback

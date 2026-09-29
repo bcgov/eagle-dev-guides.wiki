@@ -1,7 +1,8 @@
 # Rollback Procedures
 
 How to roll a deployment back in test or production. Every repo follows the same tag-based
-pipeline (see [[Deployment Pipeline|Deployment-Pipeline]]); `eao-nginx` is the exception (see its section below).
+pipeline (see [[Deployment Pipeline|Deployment-Pipeline]]). The Front Door edge has its own
+section.
 
 ## eagle-public
 
@@ -96,20 +97,23 @@ oc get pods -n 6cdc9e-test -l app.kubernetes.io/name=eagle-api -o jsonpath='{.it
 Ten revisions are retained. The next workflow run overwrites the rollback, so also redeploy the
 right tag or fix forward.
 
-## eao-nginx: retired
+## Front Door edge
 
-Prod rproxy is retired. `helm/rproxy/values-prod.yaml` on `master` has `replicaCount: 0`, and Front
-Door sends prod traffic straight to the per-app origins (see
-[[Front Door Per-App Split|Front-Door-Per-App-Split]]). If Front Door is down, fix or redeploy the
-Azure side.
+Front Door routes each app straight to its origin; the `rproxy` proxy is retired (see
+[[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]). There is no in-cluster eagle-public
+to fall back to. If Front Door is down, fix or redeploy the Azure side.
 
-Do not run the eao-nginx `Deploy to Prod` workflow for an existing tag. Tags `v2.7.38`, `v2.7.39`
-and `v2.7.40` have `replicaCount: 2`, and the workflow deploys the values file of the tag it is
-given, so it scales prod rproxy back up. The 0-replica pin exists on `master` only.
+To put rproxy back in the path:
 
-Tags `v2.7.7`–`v2.7.12` expand `HTTP_BASIC2`, `USERNAME2`, `PASSWORD2` and
-`NGINX__EPIC__PROXY__PUBLIC` in `deployment.yaml`. Removing those values breaks a rollback to
-those tags with `[emerg] unexpected "}"`.
+1. Prod keeps the `rproxy` Deployment at 0 replicas. Scale it up:
+   `oc scale deploy rproxy -n 6cdc9e-prod --replicas=2`.
+2. Test has no `rproxy` release. Restore it in `6cdc9e-test` with `helm rollback rproxy 59`.
+3. Where the Deployment is deleted, redeploy the `eao-nginx` chart from the archived repo.
+4. Revert the edge routes as described in the `eagle-edge` README. Scaling rproxy up does not
+   move Front Door traffic. See also [[Front Door Per-App Split|Front-Door-Per-App-Split]].
+
+DNS rollback for `projects.eao.gov.bc.ca` is the A record `142.34.194.118`. It works only while
+the prod-external Route and its Entrust certificate exist.
 
 ## Dev
 

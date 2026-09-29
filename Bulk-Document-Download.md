@@ -164,6 +164,6 @@ Unresolved:
 ## References
 
 - [[Async Jobs|Async-Jobs]] — the queue this rides on
-- [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] — the `/api` location block
+- [[Front Door Per-App Split|Front-Door-Per-App-Split]] — the `/api` route
 - [yazl](https://github.com/thejoshwolfe/yazl) — ZIP64 and size precomputation
 - [Azure async request-reply](https://learn.microsoft.com/en-us/azure/architecture/patterns/asynchronous-request-reply)

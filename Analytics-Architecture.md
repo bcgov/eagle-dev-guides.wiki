@@ -10,7 +10,7 @@ serves the dashboard screens in eagle-demi-admin.
 ```mermaid
 flowchart LR
     Public["eagle-public<br/>analytics client"] -->|"Front Door"| APIM
-    Admin["eagle-admin<br/>analytics client"] -->|"Front Door (test, prod)"| APIM
+    Admin["eagle-admin<br/>analytics client"] -->|"Front Door"| APIM
     API["eagle-api<br/>server events"] --> APIM
     DEMI["eagle-demi<br/>auditEvent()"] --> DCR
     APIM["demi-apim-&lt;env&gt;<br/>/analytics"] --> Func
@@ -25,8 +25,9 @@ flowchart LR
 
 eagle-public and eagle-admin carry the same client package, `@digitalspace/eagle-analytics-client`. It
 batches events, sends them on a beacon when a tab closes, and posts to `/analytics`. eagle-public
-reaches that path through Azure Front Door. eagle-admin calls `/api/usage/*` and `/analytics` with relative paths on its own host: the request goes through Front Door. It lands on `demi-apim-<env>`, which rate-limits ingest and forwards to the Function
-`analytics-api-fc-<env>`.
+and eagle-admin reach that path through Azure Front Door (routes `usage` and `analytics`, see
+[[Front Door Per-App Split|Front-Door-Per-App-Split]]). Both land on `demi-apim-<env>`, which
+rate-limits ingest and forwards to the Function `analytics-api-fc-<env>`.
 
 Both eagle-public release lines vendor the client (see [[Eagle Public Release
 Lines|Eagle-Public-Release-Lines]] for what "line" means). The Angular `develop` line carries it from

@@ -22,7 +22,6 @@ gh workflow run "Deploy to Prod" --repo bcgov/eagle-api -f version=v2.10.66
 | `eagle-public` | `develop` | Azure Storage `$web` behind Front Door (below); no OpenShift artifacts | Node 24, Vitest |
 | `eagle-admin` | `develop` | Azure Storage `$web/admin/` behind Front Door on test and prod (below); no OpenShift deploy, no dev app | Node 24, Karma |
 | `eagle-api` | `develop` | Helm Deployment (+ MongoDB Deployment, cronjobs) | Node 24, Mocha |
-| `eao-nginx` (rproxy) | `master` | Helm Deployment, pinned to 0 replicas on `master` (retired) | nginx 1.27-alpine |
 
 ## Workflows
 
@@ -75,9 +74,7 @@ Prod charts render no Route. `route.enabled: false` in every `values-prod.yaml`;
 `route.enabled` on in prod makes `helm upgrade` fail with `invalid ownership metadata`.
 
 The OpenShift login retries 10 times; `dial tcp 142.34.194.119:6443: i/o timeout` from GitHub
-runners is transient. `gh run rerun <id> --failed` fixes it. In eao-nginx the `Tag Image for Prod`
-job runs before the deploy job and `deploy/rproxy` has an image trigger on `rproxy:prod`, so a
-failed deploy job can still have rolled the image.
+runners is transient. `gh run rerun <id> --failed` fixes it.
 
 The `eao-nginx` prod chart is retired. `helm/rproxy/values-prod.yaml` on `master` has `replicaCount: 0`.
 Tags `v2.7.38`, `v2.7.39` and `v2.7.40` still have `replicaCount: 2`. `Deploy to Prod` checks out the
@@ -196,7 +193,7 @@ Azure dev.
 | `eagle-edge` | `Deploy edge`, what-if on pull request, deploy on push to `main` | `Deploy edge`, `gh workflow run deploy.yaml --ref vX.Y.Z`, environment `prod` (`v*` tags only, no reviewer gate), concurrency `deploy-prod` |
 | `eagle-search` | archived; see [[Eagle Search Archive|Eagle-Search-Archive]] | frozen |
 
-Front Door sends prod traffic straight to the per-app origins; rproxy is not in the path. See [[Azure Hosting|Azure-Hosting-Cutover]].
+Prod users are served the Azure bundle through Front Door. See [[Azure Hosting|Azure-Hosting-Cutover]].
 
 ### eagle-public release lines
 

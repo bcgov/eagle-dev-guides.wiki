@@ -138,29 +138,8 @@ eagle-public ships `public/robots.txt` on both release lines. It sits at the `$w
 
 `GET /api/public/sitemap.xml` on eagle-api lists projects only, as `<PUBLIC_SITE_URL>/p/<project id>`. The response is cached for one hour (`Cache-Control: public, max-age=3600`).
 
-## rproxy retirement
+## Rollback
 
-The `rproxy` Deployment in `6cdc9e-test` is scaled to 0 replicas. `eagle-test.apps.silver.devops.gov.bc.ca`
-(the OpenShift route that fronted test app traffic) returns 503; nothing routes app traffic to it.
-
-The `rproxy` Deployment in `6cdc9e-prod` runs 0 replicas. It is scaled to 0 directly on the cluster,
-outside Helm. The deployed Helm release still has `replicaCount: 2` (release revision 30, 2026-09-10).
-
-`replicaCount: 0` is in `helm/rproxy/values-prod.yaml` only on the `eao-nginx` `master` branch. That change
-is newer than the highest tag, `v2.7.40`. `Deploy to Prod` deploys a tag, so the change has not reached prod.
-
-A `helm rollback`, an upgrade that reuses the release values, or a `Deploy to Prod` run with tag `v2.7.40`
-or older sets rproxy back to 2 replicas. Do not run any of these for rproxy until a tag that contains
-`replicaCount: 0` exists.
-
-Front Door routes `projects.eao.gov.bc.ca` and `www.projects.eao.gov.bc.ca` straight to the per-app origins above.
-
-Rollback:
-
-- Test: `oc scale deploy rproxy -n 6cdc9e-test --replicas=2`.
-- Prod: `oc scale deploy rproxy -n 6cdc9e-prod --replicas=2`, then repoint Front Door's custom
-  domains at the OpenShift route again.
-
-Front Door's routes are not reverted by scaling rproxy back up; rolling back the edge itself needs
-the per-app origin params redeployed empty so the estate falls back to `og-eagle-backend` /
-`api-passthrough`, or a redeploy of the pre-split tag.
+Front Door routes `projects.eao.gov.bc.ca` and `www.projects.eao.gov.bc.ca` straight to the per-app
+origins above. The `rproxy` proxy is retired; see [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]].
+Rollback steps are in [[Rollback Procedures|Rollback-Procedures]] § Front Door edge.

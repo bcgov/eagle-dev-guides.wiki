@@ -10,7 +10,7 @@ arrives at runtime.
 ## Where the payload comes from
 
 ```
-MongoDB `Config` document → eagle-api GET /api/config → rproxy → frontend fetch on startup
+MongoDB `Config` document → eagle-api GET /api/config → Front Door → frontend fetch on startup
 ```
 
 eagle-api serves `/api/config` in dev, test and prod. A config change is an edit to one Mongo
@@ -19,18 +19,12 @@ document, not a Helm deploy.
 ```mermaid
 graph LR
     Mongo[("MongoDB<br/>_schemaName: Config")] --> API["eagle-api<br/>GET /api/config"]
-    API --> Nginx["rproxy<br/>location = /api/config"]
-    Nginx --> Admin["eagle-admin"]
-    Nginx --> Public["eagle-public"]
+    API --> Edge["Front Door<br/>route eagle-api, /api/*"]
+    Edge --> Admin["eagle-admin"]
+    Edge --> Public["eagle-public"]
 ```
 
-The `rproxy-config` ConfigMap is still rendered and mounted by the rproxy chart, and nothing reads
-it. `oc edit configmap rproxy-config` changes what no environment serves. It is kept so that rolling
-the rproxy image back below `v2.7.11` — the image whose template proxies this path to eagle-api
-instead of serving a file — still has something to serve.
-
-Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twice: once by rproxy's
-`proxy_cache` and again by the browser.
+Propagation takes up to two minutes. eagle-api sends `max-age=60`, which the browser honours.
 
 ## Keys served
 
@@ -83,7 +77,7 @@ means `/demi-search/config`, and the deploy workflows set it to that value.
 MongoDB `Config` document → eagle-api GET /api/config
   → PUT /eagle/config/public (eagle-api mirrors on change)
   → DEMI Cosmos `config` container, item `public`
-  → GET /config/public → rproxy /demi-search/config → eagle-public
+  → GET /config/public → Front Door /demi-search/config → eagle-public
 ```
 
 Fetch order in `fetchRemoteConfig()` (`src/app/services/config.service.ts` on `develop`):
@@ -246,8 +240,8 @@ in [[Local Development|Local-Development]].
 ### Config not updating
 
 1. Check you are editing the `Config` document in the right namespace's MongoDB. Editing
-   `rproxy-config` does nothing.
-2. Wait up to two minutes: `max-age=60`, honoured by rproxy's cache and again by the browser.
+   OpenShift ConfigMaps do not feed `/api/config`.
+2. Wait up to two minutes: `max-age=60`, honoured by the browser.
 3. Hard refresh (Ctrl+Shift+R) to bypass the browser copy.
 
 ### Did config reach the app?
@@ -294,6 +288,6 @@ curl -sI https://<host>/admin/env.js   # no-store correct; max-age=31536000 mean
 
 - [[Keycloak Configuration|Keycloak-Configuration]] — authentication setup
 - [[Local Development|Local-Development]] — running the frontends locally
-- [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] — how `/api/config` is proxied
+- [[Front Door Per-App Split|Front-Door-Per-App-Split]] — how `/api/config` reaches eagle-api
 - [[Analytics Architecture|Analytics-Architecture]] — tracking and privacy
 - [[Eagle DEMI|Eagle-DEMI]] — DEMI's own config store and its `/config/public` endpoint

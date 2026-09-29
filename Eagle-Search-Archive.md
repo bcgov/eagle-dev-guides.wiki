@@ -12,9 +12,7 @@ private endpoint `pe-eagle-search-prod`, `eagle-search-api-prod`, `eagle-search-
 `eagle-search-logs-prod`, and its smart-detector alert rule and action group. Also deleted: the
 `eagle-chunks`, `eagle-documents` and `eagle-projects` indexes on `demi-search-prod`
 (`rg-demi-prod`), and, in `6cdc9e-prod`, `deploy/eagle-search-sync` and
-`cronjob/eagle-search-reindex`. rproxy's `/eagle-search/` location still exists in
-`eao-nginx/helm/rproxy/values-prod.yaml` but proxies to a `localhost:9999` sentinel, so it returns
-502.
+`cronjob/eagle-search-reindex`. rproxy, which carried the `/eagle-search/` location, is retired (2026-09).
 
 Two resources remain in `rg-eagle-search-prod`, both reused by DEMI: `plan-eagle-search-prod`, the
 App Service plan that now hosts `demi-api-prod`, and `eagle-search-identity-prod`, the identity

@@ -8,8 +8,8 @@ BCGW calls EPIC. EPIC does not push, and runs no scheduled job for this export. 
 
 ```mermaid
 flowchart LR
-    DataBC["DataBC / BCGW"] -->|"GET /api/reports?type=bcgw"| RProxy["eao-nginx"]
-    RProxy --> API["eagle-api"]
+    DataBC["DataBC / BCGW"] -->|"GET /api/reports?type=bcgw"| AFD["Front Door"]
+    AFD --> API["eagle-api"]
     API --> View[("read_only__reports__project_info")]
     Cron["eagle-cron-hot<br/>every 30 min"] --> View
 ```

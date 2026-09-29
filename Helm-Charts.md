@@ -1,7 +1,7 @@
 # Helm Charts
 
-Reference for the Helm charts that deploy Eagle to OpenShift: `eagle-public`,
-`eagle-api` and `rproxy` (in the `eao-nginx` repo). Each chart lives under `helm/<name>/` in its own
+Reference for the Helm charts that deploy Eagle to OpenShift: `eagle-public`, `eagle-admin`,
+and `eagle-api`. Each chart lives under `helm/<name>/` in its own
 repo, with one values file per environment.
 
 eagle-admin has no chart. The `helm/eagle-admin/` chart and the `eagle-admin` Helm release are
@@ -75,13 +75,14 @@ eagle-api probes `/api/health` and serves on port 3000.
 | `route.host` | `eagle-dev.apps.silver.devops.gov.bc.ca` | `eagle-test.apps.silver.devops.gov.bc.ca` | absent |
 | Autoscaling | off | off | on, 3–6 replicas at 70% CPU |
 
-The dev and test Routes point at the `rproxy` Service on `8080-tcp`, not at the app's own Service:
-`eagle-public` at `path: /`, `eagle-api` at `/api`. Prod renders no Route
-from any chart — see below.
+The dev and test Routes for `eagle-admin` (`/admin/`) and `eagle-api` (`/api`) point at the app's
+own Service. In dev and test the `eagle-public` Route at `path: /` targets the `rproxy` Service on
+`8080-tcp`; rproxy is retired and dev still runs it (test replicas: 0). Prod renders no Route from
+any chart — see below.
 
-`eagle-api` also renders a second Route in dev and test (`directRoute.enabled`), pointing
-straight at the chart's own Service instead of through `rproxy`, so Azure Front Door can reach it
-directly.
+`eagle-api` and `eagle-admin` also render a second Route in dev and test (`directRoute.enabled`),
+on a separate host, so Azure Front Door can reach each app directly. `eagle-admin`'s direct Route
+carries no `path`: the container's own nginx already serves `/admin/`.
 
 | | Dev | Test |
 |---|---|---|
@@ -107,9 +108,8 @@ Its health probes use `tcpSocket`, not `exec`, so failed checks cannot leave zom
 `eagle-api` and `eagle-public` set `route.enabled: false` in `values-prod.yaml`,
 and the chart default is off so prod does not have to remember to opt out. Two independent reasons.
 
-**The certificate.** `prod-external` already serves `projects.eao.gov.bc.ca` through rproxy and holds
-the Entrust certificate for it. These chart templates set no `tls.certificate`. A second Route for
-the same host is admitted — `path: /` differs from `prod-external`'s empty path as a
+**The certificate.** `prod-external` holds the Entrust certificate for `projects.eao.gov.bc.ca`. These chart templates set no `tls.certificate`. A second Route for
+the same host is admitted — `path: /` or `/admin/` differs from `prod-external`'s empty path as a
 string — and the public site's HTTPS can then be served with the router's default certificate.
 
 **Ownership.** `6cdc9e-prod` holds a `Route/eagle-api` with no `meta.helm.sh/release-name`
@@ -189,14 +189,14 @@ verified.
 
 ## Differences between the apps
 
-| | eagle-public | eagle-api |
-|---|---|---|
-| Port | 8080 (nginx) | 3000 (Node.js) |
-| Route path (dev, test) | `/` | `/api` |
-| Route target Service | `rproxy` | `rproxy` |
-| Node | 24.x | 24.x |
-| Secrets | none — runtime config | MongoDB, MinIO, CHES/GETOK |
-| Extras | NetworkPolicy, HPA | MongoDB, CronJobs, migration hook |
+| | eagle-public | eagle-admin | eagle-api |
+|---|---|---|---|
+| Port | 8080 (nginx) | 8080 (nginx) | 3000 (Node.js) |
+| Route path (dev, test) | `/` | `/admin/` | `/api` |
+| Route target Service (dev, test) | `rproxy` | `eagle-admin` | `eagle-api` |
+| Node | 24.x | 24.x | 24.x |
+| Secrets | none — runtime config | none — runtime config | MongoDB, MinIO, CHES/GETOK |
+| Extras | NetworkPolicy, HPA | env.js ConfigMap in prod | MongoDB, CronJobs, migration hook |
 
 eagle-api pulls its secrets by reference, never by value:
 
@@ -321,5 +321,5 @@ oc describe limitrange -n 6cdc9e-dev
 
 - [[Deployment Pipeline|Deployment-Pipeline]] — CI/CD workflows
 - [[Rollback Procedures|Rollback-Procedures]] — rolling a deployment back
-- [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]] — the rproxy chart and routing
+- [[Front Door Per-App Split|Front-Door-Per-App-Split]] — Front Door routes and origins
 - [[Architecture Overview|Architecture-Overview]] — system architecture

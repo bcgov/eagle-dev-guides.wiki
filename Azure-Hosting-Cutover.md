@@ -2,8 +2,8 @@
 
 Reference page for the Azure Front Door edge, repo `digitalspace/eagle-edge`. Both estates serve the
 eagle-public Angular bundle from Front Door and hold a separate origin group per app: Front Door
-talks to eagle-api and DEMI directly. Both estates also serve the eagle-admin console from
-storage. rproxy is not in the path for app traffic on either estate. See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the origin groups,
+talks to eagle-api, eagle-admin and DEMI directly. The `rproxy` nginx proxy is retired; see
+[[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]. See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the origin groups,
 routes and patterns, which are the same on both estates.
 
 Test also hosts DEMI's frontend and admin endpoints on the same profile.
@@ -32,8 +32,7 @@ browser → Front Door (eagle-edge-test) → route eagle-api  → eagle-api-6cdc
                                         → route default    → storage static website (eagle-public bundle)
 ```
 
-Neither `eagle-test.apps.silver.devops.gov.bc.ca` nor `eagle-prod.apps.silver.devops.gov.bc.ca` —
-the OpenShift routes that fronted app traffic through rproxy — are in this path. See
+No OpenShift proxy route is in this path. See
 [[Front Door per-app split|Front-Door-Per-App-Split]].
 
 ## Two profiles
@@ -182,14 +181,8 @@ writes over the public internet and there is no AMPLS; `Disabled` fails silently
 
 ## Rollback
 
-Both estates: see [[Front Door Per-App Split|Front-Door-Per-App-Split]] § rproxy retirement for
-scaling rproxy back up and reverting the edge routes.
-
-Prod: see also [[Rollback Procedures|Rollback-Procedures]] § eao-nginx. For eagle-admin on test
-and prod, see [[Rollback Procedures|Rollback-Procedures]] § eagle-admin on test and prod.
-
-Test: `oc scale deploy rproxy -n 6cdc9e-test --replicas=2` restores rproxy; see
-[[Front Door Per-App Split|Front-Door-Per-App-Split]] for reverting the edge routes.
+See [[Rollback Procedures|Rollback-Procedures]] § Front Door edge for putting rproxy back in the
+path and for the DNS rollback.
 
 ## Related
 

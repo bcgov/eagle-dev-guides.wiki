@@ -49,9 +49,8 @@ This is the normal path. It needs no infrastructure work.
    `target=next` selects GitHub environment `azure-next`, whose vars hold the storage
    account `eaglenexttestvymaysch2ag` and endpoint
    `eagle-public-next-test-gtaqa6dvexc6edhg.a02.azurefd.net`.
-4. Share that URL. It has no gate and no basic auth. `/api` on it reaches the test rproxy
-   (`eagle-test.apps.silver.devops.gov.bc.ca`) through the Front Door pass-through route,
-   so it shows test data.
+4. Share that URL. It has no gate and no basic auth. `/api` on it reaches test eagle-api
+   through the Front Door pass-through route, so it shows test data.
 5. A prod fix meanwhile: fix on `develop`, tag `vX.Y.Z`, ship. Then re-implement the fix
    on the next line in its own commit, and delete its entry under "Ports pending" in the
    next line's `TODO.md`. Never fix on the next line first.

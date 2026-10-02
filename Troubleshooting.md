@@ -62,7 +62,8 @@ restart rproxy after recreating an eagle-api Helm release.
 
 ### 504 Gateway Timeout on /admin/ only
 
-The root path and `/api` work, `/admin/` times out. NetworkPolicy
+Dev and prod only; test serves `/admin/` from storage. The root path and `/api` work, `/admin/`
+times out. NetworkPolicy
 `eagle-epic-allow-proxy-to-admin-frontend` only admits pods labelled `role=rproxy-eagle-epic`, and
 the rproxy pods are missing that label.
 
@@ -81,8 +82,8 @@ podLabels:
 
 ### /admin redirects to localhost or shows port 8080
 
-nginx's default trailing-slash redirect leaks the internal port. The template needs an explicit
-block:
+Dev and prod only. On test the Front Door rule `adminslash` returns the 301. nginx's default
+trailing-slash redirect leaks the internal port. The template needs an explicit block:
 
 ```nginx
 location = /admin {
@@ -222,7 +223,8 @@ Check that `init()` in `eagle-admin/src/app/services/keycloak.service.ts` still 
 
 ### eagle-admin shows "eao-epic - Client not found"
 
-eagle-admin is using `eagle-api-console` instead of `eagle-admin-console`.
+eagle-admin is using `eagle-api-console` instead of `eagle-admin-console`. The ConfigMap check below
+applies to dev and prod. On test, read the served file: `curl -s https://test.projects.eao.gov.bc.ca/admin/env.js`.
 
 ```bash
 oc get configmap eagle-admin-env-js -n 6cdc9e-{env} -o jsonpath='{.data.env\.js}'

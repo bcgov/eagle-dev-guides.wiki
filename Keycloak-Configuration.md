@@ -77,6 +77,9 @@ window.__env.configEndpoint = true;
 window.__env.KEYCLOAK_CLIENT_ID = 'eagle-admin-console';
 ```
 
+On test, the deploy workflow stamps the same two values into `env.js` before upload
+([[Deployment Pipeline|Deployment-Pipeline]]).
+
 keycloak-js is initialized with an explicit scope, so a change to the realm's default client scopes
 cannot silently drop roles from the token:
 
@@ -172,11 +175,11 @@ has no standalone permission on.
 
 | Symptom | Cause | Check |
 |---------|-------|-------|
-| "Client not found" | Frontend sent the wrong client ID | In the eagle-admin console, `window.__configService.config().KEYCLOAK_CLIENT_ID` must read `eagle-admin-console`. `eagle-api-console` means the preservation is broken, or prod is missing the `eagle-admin-env-js` ConfigMap |
+| "Client not found" | Frontend sent the wrong client ID | In the eagle-admin console, `window.__configService.config().KEYCLOAK_CLIENT_ID` must read `eagle-admin-console`. `eagle-api-console` means the preservation is broken, or prod is missing the `eagle-admin-env-js` ConfigMap, or the served test `env.js` lacks it |
 | "Page not found on Red Hat Single Sign-On" | Realm missing, or wrong URL | `curl https://dev.loginproxy.gov.bc.ca/auth/realms/eao-epic/.well-known/openid-configuration` |
 | Token validation fails | JWKS unreachable, or issuer mismatch | `oc logs -n 6cdc9e-dev deployment/eagle-api \| grep -i jwt`, then `curl <keycloak-url>/realms/eao-epic/protocol/openid-connect/certs` |
 | Every staff user lands on `/not-authorized` | JWT has no `realm_access.roles`, so `isAuthorized()` is always false | Decode the token. If `realm_access` is absent, confirm `scope: 'openid roles'` is still in `keycloakAuth.init()` and that the `roles` scope still exists on the realm; if it was removed at the realm level, contact CSS |
-| Redirect URI mismatch | Client has no matching redirect URI | Ask CSS to add it: dev `https://eagle-dev.apps.silver.devops.gov.bc.ca/admin/*`, prod `https://projects.eao.gov.bc.ca/admin/*` |
+| Redirect URI mismatch | Client has no matching redirect URI | Ask CSS to add it: dev `https://eagle-dev.apps.silver.devops.gov.bc.ca/admin/*`, test `https://test.projects.eao.gov.bc.ca/admin/*`, prod `https://projects.eao.gov.bc.ca/admin/*` |
 
 ## Related Pages
 

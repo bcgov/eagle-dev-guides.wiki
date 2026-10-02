@@ -1,8 +1,9 @@
-# Azure hosting — eagle-public
+# Azure hosting — eagle-public and eagle-admin
 
 Reference page for the Azure Front Door edge, repo `digitalspace/eagle-edge`. Both estates serve the
 eagle-public Angular bundle from Front Door and hold a separate origin group per app: Front Door
-talks to eagle-api, eagle-admin and DEMI directly. rproxy is not in the path for app traffic on
+talks to eagle-api, eagle-admin and DEMI directly. Test also serves the eagle-admin console from
+storage; prod serves it from OpenShift. rproxy is not in the path for app traffic on
 either estate. See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the origin groups,
 routes and patterns, which are the same on both estates.
 
@@ -27,7 +28,7 @@ Test:
 
 ```
 browser → Front Door (eagle-edge-test) → route eagle-api  → eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca
-                                        → route admin      → eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca
+                                        → route admin      → storage static website (eagle-admin console, `$web/admin/`)
                                         → route demi/demi-cached, usage, analytics → demi-apim-test.azure-api.net
                                         → route default    → storage static website (eagle-public bundle)
 ```
@@ -47,8 +48,9 @@ One Bicep template, `azure/main.bicep`, deploys a differently-shaped profile per
 | Front Door profile | `eagle-edge-test` | `eagle-edge-prod` |
 | eagle-public endpoint | `eagle-public-test-dbg8ghh8gjd0bscx.a02.azurefd.net` | `eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net` |
 | Storage (`$web`) | `eaglepubtestvymaysch2agd` | `eaglepubprodrhj3zycszo6j` (`.z9.web.core.windows.net`) |
+| eagle-admin storage (`$web/admin/`) | `eagleadmtestvymaysch2agd` | none; prod serves `/admin/` from OpenShift |
 | Also on this profile | DEMI frontend + DEMI admin endpoints (own storage, own CSP) | nothing else |
-| Backend origin | per-app: `eagle-api-6cdc9e-test...`, `eagle-admin-6cdc9e-test...`, `demi-apim-test.azure-api.net` — see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] | per-app: `eagle-api-6cdc9e-prod...`, `eagle-admin-6cdc9e-prod...`, `demi-apim-prod.azure-api.net` — see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] |
+| Backend origin | per-app: `eagle-api-6cdc9e-test...`, the eagle-admin storage static website, `demi-apim-test.azure-api.net` — see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] | per-app: `eagle-api-6cdc9e-prod...`, `eagle-admin-6cdc9e-prod...`, `demi-apim-prod.azure-api.net` — see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] |
 | Custom domains | `test.projects.eao.gov.bc.ca`, `www.test.projects.eao.gov.bc.ca` | `projects.eao.gov.bc.ca`, `www.projects.eao.gov.bc.ca` |
 | WAF / security policy | `eagleedgetestwaf` / `sp-test` | `eagleedgeprodwaf` / `sp-prod` |
 | Shared identity, Log Analytics, App Insights | `eagle-search-identity-test`, `eagle-search-logs-test`, `eagle-search-insights-test` (misnamed, shared with demi-api and eagle-search-api — never rename) | none (another subscription); prod's own Log Analytics/App Insights pair belongs to the availability test |

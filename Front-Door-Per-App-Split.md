@@ -12,7 +12,8 @@ share the same routes and patterns; only the origin hostname differs:
 |---|---|---|---|---|---|
 | `og-eagle-public` | `default` | `/*` | Storage static website | Storage static website | — |
 | `og-eagle-api` | `eagle-api` | `/api`, `/api/*`, `/eguide`, `/eguide/*` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-api-direct`) | `GET /api/config` |
-| `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`) | `HEAD /admin/` |
+| `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca`, unused while `adminOrigin = static` | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`) | `HEAD /admin/` |
+| `og-eagle-admin-static` | `admin` | `/admin`, `/admin/*` | Storage static website `eagleadmtestvymaysch2agd` | none | — |
 | `og-demi` | `demi`, `demi-cached` | `/demi-search/*`, `/demi-projects/*`, `/s/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
 | `og-analytics` | `usage`, `analytics` | `/api/usage/*`, `/api/analytics`, `/analytics`, `/analytics/*` | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | — |
 
@@ -20,9 +21,44 @@ Front Door rule sets carry the path rewrites for these routes: `rulesdemi` rewri
 `/demi-search/search` to `/api/search`, `/demi-projects/<id>` to `/api/projects/<id>`, and `/s/` to
 `/api/s/`; `rulesusage` rewrites `/api/usage/` to `/analytics/` and `/api/analytics` to `/analytics`;
 `ruleseagleapi` carries the `/api/v2/projects` to `/api/public/project` alias. `rulesadmin`
-also holds the `adminslash` redirect rule and `ruleseagleapi` also holds the `ssdfactsheet`
+holds the `adminslash` redirect rule and `ruleseagleapi` also holds the `ssdfactsheet`
 redirect rule, both carried over from the retired `rulesbackend` set (source:
 `eagle-edge/azure/modules/front-door.bicep` lines ~956-959).
+
+## eagle-admin origin
+
+The `admin` route has two origin groups, `og-eagle-admin` (OpenShift Route) and
+`og-eagle-admin-static` (storage web endpoint). Bicep param `adminOrigin` in
+`azure/main.<env>.bicepparam` picks one:
+
+| Env | `adminOrigin` | Serves `/admin/` from |
+|---|---|---|
+| Test | `static` | Storage static website `eagleadmtestvymaysch2agd`, resource group `c4b0a8-test-rg`, profile `eagle-edge-test` |
+| Prod | `openshift` | OpenShift Route `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` |
+
+Dev serves eagle-admin from OpenShift: Route `eagle-admin`, path `/admin/`, in `6cdc9e-dev`.
+
+`deployAdminSite` creates the storage account, `og-eagle-admin-static` and the extra `rulesadmin`
+rules. `adminUploaderPrincipalId` is the object id of the CI identity `eagle-admin-cicd-<env>`;
+it grants that identity its roles on the account and the profile.
+
+Rule set `rulesadmin`:
+
+| Rule | Effect |
+|---|---|
+| `adminslash` | 301 `/admin` to `/admin/` |
+| `spafallback` | Rewrites to `/admin/index.html` when the last path segment has no dot and the path is not under `/admin/api` |
+| `spafallbackmatrix` | Same rewrite when the last segment has matrix params (`;`) |
+| `securityheaders` | HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and on test `Content-Security-Policy-Report-Only` |
+
+A missing asset returns 404. `/admin/api/*` is never rewritten. `/api/*` goes to the `eagle-api`
+route on the same host; eagle-api runs on OpenShift.
+
+Front Door drops a leading slash from request-path condition values, so a RegEx value must not
+start with `/`.
+
+Rollback for test: [[Rollback Procedures|Rollback-Procedures]]. Full parameter notes: "eagle-admin
+static origin" in the `eagle-edge` README.
 
 ## rproxy retirement
 

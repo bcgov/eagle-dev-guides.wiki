@@ -4,6 +4,9 @@ Reference for the Helm charts that deploy Eagle to OpenShift: `eagle-public`, `e
 `eagle-api` and `rproxy` (in the `eao-nginx` repo). Each chart lives under `helm/<name>/` in its own
 repo, with one values file per environment.
 
+On test, eagle-admin is served from Azure storage, not from its chart; see
+[[Front Door Per-App Split|Front-Door-Per-App-Split]]. Dev and prod serve it from the chart.
+
 eagle-demi has no Helm chart. It runs on Azure — Functions, App Service and Cosmos DB — see
 [[Eagle DEMI|Eagle-DEMI]].
 
@@ -78,7 +81,8 @@ from any chart — see below.
 `eagle-api` and `eagle-admin` also render a second Route in dev and test (`directRoute.enabled`),
 pointing straight at the chart's own Service instead of through `rproxy`, so Azure Front Door can
 reach each app directly. `eagle-admin`'s direct Route carries no `path`: the container's own nginx
-already serves `/admin/`.
+already serves `/admin/`. On test, Front Door routes `/admin/` to storage, so nothing sends
+traffic to the test direct Route.
 
 | | Dev | Test |
 |---|---|---|

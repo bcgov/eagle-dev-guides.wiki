@@ -13,6 +13,35 @@ gh release list --repo bcgov/eagle-public --limit 10
 gh workflow run "Deploy eagle-public to Azure production (LIVE SITE)" --repo bcgov/eagle-public -f version=v2.7.31
 ```
 
+## eagle-admin on test
+
+Test serves `/admin/` from a storage static website. The OpenShift `eagle-admin` Deployment in
+`6cdc9e-test` still exists, but Front Door does not route to it on test, so `helm rollback` there
+does not change what users see.
+
+To return to an earlier tag, run `Deploy to Azure Test` with that tag as `version`
+([[Deployment Pipeline|Deployment-Pipeline]]).
+
+To serve `/admin/` from OpenShift again, either:
+
+1. Set `adminOrigin = 'openshift'` in `azure/main.test.bicepparam` in `eagle-edge` and deploy. The
+   route goes back to `og-eagle-admin`. This is the complete rollback.
+2. Before that deploy, point the route back by hand on both test endpoints, as in the "eagle-admin
+   static origin" section of the `eagle-edge` README:
+
+   ```bash
+   for ep in eagle-public-test eagle-public-next-test; do
+     az afd route update -g c4b0a8-test-rg --subscription <test subscription id> \
+       --profile-name eagle-edge-test --endpoint-name "$ep" -n admin --origin-group og-eagle-admin \
+       --cache-configuration null
+   done
+   ```
+
+   Change the param file as well. The next deploy from `main` otherwise points the route back at
+   storage.
+
+Dev and prod serve eagle-admin from OpenShift and use the methods below.
+
 The methods below are for the OpenShift repos.
 
 ## Method 1: redeploy an earlier tag
@@ -58,11 +87,11 @@ flowchart LR
 Fastest for "the previous release worked". Rolls back the whole release, image and values.
 
 ```bash
-helm history eagle-admin -n 6cdc9e-test
-helm rollback eagle-admin -n 6cdc9e-test        # previous revision
-helm rollback eagle-admin 3 -n 6cdc9e-test      # specific revision
-helm status eagle-admin -n 6cdc9e-test
-oc get pods -n 6cdc9e-test -l app.kubernetes.io/name=eagle-admin -o jsonpath='{.items[0].spec.containers[0].image}'
+helm history eagle-api -n 6cdc9e-test
+helm rollback eagle-api -n 6cdc9e-test        # previous revision
+helm rollback eagle-api 3 -n 6cdc9e-test      # specific revision
+helm status eagle-api -n 6cdc9e-test
+oc get pods -n 6cdc9e-test -l app.kubernetes.io/name=eagle-api -o jsonpath='{.items[0].spec.containers[0].image}'
 ```
 
 Ten revisions are retained. The next workflow run overwrites the rollback, so also redeploy the

@@ -128,4 +128,5 @@ masthead and the wider page container and no longer describe the built page. Str
 measurement checks still run. Unparking needs new references captured from an updated
 design handoff, with `yarn parity:reference`.
 
-For steps on wiring a new page into this layout, see [[Eagle Public Adding A Page]].
+For steps on wiring a new page into this layout, see [[Eagle Public Adding A Page]]. For project
+pages drawn from a content file, see [[Extended Project Pages|Extended-Project-Pages]].

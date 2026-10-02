@@ -33,8 +33,9 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 
 ## Keys served
 
-`GET /api/config` returns exactly these 17 keys, listed as `PUBLIC_KEYS` in
-`eagle-api/api/controllers/config.js`.
+`GET /api/config` returns up to 18 keys. Seventeen are listed as `PUBLIC_KEYS` in
+`eagle-api/api/controllers/config.js`; `ANALYTICS_API_URL` is added by the controller.
+`EXTENDED_PROJECT_PAGES` is present only when it is set.
 
 | Key | Type | Meaning |
 |-----|------|---------|
@@ -55,6 +56,7 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 | `SHOW_SURVEY_BANNER` | boolean | Display the survey banner |
 | `APPINSIGHTS_CONNECTION_STRING` | string | Application Insights connection string, loaded by eagle-public and eagle-admin browser telemetry. Empty default turns telemetry off. See [[Error Logging|Error-Logging]] |
 | `DEMI_PROJECTS_PATH` | string | Base path for DEMI project phases, short URL, and EA certificate lookups, `<path>/<projectId>`. Empty default, eagle-public issues no request |
+| `EXTENDED_PROJECT_PAGES` | object | Turns on an extended project page on the public site. Shape `{ "<24 lower-case hex project id>": "<content key>" }`, at most 50 entries. Content keys use `a-z`, `0-9` and `-`, 1 to 40 characters. Absent or `{}` means no project has one. A malformed value is dropped, so the page stays off, and eagle-api logs a warning. The site bundles the page content and picks it by content key. The value is served without sign-in, so list only projects that are already published |
 
 `SEARCH_API_PATH` empty means "use eagle-api": `getSearchApiPath()` falls back to `getApiPath()`.
 That reverts search with no redeploy, which is why anything touching this payload must preserve
@@ -133,6 +135,18 @@ Verify, allowing up to two minutes for the caches:
 ```bash
 curl -s https://eagle-dev.apps.silver.devops.gov.bc.ca/api/config | jq .
 ```
+
+## Turning off extended project pages
+
+1. Set `EXTENDED_PROJECT_PAGES` to `{}` in the `_schemaName: 'Config'` document, as in
+   [Changing a value](#changing-a-value).
+2. Request `GET /api/config` on eagle-api. The pod that answers compares the payload with the one
+   it last pushed and sends the change to DEMI. If rproxy answers from its cache, repeat the
+   request after 60 seconds.
+3. Request DEMI `GET /api/config/public`. The project id is gone from `EXTENDED_PROJECT_PAGES`.
+   DEMI sends `max-age=60`, so allow up to 60 seconds.
+
+Removing the key from the document has the same effect.
 
 ## Adding a key
 

@@ -26,6 +26,7 @@
 * [[Angular Patterns|Angular-Patterns]]
 * [[Eagle Public Page Layout|Eagle-Public-Page-Layout]]
 * [[Eagle Public Adding A Page|Eagle-Public-Adding-A-Page]]
+* [[Extended Project Pages|Extended-Project-Pages]]
 * [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]]
 * [[BCGW Project Export|BCGW-Project-Export]]
 * [[Eagle Search|Eagle-Search]]

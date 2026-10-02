@@ -74,16 +74,17 @@ keys to code tables (`types`, `sub_types`, `proponents`, `regions` twice, `proje
 One MongoDB document per project in the shared `epic` collection, discriminated by
 `_schemaName: 'Project'`.
 
-The defining feature: nearly every descriptive field lives inside three near-identical
-sub-documents, one per EA Act, and `currentLegislationYear` names the live one.
+The defining feature: nearly every descriptive field lives inside near-identical
+sub-documents, one per Act, and `currentLegislationYear` names the live one.
 
 ```
 Project
-  ├── currentLegislationYear   "legislation_2002" — points at one of the three
+  ├── currentLegislationYear   "legislation_2002" — points at one of the blocks
   ├── legislationYearList
   ├── legislation_1996 ┐
-  ├── legislation_2002 ├─ 67 fields each, same shape (projectDataDefinition)
-  ├── legislation_2018 ┘
+  ├── legislation_2002 │
+  ├── legislation_2018 ├─ 67 fields each, same shape (projectDataDefinition)
+  ├── legislation_2025 ┘
   ├── envelope: trackProjectId · region · pins · links · featuredDocuments
   │             projectCAC · cacMembers · read/write/delete · _addedBy …
   └── read: []   the ACL — 'public' present = publicly visible
@@ -93,6 +94,66 @@ A `$switch` on `currentLegislationYear` in `eagle-api/api/helpers/utils.js` merg
 to the top level at query time. The stored shape is not the API shape. Anything querying MongoDB
 directly must pick the block itself or it reads nothing. This is the single biggest trap in the
 model.
+
+### Legislation registry
+
+`LEGISLATIONS` in `eagle-api/api/helpers/constants.js` lists every Act, keyed by year. The project
+schema, the `$switch`, the centroid check on save and the POST and PUT year handling all read it.
+`LEGISLATION_KEYS`, `DEFAULT_LEGISLATION_YEAR` and `LOCKED_KEYS` are derived from it.
+
+| Year | Block | `label` | Flags |
+|------|-------|---------|-------|
+| 1996 | `legislation_1996` | `1996 Environmental Assessment Act` | |
+| 2002 | `legislation_2002` | `2002 Environmental Assessment Act` | `isDefault` |
+| 2018 | `legislation_2018` | `2018 Environmental Assessment Act` | |
+| 2025 | `legislation_2025` | `Building Canada Act` | `locked` |
+
+| Property | Effect |
+|----------|--------|
+| `label` | Written to the block's `legislation` field on POST and PUT. eagle-public matches on this string |
+| `isDefault` | The year a POST without `legislationYear` uses, and the `$switch` fallback. Exactly one entry has it |
+| `locked` | PUT and publish never move a project off this Act |
+
+### Locked Acts
+
+The admin forms know only the B.C. Acts, so saving a project from them would move a project off a
+locked Act. eagle-api refuses and writes nothing:
+
+| Call | Refused when | Status |
+|------|--------------|--------|
+| `PUT /api/project/{id}` | The project's current Act is locked and `legislationYear` names another year | 409 |
+| `PUT /api/project/{id}/publish` | The project's current Act is locked and `legislationYear` names another year | 409 |
+| `PUT /api/project/{id}/publish` | `legislationYear` is not the current year and the project has no content under it (year missing from `legislationYearList`, or the block has no `name`) | 409 |
+| `PUT /api/project/{id}` | `legislationYear` is not in the registry | 404 |
+| `PUT /api/project/{id}/publish` | `legislationYear` is not in the registry | 404 |
+
+A request that omits `legislationYear`, or names the current year, is not refused. The check runs
+again at write time, so a project that moves under a locked Act between the read and the write is
+also refused. POST with an unknown `legislationYear` answers `400`.
+
+### Adding an Act
+
+1. `eagle-api`: add an entry to `LEGISLATIONS` in `api/helpers/constants.js`.
+2. `eagle-api`: name the year in the project POST and publish descriptions in
+   `api/swagger/swagger.yaml`. A test fails until the year appears there.
+3. `eagle-public`: add an entry to `ACTS` in `src/app/utils/legislation.ts`:
+   - `year` and `label`. The `label` is identical to the eagle-api one.
+   - `href`: the Act's full text.
+   - `stages`: `detailed` draws the ten to-scale 2018 stages, `phases` draws the `List` phase rows,
+     `none` draws no assessment progress.
+   - `phaseRowsYear`, optional: the year of the `List` phase rows to use when the Act has none of
+     its own.
+
+   `detailed` is built for the 2018 stages only: `DETAILED_STAGES` and `DETAILED_PHASES` in
+   `src/app/pages/project/assessment-stages.ts` are the 2018 model. Another B.C. Act that needs a
+   to-scale view needs its own stage model there. Without one, use `phases`.
+4. `eagle-demi`: nothing. The merge finds blocks by the pattern `legislation_YYYY`. See eagle-demi
+   wiki `Sync-Architecture`.
+5. Check the index count on the shared collection. Each Act block adds 5 indexes and MongoDB
+   allows 64 per collection.
+6. If the Act needs `List` rows, seed them separately. The registry does not create them.
+
+eagle-admin has per-year forms and is not covered by the registry.
 
 ### Gotchas
 

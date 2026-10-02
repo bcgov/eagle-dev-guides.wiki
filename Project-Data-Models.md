@@ -166,6 +166,11 @@ eagle-admin has per-year forms and is not covered by the registry.
 - Every model shares one collection. A query without `_schemaName` crosses types.
 - People are denormalised. `projectLead` (string) sits beside `projectLeadId` (ObjectId) and can
   drift.
+- `projectLeadId` and `responsibleEPDId` are optional on `POST /project` and `PUT /project/{projId}`.
+  A missing, null or empty value is stored as null. A value that is not a valid id answers 400 and
+  nothing is written. Clearing an id on update also clears its name string (`projectLead` or
+  `responsibleEPD`). `proponent` is still required on create. eagle-admin cannot open a project
+  where exactly one of the two ids is null; both null works.
 - `trackProjectId` is declared with a unique sparse index but is unpopulated in practice. The
   Track–Eagle link runs the other way, through Track's `epic_guid`.
 

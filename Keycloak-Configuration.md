@@ -179,7 +179,7 @@ has no standalone permission on.
 | "Page not found on Red Hat Single Sign-On" | Realm missing, or wrong URL | `curl https://dev.loginproxy.gov.bc.ca/auth/realms/eao-epic/.well-known/openid-configuration` |
 | Token validation fails | JWKS unreachable, or issuer mismatch | `oc logs -n 6cdc9e-dev deployment/eagle-api \| grep -i jwt`, then `curl <keycloak-url>/realms/eao-epic/protocol/openid-connect/certs` |
 | Every staff user lands on `/not-authorized` | JWT has no `realm_access.roles`, so `isAuthorized()` is always false | Decode the token. If `realm_access` is absent, confirm `scope: 'openid roles'` is still in `keycloakAuth.init()` and that the `roles` scope still exists on the realm; if it was removed at the realm level, contact CSS |
-| Redirect URI mismatch | Client has no matching redirect URI | Ask CSS to add it: dev `https://eagle-dev.apps.silver.devops.gov.bc.ca/admin/*`, test `https://test.projects.eao.gov.bc.ca/admin/*`, prod `https://projects.eao.gov.bc.ca/admin/*` |
+| Redirect URI mismatch | Client has no matching redirect URI | Ask CSS to add it: test `https://test.projects.eao.gov.bc.ca/admin/*`, prod `https://projects.eao.gov.bc.ca/admin/*` |
 
 ## Related Pages
 

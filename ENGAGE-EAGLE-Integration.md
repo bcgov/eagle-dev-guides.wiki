@@ -148,10 +148,11 @@ Publish and unpublish stay available through `PUT /api/commentperiod/{id}/publis
 
 ## eagle-public behaviour
 
-eagle-public reads comment period data from eagle-api only, and makes no ENGAGE API call at
-runtime. `CommentingTabComponent` lists ENGAGE comment periods alongside native ones, deduplicating
-by `metURL`, and opens `metURL` in a new tab when one is selected. `EngageBannerComponent` renders
-from the comment period record it is passed.
+eagle-public (Angular line) reads comment period data from DEMI and makes no ENGAGE API call at
+runtime. The site is read-only: it has no comment form, file upload or CAC sign-up. Comments are
+taken in ENGAGE only. A comment period with `isMet` and an http or https `metURL` shows a link to
+ENGAGE that opens in a new tab. Legacy comments are stored in DEMI and read through
+`/demi-search/search?dataset=Comment`.
 
 ## Related
 

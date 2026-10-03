@@ -37,7 +37,7 @@ There is no eagle-api fallback and no kill switch.
 | `/demi-projects/<id>` | one project |
 | `/demi-search/config` | runtime config |
 | `POST /demi-search/gate` | test-site access gate |
-| `/demi-search/documents/<id>/download?redirect=1` | document links |
+| `/demi-search/documents/<id>/download?redirect=1` | document links. `&inline=1` makes pdf, png, jpeg, gif and webp open in the browser; other types still download. View links send it, download actions do not |
 
 Datasets read through `/demi-search/search`:
 
@@ -115,6 +115,7 @@ There is no eagle-api public endpoint for a notification; the detail page reads 
 
 - Filters are `and[key]=value`, not bare query params.
 - `top` and `docIds` are the exception: sent bare, not wrapped in `and[]`.
+- `docIds=a|b` lookups go 50 ids per request. The Azure edge returns 404 for a query string over about 1900 characters.
 - `pageSize` on a filtered search caps at 500.
 - A single-record read filters on `and[_id]=<id>`. A bare `_id=<id>` is silently ignored by
   eagle-api's `/api/search`, so it only works against `/demi-search`.

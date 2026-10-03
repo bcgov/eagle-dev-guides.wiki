@@ -134,22 +134,21 @@ win over everything in `env.js`. With `false` it uses `env.js` alone.
 
 ### eagle-public proxy rules
 
-`proxy.conf.js` routes four prefixes:
+`proxy.conf.js` routes three prefixes:
 
 | Prefix | Target |
 |--------|--------|
-| `/api` | `API_LOCATION` |
-| `/analytics` | `API_LOCATION` |
-| `/eagle-search` | `API_LOCATION` |
-| `/demi-search` | `https://demi-api-test.azurewebsites.net`, rewritten to `/api` |
+| `/demi-projects` | `https://demi-apim-test.azure-api.net`, rewritten to `/api/projects` |
+| `/demi-search/config` | `https://demi-apim-test.azure-api.net`, rewritten to `/api/config/public` |
+| `/demi-search` | `https://demi-apim-test.azure-api.net`, rewritten to `/api` |
 
-The last two exist because `SEARCH_API_PATH` from a deployed `/api/config` is relative — nginx
-supplies the `/api` on the far side. Without a rule those requests hit `localhost:4200` and 404
+The `/demi-` rules exist because `SEARCH_API_PATH` from `/demi-search/config` is relative: the
+gateway supplies the `/api` on the far side. Without a rule those requests hit `localhost:4200` and 404
 while every other call succeeds, which reads as "search is broken" rather than "the proxy is short a
 line".
 
-`/demi-search` goes straight to the App Service rather than through `API_LOCATION` because test's
-rproxy gates that location behind basic auth. `/api` is not gated, so it can go through the site.
+The `/demi-` paths go straight to the `demi-apim-test` gateway rather than through `API_LOCATION`
+because the gateway answers anonymously and the test site answers them with basic auth.
 
 Do not work around a missing rule by adding `http://localhost:4200` to the search API's CORS
 allowlist. `siteConfig.cors` is a whole-collection PUT on a live API, so that is a standing
@@ -175,7 +174,7 @@ Architecture|Analytics-Architecture]] for what eagle-analytics does with the tra
 Check `SEARCH_API_PATH` first. Empty means `/demi-search`, not "no search". Read the served value:
 
 ```bash
-curl -s https://eagle-test.apps.silver.devops.gov.bc.ca/api/config | jq .SEARCH_API_PATH
+curl -s https://test.projects.eao.gov.bc.ca/demi-search/config | jq .SEARCH_API_PATH
 ```
 
 It is one field on the `Config` document. There is no

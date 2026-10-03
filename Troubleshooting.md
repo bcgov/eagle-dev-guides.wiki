@@ -3,63 +3,6 @@
 Symptom, cause, fix. Namespaces are `6cdc9e-dev`, `6cdc9e-test`, `6cdc9e-prod`; `{env}` below stands
 for one of them.
 
-## Reverse proxy and routing
-
-### /api/config returns 503, every path shows "Application is not available"
-
-rproxy has lost its templated nginx config. The eao-nginx image builds location blocks from
-environment variables such as `${NGINX__EPIC__PROXY__API}`; if substitution did not run, nginx
-serves its default config and nothing routes.
-
-```bash
-POD=$(oc get pod -n 6cdc9e-{env} -l app.kubernetes.io/name=rproxy -o name | head -1)
-oc exec -n 6cdc9e-{env} $POD -- grep -c "location /api" /etc/nginx/conf.d/*.conf   # 0 means missing
-oc exec -n 6cdc9e-{env} $POD -- env | grep NGINX__EPIC
-oc exec -n 6cdc9e-{env} $POD -- curl -s http://eagle-api:3000/api/config | head -c 200
-```
-
-If the API answers directly but nginx has no `/api` block, restart rproxy so the entrypoint
-re-renders the template:
-
-```bash
-oc rollout restart deploy/rproxy -n 6cdc9e-{env}
-oc rollout status deploy/rproxy -n 6cdc9e-{env}
-```
-
-If the config is still missing after the restart, the image or its Helm values are wrong. See
-[[Reverse Proxy Configuration|Reverse-Proxy-Configuration]].
-
-### /api/config returns 503 but rproxy works from inside the cluster
-
-The OpenShift Route targets the wrong port. Every EPIC route points at the `rproxy` Service on
-`8080-tcp`, including `eagle-api` — nothing routes straight to `eagle-api:3000`.
-
-```bash
-oc get route eagle-api -n 6cdc9e-{env} -o jsonpath='{.spec.to.name} {.spec.port.targetPort}'
-# expected: rproxy 8080-tcp
-```
-
-Fix:
-
-```bash
-oc patch route eagle-api -n 6cdc9e-{env} --type=json \
-  -p='[{"op":"replace","path":"/spec/port/targetPort","value":"8080-tcp"}]'
-```
-
-### API returns 502 Bad Gateway
-
-rproxy has cached an old Service IP for eagle-api. This happens after the eagle-api Service is
-deleted and recreated, such as by a Helm uninstall and reinstall.
-
-```bash
-oc get svc eagle-api -n 6cdc9e-{env} -o jsonpath='{.spec.clusterIP}'
-POD=$(oc get pod -n 6cdc9e-{env} -l app.kubernetes.io/name=rproxy -o name | head -1)
-oc exec -n 6cdc9e-{env} $POD -- env | grep EAGLE_API_SERVICE_HOST
-```
-
-If the two differ, restart rproxy: `oc rollout restart deploy/rproxy -n 6cdc9e-{env}`. Always
-restart rproxy after recreating an eagle-api Helm release.
-
 ## eagle-api
 
 ### Migration job fails or Helm upgrade hangs
@@ -201,31 +144,24 @@ oc get configmap eagle-admin-env-js -n 6cdc9e-{env} -o jsonpath='{.data.env\.js}
 The ConfigMap should hold only `configEndpoint` and `KEYCLOAK_CLIENT_ID`. Recreate it and restart
 the pod if it is wrong. Format is in [[Keycloak Configuration|Keycloak-Configuration]].
 
-### Blank page
+### Public site shows "EPIC is temporarily unavailable"
 
-Check the browser console first, then whether `/api/public/config` returns data, then whether nginx
-is serving the bundle. The usual causes are a failing config endpoint, an Angular base href that
-does not match the route path, or a JavaScript error.
-
-### GET /api/public/config — ERR_CONNECTION_REFUSED
+The site fetches `/demi-search/config` up to 3 times at startup, then shows this page. It has no
+fallback to `env.js` or `/api/config`. Read the endpoint:
 
 ```bash
-oc get pods -n 6cdc9e-{env} | grep eagle-api
-oc exec -n 6cdc9e-{env} deploy/eagle-public -- curl -s http://eagle-api:3000/api/
+curl -s -o /dev/null -w '%{http_code}\n' https://<host>/demi-search/config
 ```
 
-Either eagle-api is down, its Service has no endpoints, or rproxy is not routing `/api`.
+A non-200 answer means demi-api or the Azure edge route is failing. See [[Eagle
+Search|Eagle-Search]] for the routes the site calls.
 
-### Config loads but the values are wrong
+### Public site is blank or a list is empty
 
-```bash
-oc exec -n 6cdc9e-{env} deploy/eagle-public -- \
-  cat /tmp/app/dist/eagle-public/browser/env.js | head -5   # configEndpoint must be true
-curl -s https://eagle-{env}.apps.silver.devops.gov.bc.ca/api/public/config | jq
-```
-
-Config precedence and the `env.js` caching trap are in
-[[Configuration Management|Configuration-Management]].
+Check the browser console, then the Network tab. Every read goes to `/demi-search/search` or
+`/demi-projects/<id>`; the site makes no request to eagle-api. The only `/api/` call is the
+analytics post `/api/usage/events`. A 404 on a long `docIds` query means the query string passed
+about 1900 characters; ids are sent 50 per request.
 
 ### Loading spinner never clears
 
@@ -288,8 +224,8 @@ Check, in order, that the tag exists, that the deployment references the reposit
 that the pull secret is present.
 
 ```bash
-oc get imagestreamtag eagle-public:v1.2.3 -n 6cdc9e-tools
-oc get deployment eagle-public -n 6cdc9e-{env} \
+oc get imagestreamtag eagle-api:v1.2.3 -n 6cdc9e-tools
+oc get deployment eagle-api -n 6cdc9e-{env} \
   -o jsonpath='{.spec.template.spec.containers[0].image}'
 oc get secret -n 6cdc9e-{env} | grep pull
 ```

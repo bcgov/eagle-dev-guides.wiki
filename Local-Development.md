@@ -129,7 +129,7 @@ Restart the dev server after any `env.js` change.
 | Deployed dev | `true` | `https://eagle-dev.apps.silver.devops.gov.bc.ca` |
 | Local eagle-api | `false` | `http://localhost:3000` |
 
-With `configEndpoint = true` the app fetches `/api/config` from that environment and those values
+With `configEndpoint = true` eagle-admin fetches `/api/config` and eagle-public fetches `/demi-search/config` from that environment and those values
 win over everything in `env.js`. With `false` it uses `env.js` alone.
 
 ### eagle-public proxy rules
@@ -172,14 +172,13 @@ Architecture|Analytics-Architecture]] for what eagle-analytics does with the tra
 
 ### If search returns nothing
 
-Check `SEARCH_API_PATH` first. Empty is the kill switch, not a bug — it means the environment is
-deliberately serving search from eagle-api's MongoDB:
+Check `SEARCH_API_PATH` first. Empty means `/demi-search`, not "no search". Read the served value:
 
 ```bash
 curl -s https://eagle-test.apps.silver.devops.gov.bc.ca/api/config | jq .SEARCH_API_PATH
 ```
 
-It is one field on the `Config` document, and it turns search over without a deploy. There is no
+It is one field on the `Config` document. There is no
 local search backend to run: demi-api is an Azure service behind a private endpoint, so pointing at
 a deployed environment is the only option. See [[Eagle Search|Eagle-Search]].
 

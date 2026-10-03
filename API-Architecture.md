@@ -71,32 +71,11 @@ either layer.
 
 ## Search backend selection
 
-`SEARCH_API_PATH` decides where Project, Document and DocumentChunk searches are served from
-(`api/controllers/search.js`). Set, they route to the external search service. Empty, they fall back
-to eagle-api's own MongoDB queries.
-
-The empty value is the kill switch, which is why the MongoDB fallback path must keep working. See
+eagle-public does not call eagle-api for public reads. It reads every dataset from DEMI through
+`SEARCH_API_PATH`, which is `/demi-search` when empty. eagle-api's own `/api/search` and
+`/api/public/search` MongoDB queries stay for eagle-admin and other callers. See
 [[Eagle Search|Eagle-Search]].
 
-## Search access control
-
-`/api/public/search` and `/api/search` both route through `executeQuery` and enforce two independent
-controls.
-
-### Document ACL
-
-Every document carries a `read` array of the roles allowed to see it.
-
-| `read` value | Visible to |
-|---|---|
-| `['public']` | Everyone |
-| `['sysadmin', 'staff']` | Staff and sysadmin |
-| `['sysadmin']` | Sysadmin |
-
-`api/aggregators/searchAggregator.js` enforces it at query time with a `$redact` stage against the
-caller's Keycloak roles merged with `['public']`. A document whose `read` array shares no member
-with that set is pruned. A document with no `read` field at all descends into sub-documents rather
-than being dropped.
 
 ### Anonymous reads on protected routes
 
@@ -104,8 +83,7 @@ A route that declares `security: - Bearer: []` in `swagger.yaml` rejects an unau
 with two exceptions: anything under `/public`, and an operation that also declares
 `x-anonymous-read: true`. `api/helpers/auth.js` decides on that declaration.
 
-eagle-public runs entirely without a token against `API_PATH` of `/api`, not `/api/public`. Two other
-callers cannot send one either: eagle-admin opens documents with `window.open`, and the DEMI admin
+Callers that cannot send a token: eagle-admin opens documents with `window.open`, and the DEMI admin
 panel reads eagle-api across an origin it deliberately withholds its token from. These operations
 carry the flag:
 
@@ -117,7 +95,7 @@ carry the flag:
 | `GET /document/{docId}/fetch`, `GET /document/{docId}/fetch/{filename}` | eagle-admin opens these with `window.open`, which cannot attach a bearer |
 | `GET /commentperiod`, `GET /commentperiod/{commentPeriodId}` | Comment period pages |
 | `GET /organization` | Proponent names |
-| `GET /materialized-views/status` | DEMI admin's Uptime screen — the one entry eagle-public does not call |
+| `GET /materialized-views/status` | DEMI admin's Uptime screen |
 
 The flag changes nothing when a token is sent: it is still verified, and `x-security-scopes` still
 applies, so staff get their elevated results on the same route. It only decides what happens when no

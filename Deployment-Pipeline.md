@@ -191,8 +191,17 @@ Prod users are served the Azure bundle through rproxy. See [[Azure Hosting|Azure
 
 ### eagle-public release lines
 
-eagle-public has a release line (`develop`) and, when a change can't ship behind a flag,
-a next line (`react`, tags `v3.0.0-beta.N`). Cutting and publishing a next-line tag:
+eagle-public has a release line (`develop`, Angular, no dev deployment) and, when a change can't
+ship behind a flag, a next line (`react`, tags `v3.0.0-beta.N`). Releasing the `develop` line,
+each step a manual dispatch:
+
+```bash
+gh workflow run "Create Release Tag" --repo bcgov/eagle-public --ref develop -f version=vX.Y.Z
+gh workflow run "Deploy eagle-public to Azure staging" --repo bcgov/eagle-public --ref vX.Y.Z -f version=vX.Y.Z
+gh workflow run "Deploy eagle-public to Azure production (LIVE SITE)" --repo bcgov/eagle-public --ref vX.Y.Z -f version=vX.Y.Z
+```
+
+Cutting and publishing a next-line tag:
 
 ```bash
 gh workflow run "Create Release Tag" --repo bcgov/eagle-public --ref react -f version=v3.0.0-beta.1

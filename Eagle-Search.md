@@ -9,43 +9,37 @@ covers what DEMI exposes to eagle-public, and
 cover the index. The retired `eagle-search` repo and what remains of its Azure estate are on
 [[Eagle Search Archive|Eagle-Search-Archive]].
 
-Reads go to DEMI. Writes — comment submit, attachment upload, CAC sign-up, gate password — always
-go to eagle-api; DEMI never takes a write from eagle-public.
+eagle-public reads everything from DEMI. It makes no eagle-api call. Comments are collected in
+ENGAGE only.
 
 ## Which backend answers
 
-Two keys in the Mongo `Config` document (`_schemaName: 'Config'`), read from `/api/config`, decide.
+Two keys in the Mongo `Config` document (`_schemaName: 'Config'`), served by `/demi-search/config`, set
+the paths.
 
 | Key | Empty value means | Routes |
 |---|---|---|
-| `SEARCH_API_PATH` | fall back to eagle-api `/api/search` | every dataset in the table below |
-| `DEMI_PROJECTS_PATH` | eagle-public issues no request | DEMI project point read (phases, short URL, EA certificate) |
+| `SEARCH_API_PATH` | `/demi-search` | every dataset listed below |
+| `DEMI_PROJECTS_PATH` | `/demi-projects` | DEMI project point read (phases, short URL, EA certificate) |
 
-Both empty is the kill switch: pure eagle-api mode, nothing leaves eagle-public for DEMI.
+There is no eagle-api fallback and no kill switch.
 
 | Environment | `SEARCH_API_PATH` | Who answers |
 |---|---|---|
 | prod | `/demi-search` | rproxy `location = /demi-search/search` proxies to `demi-api-prod`; demi-api reads `demi-cosmos-prod` |
 | test | `/demi-search` | rproxy `location = /demi-search/search` proxies to `demi-api-test.azurewebsites.net`; demi-api reads Cosmos |
-| dev | empty | eagle-api serves everything from MongoDB |
 
-Empty is the kill switch for search alone too. Set it and search reverts to eagle-api with no
-deploy:
+## Routes eagle-public calls
 
-```javascript
-db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '' } })             // kill switch: eagle-api Mongo
-db.epic.updateOne({ _schemaName: 'Config' }, { $set: { SEARCH_API_PATH: '/demi-search' } }) // live: demi-api
-```
+| Route | Use |
+|---|---|
+| `/demi-search/search?dataset=<name>` | lists and details |
+| `/demi-projects/<id>` | one project |
+| `/demi-search/config` | runtime config |
+| `POST /demi-search/gate` | test-site access gate |
+| `/demi-search/documents/<id>/download?redirect=1` | document links |
 
-Run with the root user from the `eagle-api-mongodb` secret, auth database `admin`.
-
-Propagation is bounded by the `/api/config` cache and the browser's 60 s `max-age`, about 40 s to
-two minutes.
-
-## Datasets read through `/demi-search/search`
-
-On the `react` line (see [[Eagle Public Release Lines|Eagle-Public-Release-Lines]]), eagle-public
-sends these datasets to `SEARCH_API_PATH` instead of eagle-api:
+Datasets read through `/demi-search/search`:
 
 - Project
 - Document
@@ -57,20 +51,13 @@ sends these datasets to `SEARCH_API_PATH` instead of eagle-api:
 - CommentPeriod
 - Comment
 
-## Fallbacks with no eagle-api `/search` equivalent
-
-Two reads have no matching shape on the `/api/search` side, so eagle-public keeps a direct
-eagle-api call for them regardless of `SEARCH_API_PATH`:
-
-- Comments: `GET /api/public/comment?period=<id>`
-- Home page top news: `GET /api/public/recentActivity?top=true`
-
 ## Document download
 
-eagle-public asks `/demi-search/bulk-downloads` for a presigned URL and navigates the browser to
-it directly; it never fetches the bytes itself, because the Content-Security-Policy has no blob
-host to hold them in-page. If that request fails, eagle-public falls back to eagle-api's
-`/api/document/:id/download`.
+Document links go to `/demi-search/documents/<id>/download?redirect=1`. From DEMI `v0.133.0` the
+route also takes `inline=1`: PDF, PNG, JPEG, GIF and WebP open in the browser, and other types stay
+attachments. The bulk zip flow asks `/demi-search/bulk-downloads` for a presigned URL and navigates
+the browser to it directly; it never fetches the bytes itself, because the Content-Security-Policy
+has no blob host to hold them in-page.
 
 ## Unified search page (react line)
 

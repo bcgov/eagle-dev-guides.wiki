@@ -86,8 +86,7 @@ number is.
 ## Where things went
 
 - Search itself: DEMI (`eagle-demi`). Production search is served by `demi-api-prod`
-  (`SEARCH_API_PATH: /demi-search`); the only fallback is the Mongo kill switch
-  (`SEARCH_API_PATH: ''`), which makes eagle-api serve search from MongoDB directly. DEMI derives
+  (`SEARCH_API_PATH: /demi-search`). eagle-public has no eagle-api fallback. DEMI derives
   chunk visibility from the parent document at query time, so `resync.js`, `stamp.js` and
   `awaitParents` were not ported.
 - The ACL gate: `eagle-demi/src/scripts/probe-acl.js`, replacing `scripts/check-acl.js`. The

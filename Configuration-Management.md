@@ -2,8 +2,9 @@
 
 Runtime configuration for the EPIC frontends. Reference page.
 
-`eagle-admin` and `eagle-public` fetch their settings from `/api/config` at startup, so one Docker
-image works in every environment: the build bakes in only enough to reach the API, and the rest
+`eagle-admin` fetches its settings from `/api/config` at startup. `eagle-public` fetches the same
+payload from `/demi-search/config` (see [Public config via DEMI](#public-config-via-demi)). One
+build works in every environment: the build bakes in only enough to reach the API, and the rest
 arrives at runtime.
 
 ## Where the payload comes from
@@ -42,8 +43,8 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 | `ENVIRONMENT` | string | `dev`, `test`, `prod` |
 | `BANNER_COLOUR` | string | CSS class: `red`, `orange`, `yellow`, `green`, `purple`, or empty |
 | `LOG_LEVEL` | number | 0 All, 1 Debug, 2 Info, 3 Warn, 4 Error |
-| `API_PATH` | string | API route prefix, default `/api` |
-| `SEARCH_API_PATH` | string | Base path for Project, Document and DocumentChunk search |
+| `API_PATH` | string | eagle-admin API route prefix, default `/api` |
+| `SEARCH_API_PATH` | string | eagle-public base path for every public read. Empty means `/demi-search` |
 | `ADMIN_PATH` | string | Admin frontend path, default `/admin/` |
 | `CONTENT_SEARCH` | boolean | Gates eagle-public's Document Content tab. No default, so absent unless a Config row sets it |
 | `ACCESS_GATE` | boolean | Tells eagle-admin and eagle-public to show a password curtain before the app. See [Access gate](#access-gate) below |
@@ -58,9 +59,8 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 | `DEMI_PROJECTS_PATH` | string | Base path for DEMI project phases, short URL, and EA certificate lookups, `<path>/<projectId>`. Empty default, eagle-public issues no request |
 | `EXTENDED_PROJECT_PAGES` | object | Turns on an extended project page on the public site. Shape `{ "<24 lower-case hex project id>": "<content key>" }`, at most 50 entries. Content keys use `a-z`, `0-9` and `-`, 1 to 40 characters. Absent or `{}` means no project has one. A malformed value is dropped, so the page stays off, and eagle-api logs a warning. The site bundles the page content and picks it by content key. The value is served without sign-in, so list only projects that are already published |
 
-`SEARCH_API_PATH` empty means "use eagle-api": `getSearchApiPath()` falls back to `getApiPath()`.
-That reverts search with no redeploy, which is why anything touching this payload must preserve
-empty strings rather than filter on truthiness. See [[Eagle Search|Eagle-Search]].
+eagle-public's `getSearchApiPath()` returns `/demi-search` when `SEARCH_API_PATH` is empty or unset.
+There is no eagle-api fallback. See [[Eagle Search|Eagle-Search]].
 
 Three keys are deliberately absent from the model and are never served:
 
@@ -70,11 +70,10 @@ Three keys are deliberately absent from the model and are never served:
 | `KEYCLOAK_CLIENT_ID` | eagle-admin keeps its own from `env.js`; eagle-public has no Keycloak |
 | `ENGAGE_API_URL` | No consumer in either frontend |
 
-## Public config via DEMI (eagle-public react line)
+## Public config via DEMI
 
-eagle-public's react line (see [[Eagle Public Release Lines|Eagle-Public-Release-Lines]]) can read
-its config from DEMI instead of eagle-api. `env.js`'s `CONFIG_PATH` selects the source: empty means
-`/api/config` as above; a path means DEMI's `/config/public` is tried first.
+eagle-public reads its config from DEMI, not eagle-api. `env.js`'s `CONFIG_PATH` names the URL; empty
+means `/demi-search/config`, and the deploy workflows set it to that value.
 
 ```
 MongoDB `Config` document → eagle-api GET /api/config
@@ -83,14 +82,13 @@ MongoDB `Config` document → eagle-api GET /api/config
   → GET /config/public → rproxy /demi-search/config → eagle-public
 ```
 
-Fetch order in `fetchRemoteConfig()` (`src/app/config/config.ts`):
+Fetch order in `fetchRemoteConfig()` (`src/app/services/config.service.ts` on `develop`):
 
-1. `CONFIG_PATH` set: one attempt, 5 s timeout. The body must carry `ENVIRONMENT` and a boolean
-   `ACCESS_GATE`, or it counts as a failure — a partial payload would leave `ACCESS_GATE` unset and
-   drop the access curtain.
-2. Missing, timed out, or partial: falls through to the `/api/config` retry loop unchanged (3
-   attempts, 5 s each).
-3. `CONFIG_PATH` empty: `/api/config` only, exactly as described above.
+1. Up to 3 attempts, 12 s timeout each, with a growing pause between them. The body must carry
+   `ENVIRONMENT` and a boolean `ACCESS_GATE`, or it counts as a failure. A partial payload would
+   leave `ACCESS_GATE` unset and drop the access curtain.
+2. After the third failure the app shows an "EPIC is temporarily unavailable" page. There is no
+   `env.js` or eagle-api fallback.
 
 DEMI's copy follows eagle-api automatically. `GET /api/config` has no write controller of its own —
 a hand edit in Mongo is the only way the document changes — so the mirror hangs off that read path:
@@ -107,16 +105,14 @@ back to eagle-api's live payload. See eagle-demi wiki `Seeding` for the command 
 below for the endpoint.
 
 A missing or unseeded document answers `503` with `Cache-Control: no-store` rather than a default
-payload, so a hole in DEMI closes the access curtain instead of opening it. eagle-public's fallback
-to `/api/config` is what keeps the site booting through that 503.
-
-No deploy workflow sets `CONFIG_PATH`; `env.js` ships it empty in dev, test and prod, so every
-environment reads `/api/config` only.
+payload, so a hole in DEMI closes the access curtain instead of opening it. eagle-public shows the
+unavailable page until the document exists.
 
 ## Access gate
 
 `ACCESS_GATE: true` makes eagle-admin and eagle-public render a password curtain instead of the
-app until `POST /api/public/gate` accepts a password. eagle-api compares the posted password to
+app until a gate endpoint accepts a password: eagle-admin posts to eagle-api `POST /api/public/gate`,
+eagle-public to `POST /demi-search/gate`. The eagle-api endpoint compares the posted password to
 `ACCESS_GATE_PASSWORD` (an environment variable, never served in the config payload) and returns
 204 on match, 401 on mismatch, 404 if `ACCESS_GATE_PASSWORD` is unset — so the route's existence
 is not advertised on prod, which runs no gate. The endpoint carries no `security` block; the global
@@ -176,7 +172,7 @@ Phase 1, `env.js`, synchronous — the values a `<script>` tag already put on `w
 this._config.set({ ...(window.__env || {}) });
 ```
 
-Phase 2, `/api/config`, awaited, and only when the build turned it on:
+Phase 2, `/api/config` (eagle-admin) or `/demi-search/config` (eagle-public), awaited, and only when the build turned it on:
 
 ```typescript
 if (this._config().configEndpoint === true) {

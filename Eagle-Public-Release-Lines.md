@@ -12,6 +12,25 @@ Anything else, including large features, goes on `develop` behind a config flag
 (`/api/config` supplies runtime flags, e.g. `CONTENT_SEARCH`) and ships dark. Only stand
 up a next line when the change fails that test.
 
+## Releasing on the Angular line
+
+The Angular line has no dev deployment. Each release goes to the test site, then prod. Every
+workflow is a manual dispatch.
+
+1. Tag `develop`:
+   ```bash
+   gh workflow run "Create Release Tag" --repo bcgov/eagle-public --ref develop -f version=vX.Y.Z
+   ```
+2. Deploy the tag to the test site:
+   ```bash
+   gh workflow run "Deploy eagle-public to Azure staging" --repo bcgov/eagle-public --ref vX.Y.Z -f version=vX.Y.Z
+   ```
+3. Check the test site, then deploy the same tag to prod:
+   ```bash
+   gh workflow run "Deploy eagle-public to Azure production (LIVE SITE)" --repo bcgov/eagle-public --ref vX.Y.Z -f version=vX.Y.Z
+   ```
+   Rollback is the previous `vX.Y.Z` tag.
+
 ## Using the existing channel
 
 This is the normal path. It needs no infrastructure work.

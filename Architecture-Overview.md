@@ -49,7 +49,8 @@ flowchart TB
     RProxy -->|"/demi-search/search"| DEMI
     RProxy -->|"/demi-projects/{id}"| DEMI
 
-    Public & Admin -.->|"/api/config"| API
+    Admin -.->|"/api/config"| API
+    Public -.->|"/demi-search/config"| DEMI
     Public & Admin -.->|events| APIM
     Staff -.->|OIDC login| Keycloak
     Admin & API -.->|token validation| Keycloak
@@ -96,11 +97,11 @@ Repository: [bcgov/eao-nginx](https://github.com/bcgov/eao-nginx). Config templa
 ### eagle-public
 
 Angular 21 on Node.js 24. Public interface for viewing environmental assessments: project search,
-document viewing, comment submission. Fetches runtime configuration from `/api/config` when the
-Dockerfile has set `configEndpoint = true`.
+and document viewing. Fetches runtime configuration from `/demi-search/config` when the deploy
+build has set `configEndpoint = true`.
 
-Search for the `Project`, `Document` and `DocumentChunk` datasets goes to the path in
-`SEARCH_API_PATH`; every other dataset stays on eagle-api. See [[Eagle Search|Eagle-Search]].
+Every read goes to DEMI through `SEARCH_API_PATH` (`/demi-search` when empty); there is no eagle-api
+fallback. See [[Eagle Search|Eagle-Search]].
 
 In test and prod the bundle is served from Azure Storage behind Front Door. See
 [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
@@ -118,14 +119,14 @@ Front Door. Dev has no admin app; the OpenShift hosting is retired. See [[Azure 
 Express on Node.js 24, backed by MongoDB. All models share one `epic` collection and are
 discriminated by `_schemaName`.
 
-Endpoints used by every frontend:
+Endpoints eagle-api serves to eagle-admin and other callers:
 
 | Endpoint | Purpose |
 |----------|---------|
 | `GET /api/config` | Runtime configuration, unauthenticated, no secrets |
 | `GET /api/public/project`, `/api/public/project/{projId}` | Public project data |
 | `GET /api/public/document`, `/api/public/document/{docId}` | Public document metadata |
-| `GET /api/public/search` | Mongo-backed search fallback |
+| `GET /api/public/search` | MongoDB-backed search |
 
 Two CronJobs reuse the eagle-api image and connect straight to MongoDB to refresh materialized
 views: `eagle-cron-hot` every 30 minutes and `eagle-cron-cold` at 02:00.
@@ -178,36 +179,32 @@ sequenceDiagram
     participant User
     participant RProxy as eao-nginx
     participant Public as eagle-public
-    participant API as eagle-api
-    participant DB as MongoDB
+    participant DEMI as demi-api
 
     User->>RProxy: GET /p/project-123
     RProxy->>Public: GET /p/project-123
     Public-->>User: Angular SPA
 
-    User->>RProxy: GET /api/config
-    RProxy->>API: GET /api/config
-    API-->>User: Runtime configuration
+    User->>RProxy: GET /demi-search/config
+    RProxy->>DEMI: GET /config/public
+    DEMI-->>User: Runtime configuration
 
-    User->>RProxy: GET /api/public/project/project-123
-    RProxy->>API: GET /api/public/project/project-123
-    API->>DB: Query project
-    DB-->>API: Project document
-    API-->>User: Project JSON
+    User->>RProxy: GET /demi-projects/project-123
+    RProxy->>DEMI: GET /demi-projects/project-123
+    DEMI-->>User: Project JSON
 ```
 
 ## Runtime configuration
 
-Both Angular apps read their configuration at runtime, so a configuration change needs no rebuild.
+eagle-admin and eagle-public read their configuration at runtime, so a configuration change needs no rebuild.
 
 1. The Dockerfile sets `configEndpoint = true` in `env.js`.
 2. The browser loads the Angular app.
-3. The app fetches `/api/config`.
-4. eagle-api answers from the `Config` document in MongoDB.
+3. eagle-admin fetches `/api/config`; eagle-public fetches `/demi-search/config`.
+4. eagle-api answers from the `Config` document in MongoDB. DEMI serves a mirror of it.
 5. The app merges the response over its built-in defaults and renders.
 
-`SEARCH_API_PATH` rides on this response, which is why moving search between backends is a MongoDB
-field change and not a deploy. See [[Configuration Management|Configuration-Management]].
+See [[Configuration Management|Configuration-Management]].
 
 ## Namespaces
 

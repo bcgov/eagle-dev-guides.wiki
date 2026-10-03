@@ -261,7 +261,7 @@ they are mounted at different paths:
 # eagle-public — served at the root, so the request path is /env.js
 location = /env.js { ... }
 
-# eagle-admin (dev, prod) — served under /admin/, so the request path is /admin/env.js
+# eagle-admin (dev) — served under /admin/, so the request path is /admin/env.js
 location ~ ^/(admin/)?env\.js$ { ... }
 
 # both, in either case
@@ -278,7 +278,7 @@ comes back silently.
 curl -sI https://<host>/admin/env.js   # no-store correct; max-age=31536000 means the rule is not firing
 ```
 
-On test, `/admin/env.js` is a blob in `$web/admin/`. The upload sets
+On test and prod, `/admin/env.js` is a blob in `$web/admin/`. The upload sets
 `no-cache, no-store, must-revalidate` on it ([[Deployment Pipeline|Deployment-Pipeline]]); the nginx
 rule does not apply.
 

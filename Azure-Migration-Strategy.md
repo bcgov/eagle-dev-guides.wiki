@@ -2,7 +2,7 @@
 
 Explanation page: what moves to Azure, in what order, and why rproxy is the instrument each time.
 Mechanics of the pieces already on Azure: [[Azure Hosting|Azure-Hosting-Cutover]] (eagle-public
-bundle, eagle-admin on test), [[Eagle Search|Eagle-Search]] (search backend), [[Eagle DEMI|Eagle-DEMI]] (DEMI).
+bundle, eagle-admin), [[Eagle Search|Eagle-Search]] (search backend), [[Eagle DEMI|Eagle-DEMI]] (DEMI).
 
 ## Scope
 
@@ -13,8 +13,9 @@ bundle, eagle-admin on test), [[Eagle Search|Eagle-Search]] (search backend), [[
   `c4b0a8-prod`). Resource tables: [[Eagle DEMI|Eagle-DEMI]].
 - **eagle-api stays on OpenShift** until DEMI has absorbed its surface. Porting Express + MongoDB
   to Azure is work that gets deleted later.
-- **eagle-admin** is served from an Azure storage static website behind Front Door on test. Dev and
-  prod serve it from OpenShift. eagle-admin calls `eagle-api`, which stays on OpenShift. Mechanics:
+- **eagle-admin** is served from an Azure storage static website behind Front Door on test and
+  prod. Dev serves it from OpenShift. eagle-admin calls `eagle-api`, which stays on OpenShift.
+  Mechanics:
   [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 ## Order

@@ -21,7 +21,7 @@ matching controller.
 
 Nothing bypasses rproxy. Every OpenShift Route in dev and test — `eagle-public` at `/`,
 `eagle-admin` at `/admin/`, `eagle-api` at `/api` — targets the `rproxy` Service on `8080-tcp`.
-rproxy then proxies to the right backend. On test, Front Door serves `/admin/` from a storage
+rproxy then proxies to the right backend. On test and prod, Front Door serves `/admin/` from a storage
 static website and calls `/api/*` on the `eagle-api` Route directly; see
 [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 

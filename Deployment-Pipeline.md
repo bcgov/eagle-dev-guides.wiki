@@ -1,7 +1,7 @@
 # Deployment Pipeline
 
-CI/CD for the OpenShift-hosted repos (`eagle-admin` on dev and prod, `eagle-api`, `eao-nginx`) and
-a summary of the Azure-hosted ones (`eagle-public`, and `eagle-admin` on test). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
+CI/CD for the OpenShift-hosted repos (`eagle-admin` on dev, `eagle-api`, `eao-nginx`) and
+a summary of the Azure-hosted ones (`eagle-public`, and `eagle-admin` on test and prod). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
 details: [[Helm Charts|Helm-Charts]].
 
 ## Quick reference
@@ -20,7 +20,7 @@ gh workflow run "Deploy to Prod" --repo bcgov/eagle-api -f version=v2.10.66
 | Repository | Default branch | Deploys as | Runtime |
 |---|---|---|---|
 | `eagle-public` | `develop` | Azure Storage `$web` behind Front Door (below); no OpenShift artifacts | Node 24, Vitest |
-| `eagle-admin` | `develop` | Dev and prod: Helm Deployment. Test: Azure Storage `$web/admin/` behind Front Door (below) | Node 24, Karma |
+| `eagle-admin` | `develop` | Dev: Helm Deployment. Test and prod: Azure Storage `$web/admin/` behind Front Door (below) | Node 24, Karma |
 | `eagle-api` | `develop` | Helm Deployment (+ MongoDB Deployment, cronjobs) | Node 24, Mocha |
 | `eao-nginx` (rproxy) | `master` | Helm Deployment | nginx 1.27-alpine |
 
@@ -183,7 +183,7 @@ Azure dev.
 |---|---|---|
 | `eagle-public` | `Deploy eagle-public to Azure staging`, dispatch with `version` and `target` (`test` or `next`) | `Deploy eagle-public to Azure production (LIVE SITE)`, dispatch with `version`, environment `azure-prod` approval, concurrency `deploy-azure-prod` |
 | `eagle-demi` | `Deploy DEMI API to Azure staging` and `Deploy DEMI Frontend to Azure staging`, push to `main` (path-filtered); `Tag and draft release` cuts a tag per push | `Deploy DEMI to Azure production`, dispatch with a tag; publishes the draft after a green deploy |
-| `eagle-admin` | `Deploy to Azure Test`, dispatch with `version` and `smoke`, environment `azure-test` | `Deploy to Azure Production` (`deploy-azure-prod.yaml`), dispatch with `version`, environment `azure-prod`; prod deploys through the OpenShift `Deploy to Prod` workflow |
+| `eagle-admin` | `Deploy to Azure Test`, dispatch with `version` and `smoke`, environment `azure-test` | `Deploy to Azure Production` (`deploy-azure-prod.yaml`), dispatch with `version`, environment `azure-prod` |
 | `eagle-edge` | `Deploy edge`, what-if on pull request, deploy on push to `main` | `Deploy edge`, `gh workflow run deploy.yaml --ref vX.Y.Z`, environment `prod` (`v*` tags only, no reviewer gate), concurrency `deploy-prod` |
 | `eagle-search` | archived; see [[Eagle Search Archive|Eagle-Search-Archive]] | frozen |
 
@@ -201,11 +201,12 @@ gh workflow run "Deploy eagle-public to Azure staging" --repo bcgov/eagle-public
 
 See [[Eagle Public Release Lines|Eagle-Public-Release-Lines]].
 
-### eagle-admin on Azure test
+### eagle-admin on Azure test and prod
 
 Test serves eagle-admin from the storage static website `eagleadmtestvymaysch2agd`
-(resource group `c4b0a8-test-rg`) behind Front Door profile `eagle-edge-test`. Origin and rule
-details: [[Front Door Per-App Split|Front-Door-Per-App-Split]].
+(resource group `c4b0a8-test-rg`) behind Front Door profile `eagle-edge-test`. Prod serves it from
+`eagleadmprodrhj3zycszo6j` (resource group `rg-eagle-public-prod`) behind profile `eagle-edge-prod`.
+Origin and rule details: [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 1. Cut the tag. Run `Create Release Tag` (`release.yaml`) with `version`. It creates the tag and a
    draft release if they are missing. `Deploy to Test` (OpenShift) does the same.
@@ -235,11 +236,16 @@ through OIDC as identity `eagle-admin-cicd-test`. `scripts/azure-static.sh` uplo
 `env.js` uploads last. The build stamps it with `configEndpoint = true` and `ENVIRONMENT`. Runtime
 settings still come from `/api/config`.
 
-`Deploy to Azure Production` (`deploy-azure-prod.yaml`) has the same shape, uses environment
-`azure-prod` and purges `/admin/*`. Prod serves `/admin/` from OpenShift and deploys through
-`Deploy to Prod`.
+Prod uses `Deploy to Azure Production` (`deploy-azure-prod.yaml`). It has the same shape, runs in
+environment `azure-prod` as identity `eagle-admin-cicd-prod`, and purges `/admin/*` on Front Door
+after the upload. Run it with a tag verified on test. Set `smoke=false` only for a first upload
+before the route points at storage.
 
-Roll back test: [[Rollback Procedures|Rollback-Procedures]].
+```bash
+gh workflow run deploy-azure-prod.yaml -R bcgov/eagle-admin -f version=v2.5.31
+```
+
+Roll back test or prod: [[Rollback Procedures|Rollback-Procedures]].
 
 ## Environment URLs
 
@@ -247,7 +253,7 @@ Roll back test: [[Rollback Procedures|Rollback-Procedures]].
 |---|---|---|---|
 | Dev | https://eagle-dev.apps.silver.devops.gov.bc.ca | `/admin/` | `/api/` |
 | Test | https://eagle-test.apps.silver.devops.gov.bc.ca | https://test.projects.eao.gov.bc.ca/admin/ | `/api/` |
-| Prod | https://projects.eao.gov.bc.ca | `/admin/` | `/api/` |
+| Prod | https://projects.eao.gov.bc.ca | https://projects.eao.gov.bc.ca/admin/ | `/api/` |
 
 ## Troubleshooting
 

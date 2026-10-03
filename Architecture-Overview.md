@@ -24,7 +24,7 @@ flowchart TB
 
     subgraph Azure["Azure"]
         AFD["Front Door<br/>eagle-public static site"]
-        AdminStatic["Storage static site<br/>eagle-admin (test)"]
+        AdminStatic["Storage static site<br/>eagle-admin (test, prod)"]
         DEMI["demi-api"]
         Cosmos[("Cosmos DB for NoSQL")]
         AISearch[("Azure AI Search<br/>demi-search-*")]
@@ -43,8 +43,8 @@ flowchart TB
 
     RProxy -->|"/ in test and prod"| AFD
     RProxy -->|"/ in dev"| Public
-    RProxy -->|"/admin/ in dev and prod"| Admin
-    AFD -->|"/admin/ in test"| AdminStatic
+    RProxy -->|"/admin/ in dev"| Admin
+    AFD -->|"/admin/ in test and prod"| AdminStatic
     RProxy -->|"/api, /eguide"| API
     RProxy -->|"/analytics"| APIM["demi-apim-&lt;env&gt;"]
     RProxy -->|"/demi-search/search"| DEMI
@@ -75,7 +75,7 @@ The `rproxy` service is the edge for every environment hostname. It routes by UR
 | Path | Upstream |
 |------|----------|
 | `/` | Azure Front Door in test and prod, the in-cluster `eagle-public` Service in dev |
-| `/admin/` | eagle-admin in dev and prod; on test Front Door serves it from storage and rproxy is not used |
+| `/admin/` | eagle-admin in dev; on test and prod Front Door serves it from storage and rproxy is not used |
 | `/api`, `/api/config` | eagle-api |
 | `/eguide` | eagle-api |
 | `/analytics` | `demi-apim-<env>` (eagle-analytics) |
@@ -111,7 +111,7 @@ In test and prod the bundle is served from Azure Storage behind Front Door. See
 Angular 22 on Node.js 24. Staff portal for projects, documents and users. Fetches runtime
 configuration from `/api/config`. Comment periods pushed by ENGAGE are read-only here.
 
-Dev and prod serve it from OpenShift. Test serves it from an Azure storage static website behind
+Dev serves it from OpenShift. Test and prod serve it from an Azure storage static website behind
 Front Door. See [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
 
 ### eagle-api

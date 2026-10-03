@@ -13,16 +13,19 @@ gh release list --repo bcgov/eagle-public --limit 10
 gh workflow run "Deploy eagle-public to Azure production (LIVE SITE)" --repo bcgov/eagle-public -f version=v2.7.31
 ```
 
-## eagle-admin on test
+## eagle-admin on test and prod
 
-Test serves `/admin/` from a storage static website. The OpenShift `eagle-admin` Deployment in
-`6cdc9e-test` still exists, but Front Door does not route to it on test, so `helm rollback` there
-does not change what users see.
+Test and prod serve `/admin/` from a storage static website. The OpenShift `eagle-admin`
+Deployments in `6cdc9e-test` and `6cdc9e-prod` still exist, but Front Door does not route to them,
+so `helm rollback` there does not change what users see.
 
-To return to an earlier tag, run `Deploy to Azure Test` with that tag as `version`
-([[Deployment Pipeline|Deployment-Pipeline]]).
+To return to an earlier tag, run `Deploy to Azure Test` or `Deploy to Azure Production` with that
+tag as `version` ([[Deployment Pipeline|Deployment-Pipeline]]).
 
-To serve `/admin/` from OpenShift again, either:
+### Test: serve `/admin/` from OpenShift
+
+The `eagle-admin` Deployment in `6cdc9e-test` has 0 replicas (measured 2026-10-02); scale it up
+first. Then either:
 
 1. Set `adminOrigin = 'openshift'` in `azure/main.test.bicepparam` in `eagle-edge` and deploy. The
    route goes back to `og-eagle-admin`. This is the complete rollback.
@@ -40,7 +43,24 @@ To serve `/admin/` from OpenShift again, either:
    Change the param file as well. The next deploy from `main` otherwise points the route back at
    storage.
 
-Dev and prod serve eagle-admin from OpenShift and use the methods below.
+### Prod: serve `/admin/` from OpenShift
+
+1. Point the route back at the OpenShift origin group:
+
+   ```bash
+   az afd route update -g rg-eagle-public-prod --profile-name eagle-edge-prod \
+     --endpoint-name eagle-public-prod -n admin --origin-group og-eagle-admin \
+     --cache-configuration null
+   ```
+
+2. Set `adminOrigin = 'openshift'` in `azure/main.prod.bicepparam` in `eagle-edge` and deploy by
+   tag. A deploy from the old param file points the route at storage again.
+
+The switch takes about 20 minutes to reach every edge location. During that time users can get 404
+for hashed assets, because the two origins carry different builds. Check that the `eagle-admin`
+Deployment in `6cdc9e-prod` has running pods before the switch.
+
+Dev serves eagle-admin from OpenShift and uses the methods below.
 
 The methods below are for the OpenShift repos.
 

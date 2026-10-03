@@ -62,7 +62,7 @@ restart rproxy after recreating an eagle-api Helm release.
 
 ### 504 Gateway Timeout on /admin/ only
 
-Dev and prod only; test serves `/admin/` from storage. The root path and `/api` work, `/admin/`
+Dev only; test and prod serve `/admin/` from storage. The root path and `/api` work, `/admin/`
 times out. NetworkPolicy
 `eagle-epic-allow-proxy-to-admin-frontend` only admits pods labelled `role=rproxy-eagle-epic`, and
 the rproxy pods are missing that label.
@@ -82,7 +82,7 @@ podLabels:
 
 ### /admin redirects to localhost or shows port 8080
 
-Dev and prod only. On test the Front Door rule `adminslash` returns the 301. nginx's default
+Dev only. On test and prod the Front Door rule `adminslash` returns the 301. nginx's default
 trailing-slash redirect leaks the internal port. The template needs an explicit block:
 
 ```nginx
@@ -223,8 +223,9 @@ Check that `init()` in `eagle-admin/src/app/services/keycloak.service.ts` still 
 
 ### eagle-admin shows "eao-epic - Client not found"
 
-eagle-admin is using `eagle-api-console` instead of `eagle-admin-console`. The ConfigMap check below
-applies to dev and prod. On test, read the served file: `curl -s https://test.projects.eao.gov.bc.ca/admin/env.js`.
+eagle-admin is using `eagle-api-console` instead of `eagle-admin-console`. On test and prod, read the served
+file: `curl -s https://<host>/admin/env.js`. The ConfigMap check below applies only when prod
+`/admin/` is routed back to OpenShift.
 
 ```bash
 oc get configmap eagle-admin-env-js -n 6cdc9e-{env} -o jsonpath='{.data.env\.js}'

@@ -68,8 +68,7 @@ eagle-admin also rejects a `/api/config` response with no `KEYCLOAK_URL` or `KEY
 rejected fetch fails the boot rather than falling back — see
 [[Configuration Management|Configuration-Management]].
 
-The committed `env.js` carries dev values. In prod the chart mounts a ConfigMap over
-`env.js` (`envJs.configMap: eagle-admin-env-js`) that sets only the two values the served payload
+The committed `env.js` carries dev values. Test and prod set the two values the served payload
 cannot supply:
 
 ```javascript
@@ -77,8 +76,9 @@ window.__env.configEndpoint = true;
 window.__env.KEYCLOAK_CLIENT_ID = 'eagle-admin-console';
 ```
 
-On test, the deploy workflow stamps the same two values into `env.js` before upload
-([[Deployment Pipeline|Deployment-Pipeline]]).
+On test and prod, the Azure deploy workflow stamps these values into `env.js` before upload
+([[Deployment Pipeline|Deployment-Pipeline]]). The prod OpenShift chart mounts the same two values
+from ConfigMap `eagle-admin-env-js` (`envJs.configMap`).
 
 keycloak-js is initialized with an explicit scope, so a change to the realm's default client scopes
 cannot silently drop roles from the token:
@@ -175,7 +175,7 @@ has no standalone permission on.
 
 | Symptom | Cause | Check |
 |---------|-------|-------|
-| "Client not found" | Frontend sent the wrong client ID | In the eagle-admin console, `window.__configService.config().KEYCLOAK_CLIENT_ID` must read `eagle-admin-console`. `eagle-api-console` means the preservation is broken, or prod is missing the `eagle-admin-env-js` ConfigMap, or the served test `env.js` lacks it |
+| "Client not found" | Frontend sent the wrong client ID | In the eagle-admin console, `window.__configService.config().KEYCLOAK_CLIENT_ID` must read `eagle-admin-console`. `eagle-api-console` means the preservation is broken, or the served `env.js` lacks the value (on prod rolled back to OpenShift, the `eagle-admin-env-js` ConfigMap is missing) |
 | "Page not found on Red Hat Single Sign-On" | Realm missing, or wrong URL | `curl https://dev.loginproxy.gov.bc.ca/auth/realms/eao-epic/.well-known/openid-configuration` |
 | Token validation fails | JWKS unreachable, or issuer mismatch | `oc logs -n 6cdc9e-dev deployment/eagle-api \| grep -i jwt`, then `curl <keycloak-url>/realms/eao-epic/protocol/openid-connect/certs` |
 | Every staff user lands on `/not-authorized` | JWT has no `realm_access.roles`, so `isAuthorized()` is always false | Decode the token. If `realm_access` is absent, confirm `scope: 'openid roles'` is still in `keycloakAuth.init()` and that the `roles` scope still exists on the realm; if it was removed at the realm level, contact CSS |

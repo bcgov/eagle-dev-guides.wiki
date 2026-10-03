@@ -65,8 +65,8 @@ The `localhost:9999` sentinel means no upstream is configured; that location 502
 names are read back from Azure, never composed by hand — the zone code (`a01`, `a02`) resolves
 through a wildcard when wrong and returns 404 on every page instead of failing the rollout.
 
-On test, Front Door serves `/admin/` from a storage static website and does not use rproxy for it;
-the `ADMIN` upstream applies to dev and prod. See
+On test and prod, Front Door serves `/admin/` from a storage static website and does not use rproxy for it;
+the `ADMIN` upstream applies to dev. See
 [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 To move prod's `/` back to the in-cluster pods:

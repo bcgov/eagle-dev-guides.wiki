@@ -12,8 +12,8 @@ share the same routes and patterns; only the origin hostname differs:
 |---|---|---|---|---|---|
 | `og-eagle-public` | `default` | `/*` | Storage static website | Storage static website | — |
 | `og-eagle-api` | `eagle-api` | `/api`, `/api/*`, `/eguide`, `/eguide/*` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-api-direct`) | `GET /api/config` |
-| `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca`, unused while `adminOrigin = static` | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`) | `HEAD /admin/` |
-| `og-eagle-admin-static` | `admin` | `/admin`, `/admin/*` | Storage static website `eagleadmtestvymaysch2agd` | none | — |
+| `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca`, unused while `adminOrigin = static` | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`), unused while `adminOrigin = static` | `HEAD /admin/` |
+| `og-eagle-admin-static` | `admin` | `/admin`, `/admin/*` | Storage static website `eagleadmtestvymaysch2agd` | Storage static website `eagleadmprodrhj3zycszo6j` | — |
 | `og-demi` | `demi`, `demi-cached` | `/demi-search/*`, `/demi-projects/*`, `/s/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
 | `og-analytics` | `usage`, `analytics` | `/api/usage/*`, `/api/analytics`, `/analytics`, `/analytics/*` | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | — |
 
@@ -34,7 +34,7 @@ The `admin` route has two origin groups, `og-eagle-admin` (OpenShift Route) and
 | Env | `adminOrigin` | Serves `/admin/` from |
 |---|---|---|
 | Test | `static` | Storage static website `eagleadmtestvymaysch2agd`, resource group `c4b0a8-test-rg`, profile `eagle-edge-test` |
-| Prod | `openshift` | OpenShift Route `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` |
+| Prod | `static` | Storage static website `eagleadmprodrhj3zycszo6j`, resource group `rg-eagle-public-prod`, profile `eagle-edge-prod`, endpoint `eagle-public-prod` |
 
 Dev serves eagle-admin from OpenShift: Route `eagle-admin`, path `/admin/`, in `6cdc9e-dev`.
 
@@ -49,7 +49,7 @@ Rule set `rulesadmin`:
 | `adminslash` | 301 `/admin` to `/admin/` |
 | `spafallback` | Rewrites to `/admin/index.html` when the last path segment has no dot and the path is not under `/admin/api` |
 | `spafallbackmatrix` | Same rewrite when the last segment has matrix params (`;`) |
-| `securityheaders` | HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and on test `Content-Security-Policy-Report-Only` |
+| `securityheaders` | HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and `Content-Security-Policy-Report-Only` (report-only on test and prod) |
 
 A missing asset returns 404. `/admin/api/*` is never rewritten. `/api/*` goes to the `eagle-api`
 route on the same host; eagle-api runs on OpenShift.
@@ -57,7 +57,10 @@ route on the same host; eagle-api runs on OpenShift.
 Front Door drops a leading slash from request-path condition values, so a RegEx value must not
 start with `/`.
 
-Rollback for test: [[Rollback Procedures|Rollback-Procedures]]. Full parameter notes: "eagle-admin
+A route switch between the two origin groups takes about 20 minutes to reach every edge location.
+The origins carry different builds, so during that window users can get 404 for hashed assets.
+
+Rollback for test and prod: [[Rollback Procedures|Rollback-Procedures]]. Full parameter notes: "eagle-admin
 static origin" in the `eagle-edge` README.
 
 ## rproxy retirement

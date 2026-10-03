@@ -13,16 +13,15 @@ flowchart TB
     end
 
     subgraph OpenShift["OpenShift 6cdc9e-*"]
-        Public["eagle-public<br/>Angular (prod) or React (next)"]
-        Admin["eagle-admin<br/>Angular SPA"]
         API["eagle-api<br/>Express"]
         Mongo[("MongoDB")]
         Matview["matview CronJobs<br/>hot 30m, cold 02:00"]
     end
 
     subgraph Azure["Azure"]
-        AFD["Front Door<br/>eagle-public static site"]
-        AdminStatic["Storage static site<br/>eagle-admin (test, prod)"]
+        AFD["Front Door"]
+        Public["eagle-public<br/>Angular (prod) or React (next)<br/>Storage static site"]
+        Admin["eagle-admin<br/>Angular SPA<br/>Storage static site"]
         DEMI["demi-api"]
         Cosmos[("Cosmos DB for NoSQL")]
         AISearch[("Azure AI Search<br/>demi-search-*")]
@@ -38,6 +37,7 @@ flowchart TB
     User --> AFD
     Staff --> AFD
 
+    AFD -->|"/"| Public
     AFD -->|"/admin"| Admin
     AFD -->|"/api, /eguide"| API
     AFD -->|"/analytics"| APIM["demi-apim-&lt;env&gt;"]
@@ -201,15 +201,13 @@ sequenceDiagram
     Edge->>Public: GET /p/project-123
     Public-->>User: Angular SPA
 
-    User->>Edge: GET /api/config
-    Edge->>API: GET /api/config
-    API-->>User: Runtime configuration
+    User->>Edge: GET /demi-search/config
+    Edge->>DEMI: GET /api/config/public
+    DEMI-->>User: Runtime configuration
 
-    User->>Edge: GET /api/public/project/project-123
-    Edge->>API: GET /api/public/project/project-123
-    API->>DB: Query project
-    DB-->>API: Project document
-    API-->>User: Project JSON
+    User->>Edge: GET /demi-projects/project-123
+    Edge->>DEMI: GET /api/projects/project-123
+    DEMI-->>User: Project JSON
 ```
 
 ## Runtime configuration
@@ -237,7 +235,7 @@ Image tags and promotion are covered in [[Deployment Pipeline|Deployment-Pipelin
 
 ## Security
 
-- TLS terminates at the OpenShift Route.
+- TLS terminates at Front Door on test and prod, and at the OpenShift Route on dev.
 - Staff authenticate against Keycloak with IDIR; eagle-api validates the JWT against the realm JWKS.
 - eagle-api gates every read on a `read[]` array on the document. `'public'` in that array is what
   makes a record publicly visible.

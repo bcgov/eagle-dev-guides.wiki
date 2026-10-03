@@ -6,10 +6,10 @@ Central documentation for the Eagle (EPIC) repositories. Eagle is the Environmen
 
 | Repository | Description | Links |
 |------------|-------------|-------|
-| [eagle-public](https://github.com/bcgov/eagle-public) | Public Angular application | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca) · [Test](https://eagle-test.apps.silver.devops.gov.bc.ca) · [Prod](https://projects.eao.gov.bc.ca) |
+| [eagle-public](https://github.com/bcgov/eagle-public) | Public Angular application. Read-only; reads from DEMI | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca) · [Test](https://test.projects.eao.gov.bc.ca) · [Prod](https://projects.eao.gov.bc.ca) |
 | [eagle-admin](https://github.com/bcgov/eagle-admin) | Admin Angular application | [Test](https://test.projects.eao.gov.bc.ca/admin/) · [Prod](https://projects.eao.gov.bc.ca/admin/) |
 | [eagle-api](https://github.com/bcgov/eagle-api) | Node.js REST API | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca/api/) · [Test](https://eagle-test.apps.silver.devops.gov.bc.ca/api/) · [Prod](https://projects.eao.gov.bc.ca/api/) |
-| [eao-nginx](https://github.com/bcgov/eao-nginx) | Reverse proxy (rproxy), retired; dev still runs it | - |
+| [eao-nginx](https://github.com/bcgov/eao-nginx) | Reverse proxy (rproxy), retired | - |
 | [eagle-analytics](https://github.com/digitalspace/eagle-analytics) | Product analytics and audit events (Azure) | - |
 | [eagle-demi](https://github.com/digitalspace/eagle-demi) | Central data store and search (Azure) | - |
 | [eagle-notify](https://github.com/digitalspace/eagle-notify) | Email subscriptions and campaigns (Azure) | - |
@@ -28,7 +28,7 @@ flowchart LR
     Edge --> DEMI["DEMI search"]
     API --> MongoDB[("MongoDB")]
     API -->|push on write| DEMI
-    Analytics --> TimescaleDB[("TimescaleDB")]
+    Analytics --> LogAnalytics[("Log Analytics")]
 ```
 
 Front Door holds a separate origin group per app on both test and prod; see

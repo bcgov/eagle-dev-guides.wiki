@@ -6,9 +6,10 @@ for one of them.
 ## Edge and routing
 
 Test and prod are served by Azure Front Door; see
-[[Front Door Per-App Split|Front-Door-Per-App-Split]] for routes and origins. Dev still runs the
-`rproxy` nginx proxy for the eagle-public `/` Route on `eagle-dev.apps.silver.devops.gov.bc.ca`.
-The dev `/api` and `/admin/` Routes go straight to the app Services.
+[[Front Door Per-App Split|Front-Door-Per-App-Split]] for routes and origins. Dev has no Front
+Door of its own and no eagle-admin. On `eagle-dev.apps.silver.devops.gov.bc.ca`, Route `eagle-api`
+goes straight to the Service, and Route `eagle-public` sends `/` to rproxy, which proxies to the
+Front Door test beta site.
 
 ### /api/config returns 503 or "Application is not available"
 
@@ -28,25 +29,14 @@ oc patch route eagle-api -n 6cdc9e-{env} --type=json \
   -p='[{"op":"replace","path":"/spec/port/targetPort","value":"3000-tcp"}]'
 ```
 
-On test and prod, Front Door reaches eagle-api through Route `eagle-api-6cdc9e-<env>` (prod:
-`eagle-api-direct`) and probes `GET /api/config`. If the Route answers but the public hostname does
+On test and prod, Front Door reaches eagle-api through Route `eagle-api-direct`, host
+`eagle-api-6cdc9e-<env>.apps.silver.devops.gov.bc.ca`, and probes `GET /api/config`. If the Route answers but the public hostname does
 not, check the Front Door origin group `og-eagle-api`.
 
 ### /admin redirects to localhost or shows port 8080
 
 The redirect from `/admin` to `/admin/` is the Front Door rule `adminslash` in rule set
 `rulesadmin`. If `/admin` leaks the internal port, check that rule.
-
-### Dev: eagle-public `/` returns 502 or "Application is not available"
-
-Dev only. The eagle-public Route targets the `rproxy` Service on `8080-tcp`.
-
-```bash
-oc get route eagle-public -n 6cdc9e-dev -o jsonpath='{.spec.to.name} {.spec.port.targetPort}'
-# expected: rproxy 8080-tcp
-oc get pods -n 6cdc9e-dev -l app.kubernetes.io/name=rproxy
-oc rollout restart deploy/rproxy -n 6cdc9e-dev
-```
 
 ## eagle-api
 
@@ -181,12 +171,13 @@ file: `curl -s https://<host>/admin/env.js`. The ConfigMap check below applies o
 rollback to OpenShift ([[Rollback Procedures|Rollback-Procedures]]).
 
 ```bash
-oc get configmap eagle-admin-env-js -n 6cdc9e-{env} -o jsonpath='{.data.env\.js}'
-# expected: KEYCLOAK_CLIENT_ID = 'eagle-admin-console'
+curl -s https://test.projects.eao.gov.bc.ca/admin/env.js | grep KEYCLOAK_CLIENT_ID
+# expected: window.__env.KEYCLOAK_CLIENT_ID = 'eagle-admin-console';
 ```
 
-The ConfigMap should hold only `configEndpoint` and `KEYCLOAK_CLIENT_ID`. Recreate it and restart
-the pod if it is wrong. Format is in [[Keycloak Configuration|Keycloak-Configuration]].
+The Azure deploy workflow stamps `env.js` and `scripts/azure-static.sh verify` fails the build if
+the client ID is missing. Redeploy the tag if the served file is wrong. Format is in
+[[Keycloak Configuration|Keycloak-Configuration]].
 
 ### Public site shows "EPIC is temporarily unavailable"
 

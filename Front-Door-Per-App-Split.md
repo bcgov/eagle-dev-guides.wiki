@@ -6,7 +6,8 @@ See [[Azure Hosting|Azure-Hosting-Cutover]] for the profile-wide setup.
 ## Per-app origin groups
 
 Front Door holds one origin group per app on both estates and matches on `UrlPath`. Test and prod
-share the same routes and patterns; only the origin hostname differs:
+share the same routes and patterns; only the origin hostname differs. The `admin` route serves
+eagle-admin from `og-eagle-admin-static` (`adminOrigin = 'static'` in both `main.*.bicepparam`):
 
 | Origin group | Route(s) | Pattern | Test origin | Prod origin | Probe |
 |---|---|---|---|---|---|

@@ -20,15 +20,15 @@ matching controller.
 ## How requests reach eagle-api
 
 On test and prod, Azure Front Door is the edge for `projects.eao.gov.bc.ca`. It routes `/api*` and
-`/eguide*` to the eagle-api Route, `/admin*` to the eagle-admin Route, and the DEMI and analytics
-paths to `demi-apim-<env>`. Routes, origins and rewrites are in
+`/eguide*` to the eagle-api Route, `/admin*` to the eagle-admin static site in Azure storage, and the
+DEMI and analytics paths to `demi-apim-<env>`. Routes, origins and rewrites are in
 [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 ```mermaid
 graph LR
     Browser --> AFD["Azure Front Door"]
     AFD -->|"/api, /eguide"| API["eagle-api:3000"]
-    AFD -->|"/admin"| Admin["eagle-admin:8080"]
+    AFD -->|"/admin"| Admin["eagle-admin (Storage static site)"]
     AFD -->|"/"| Public["eagle-public (Storage static site)"]
     AFD -->|"/analytics, /demi-*"| APIM["demi-apim-&lt;env&gt;"]
     API --> Mongo[(MongoDB)]
@@ -38,9 +38,9 @@ graph LR
     style Mongo fill:#e8f5e9
 ```
 
-Dev has no Front Door. Its OpenShift Routes on `eagle-dev.apps.silver.devops.gov.bc.ca` send `/api`
-to `eagle-api:3000-tcp` and `/admin/` to `eagle-admin:8080-tcp`. The `/` Route still targets the
-dev `rproxy` nginx proxy, which serves eagle-public.
+Dev has no Front Door of its own and no admin app. On `eagle-dev.apps.silver.devops.gov.bc.ca`,
+Route `eagle-api` sends `/api` to `eagle-api:3000-tcp`. Route `eagle-public` sends `/` to rproxy,
+which proxies to the Front Door test beta site.
 
 When debugging:
 

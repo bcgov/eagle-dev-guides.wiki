@@ -1,7 +1,7 @@
 # Deployment Pipeline
 
-CI/CD for the OpenShift-hosted repo `eagle-api`, the retired `eao-nginx` (rproxy), and
-a summary of the Azure-hosted repos (`eagle-public`, `eagle-admin`). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
+CI/CD for the OpenShift-hosted repo `eagle-api` and a summary of the Azure-hosted ones
+(`eagle-public` and `eagle-admin` among them). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
 details: [[Helm Charts|Helm-Charts]].
 
 ## Quick reference
@@ -270,9 +270,9 @@ The OpenShift deploy workflows (`deploy-to-dev.yaml`, `deploy-to-test.yaml`,
 
 | Environment | Public | Admin | API |
 |---|---|---|---|
-| Dev | https://eagle-dev.apps.silver.devops.gov.bc.ca | none | `/api/` |
-| Test | https://eagle-test.apps.silver.devops.gov.bc.ca | https://test.projects.eao.gov.bc.ca/admin/ | `/api/` |
-| Prod | https://projects.eao.gov.bc.ca | https://projects.eao.gov.bc.ca/admin/ | `/api/` |
+| Dev | https://eagle-dev.apps.silver.devops.gov.bc.ca | — | https://eagle-dev.apps.silver.devops.gov.bc.ca/api/ |
+| Test | https://test.projects.eao.gov.bc.ca | https://test.projects.eao.gov.bc.ca/admin/ | https://eagle-test.apps.silver.devops.gov.bc.ca/api/ and https://test.projects.eao.gov.bc.ca/api/ |
+| Prod | https://projects.eao.gov.bc.ca | https://projects.eao.gov.bc.ca/admin/ | https://projects.eao.gov.bc.ca/api/ |
 
 ## Troubleshooting
 

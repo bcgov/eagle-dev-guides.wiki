@@ -1,20 +1,17 @@
 # Helm Charts
 
-Reference for the Helm charts that deploy Eagle to OpenShift: `eagle-public`, `eagle-admin`,
-and `eagle-api`. Each chart lives under `helm/<name>/` in its own
-repo, with one values file per environment.
+Reference for the `eagle-api` Helm chart, the one chart that deploys Eagle to OpenShift. It lives
+under `helm/eagle-api/` in the `eagle-api` repo, with one values file per environment.
 
-eagle-admin has no chart. The `helm/eagle-admin/` chart and the `eagle-admin` Helm release are
-retired. Test and prod serve it from Azure storage; dev has no admin app. See
-[[Front Door Per-App Split|Front-Door-Per-App-Split]].
-
-eagle-demi has no Helm chart. It runs on Azure — Functions, App Service and Cosmos DB — see
+eagle-public, eagle-admin and eagle-demi have no Helm chart. eagle-public and eagle-admin are
+static sites on Azure storage behind Front Door; see [[Azure Hosting|Azure-Hosting-Cutover]].
+eagle-demi runs on Azure — Functions, App Service and Cosmos DB — see
 [[Eagle DEMI|Eagle-DEMI]].
 
 ## Chart structure
 
 ```
-helm/<app>/
+helm/eagle-api/
 ├── Chart.yaml
 ├── values.yaml         # defaults
 ├── values-dev.yaml     # per-environment overrides
@@ -26,42 +23,33 @@ helm/<app>/
     ├── service.yaml
     ├── route.yaml
     ├── pdb.yaml
-    └── hpa.yaml        # eagle-public, eagle-api
+    ├── hpa.yaml
+    ├── configmap.yaml
+    ├── cronjob.yaml
+    ├── migration-job.yaml
+    ├── pvc.yaml
+    └── mongodb-*.yaml  # MongoDB deployment, service, PVC and backup CronJob
 ```
-
-`eagle-public` adds `networkpolicy.yaml`. `eagle-api` adds `configmap.yaml`, `cronjob.yaml`,
-`migration-job.yaml`, `pvc.yaml` and the MongoDB deployment, service, PVC and backup CronJob.
 
 ## Values
 
 ### Defaults
 
 ```yaml
-image:
-  repository: image-registry.openshift-image-registry.svc:5000/6cdc9e-tools/eagle-public
-  tag: latest
-  pullPolicy: Always
-
-replicaCount: 1
-
-resources:
-  limits:   { cpu: 250m, memory: 256Mi }
-  requests: { cpu: 50m,  memory: 128Mi }
-
 service:
   type: ClusterIP
-  port: 8080
+  port: 3000
 
 route:
   enabled: false          # off by default; dev and test opt in, prod never does
   host: ""                # set per environment
-  tls:
-    termination: edge
-    insecureEdgeTerminationPolicy: Redirect
+  path: "/api"
+  targetPort: "3000-tcp"
+  serviceName: "eagle-api"
 
-probes:
-  liveness:  { path: /health, initialDelaySeconds: 10, periodSeconds: 30 }
-  readiness: { path: /health, initialDelaySeconds: 5,  periodSeconds: 10 }
+directRoute:
+  enabled: false
+  host: ""                # set per environment
 ```
 
 eagle-api probes `/api/health` and serves on port 3000.
@@ -70,19 +58,16 @@ eagle-api probes `/api/health` and serves on port 3000.
 
 | | Dev | Test | Prod |
 |---|---|---|---|
-| `image.tag` | `dev` | `test` | `prod` |
 | `route.enabled` | `true` | `true` | `false` |
 | `route.host` | `eagle-dev.apps.silver.devops.gov.bc.ca` | `eagle-test.apps.silver.devops.gov.bc.ca` | absent |
+| `directRoute.enabled` | `true` | `true` | `true` |
+| `directRoute.host` | `eagle-api-6cdc9e-dev.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` |
 | Autoscaling | off | off | on, 3–6 replicas at 70% CPU |
 
-The dev and test Routes for `eagle-admin` (`/admin/`) and `eagle-api` (`/api`) point at the app's
-own Service. In dev and test the `eagle-public` Route at `path: /` targets the `rproxy` Service on
-`8080-tcp`; rproxy is retired and dev still runs it (test replicas: 0). Prod renders no Route from
-any chart — see below.
-
-`eagle-api` and `eagle-admin` also render a second Route in dev and test (`directRoute.enabled`),
-on a separate host, so Azure Front Door can reach each app directly. `eagle-admin`'s direct Route
-carries no `path`: the container's own nginx already serves `/admin/`.
+The `route` Route is named `eagle-api`, has `path: /api` and points at the `eagle-api` Service on
+`3000-tcp`. It gives dev and test a console link. The `directRoute` Route is named
+`eagle-api-direct`, has no path, and gives Azure Front Door a host to reach eagle-api directly.
+Prod renders no `route` Route; see below.
 
 | | Dev | Test |
 |---|---|---|
@@ -105,11 +90,10 @@ Its health probes use `tcpSocket`, not `exec`, so failed checks cannot leave zom
 
 ## Why prod renders no Route
 
-`eagle-api` and `eagle-public` set `route.enabled: false` in `values-prod.yaml`,
-and the chart default is off so prod does not have to remember to opt out. Two independent reasons.
+`eagle-api` sets `route.enabled: false` in `values-prod.yaml`, and the chart default is off so prod does not have to remember to opt out. Two independent reasons.
 
 **The certificate.** `prod-external` holds the Entrust certificate for `projects.eao.gov.bc.ca`. These chart templates set no `tls.certificate`. A second Route for
-the same host is admitted — `path: /` or `/admin/` differs from `prod-external`'s empty path as a
+the same host is admitted — `path: /api` differs from `prod-external`'s empty path as a
 string — and the public site's HTTPS can then be served with the router's default certificate.
 
 **Ownership.** `6cdc9e-prod` holds a `Route/eagle-api` with no `meta.helm.sh/release-name`
@@ -124,10 +108,10 @@ That failure is half-silent, which is the part worth remembering. These Deployme
 OpenShift image trigger:
 
 ```
-image.openshift.io/triggers: [{"from":{"kind":"ImageStreamTag","name":"<app>:prod", ...}}]
+image.openshift.io/triggers: [{"from":{"kind":"ImageStreamTag","name":"eagle-api:prod", ...}}]
 ```
 
-so the workflow's `oc tag <app>:<version> <app>:prod` rolls production onto the tagged image even when
+so the workflow's `oc tag eagle-api:<version> eagle-api:prod` rolls production onto the tagged image even when
 `helm upgrade` aborts. The run reports failure and production changed anyway — and because the chart
 never applied, its `pre-upgrade` migration hook never ran either.
 
@@ -142,22 +126,22 @@ that supplies a host and a certificate.
 
 ```bash
 # Install or upgrade
-helm upgrade --install eagle-public ./helm/eagle-public \
+helm upgrade --install eagle-api ./helm/eagle-api \
   --namespace 6cdc9e-dev \
-  --values ./helm/eagle-public/values-dev.yaml \
+  --values ./helm/eagle-api/values-dev.yaml \
   --set image.tag=dev \
   --wait --timeout=5m
 
 # Preview
-helm upgrade --install eagle-public ./helm/eagle-public \
-  --namespace 6cdc9e-dev --values ./helm/eagle-public/values-dev.yaml \
+helm upgrade --install eagle-api ./helm/eagle-api \
+  --namespace 6cdc9e-dev --values ./helm/eagle-api/values-dev.yaml \
   --dry-run --debug
 
 helm list -n 6cdc9e-dev
-helm status eagle-public -n 6cdc9e-dev
-helm get values eagle-public -n 6cdc9e-dev
-helm history eagle-public -n 6cdc9e-dev
-helm rollback eagle-public -n 6cdc9e-dev        # or: helm rollback eagle-public 3 -n 6cdc9e-dev
+helm status eagle-api -n 6cdc9e-dev
+helm get values eagle-api -n 6cdc9e-dev
+helm history eagle-api -n 6cdc9e-dev
+helm rollback eagle-api -n 6cdc9e-dev        # or: helm rollback eagle-api 3 -n 6cdc9e-dev
 ```
 
 ## Adopting existing resources
@@ -187,16 +171,7 @@ oc label service eagle-api -n 6cdc9e-dev \
 Repeat for the Route if one exists. Delete any legacy `DeploymentConfig` once the Helm deploy is
 verified.
 
-## Differences between the apps
-
-| | eagle-public | eagle-admin | eagle-api |
-|---|---|---|---|
-| Port | 8080 (nginx) | 8080 (nginx) | 3000 (Node.js) |
-| Route path (dev, test) | `/` | `/admin/` | `/api` |
-| Route target Service (dev, test) | `rproxy` | `eagle-admin` | `eagle-api` |
-| Node | 24.x | 24.x | 24.x |
-| Secrets | none — runtime config | none — runtime config | MongoDB, MinIO, CHES/GETOK |
-| Extras | NetworkPolicy, HPA | env.js ConfigMap in prod | MongoDB, CronJobs, migration hook |
+## Secrets
 
 eagle-api pulls its secrets by reference, never by value:
 
@@ -304,12 +279,12 @@ Every index needs `collation: { locale: 'en', strength: 2 }` — see
 
 ```bash
 # Pods
-oc get pods -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-public
-oc logs -n 6cdc9e-dev deployment/eagle-public
-oc describe pod -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-public
+oc get pods -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-api
+oc logs -n 6cdc9e-dev deployment/eagle-api
+oc describe pod -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-api
 
 # Image pull failures
-oc get imagestreamtag -n 6cdc9e-tools eagle-public:dev
+oc get imagestreamtag -n 6cdc9e-tools eagle-api:dev
 oc get secrets -n 6cdc9e-dev | grep pull
 
 # Quota

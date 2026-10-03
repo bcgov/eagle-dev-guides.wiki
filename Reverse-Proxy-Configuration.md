@@ -1,8 +1,8 @@
 # Reverse Proxy Configuration
 
-**Retired.** The OpenShift nginx reverse proxy `rproxy` (repo `eao-nginx`, archived) is gone. Test
-rproxy was scaled to 0 on 2026-09-16. Prod rproxy is scaled to 0 in the week of 2026-09-24 and
-deleted after a 7-day soak. Azure Front Door is the browser-facing edge on both estates.
+**Retired.** `rproxy` is the nginx reverse proxy in the `eao-nginx` repo (archived). Azure Front
+Door routes the public hostnames to each app directly, so rproxy carries no public app traffic. The
+`eao-nginx` Helm values set `replicaCount: 0` for test and prod.
 
 See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for routes and patterns, and
 [[Azure Hosting|Azure-Hosting-Cutover]] for the profile. This page maps each nginx function to
@@ -12,7 +12,8 @@ where it lives.
 
 | Function | Location |
 |---|---|
-| Route per app: `/api*`, `/eguide*`, `/admin*`, DEMI paths, analytics paths | Front Door routes and origin groups |
+| Route per app: `/api*`, `/eguide*`, DEMI paths, analytics paths | Front Door routes and origin groups |
+| `/admin`, `/admin/*` | Front Door route `admin`, origin group `og-eagle-admin-static` (Azure storage) on test and prod |
 | DEMI path rewrites (`/demi-search/search`, `/demi-projects/<id>`, `/s/`) | Rule set `rulesdemi` |
 | `/api/usage/` and `/api/analytics` rewrites to `/analytics` | Rule set `rulesusage` |
 | `/api/v2/projects*` aliases, PRGT fact sheet redirect | Rule set `ruleseagleapi` |
@@ -25,18 +26,19 @@ where it lives.
 
 ## OpenShift Routes
 
-Dev and test keep two explicit Route objects on the env host, for console links and the Keycloak
-`redirect_uri`:
+| Environment | Route | Path | Target |
+|---|---|---|---|
+| Dev | `eagle-api` on `eagle-dev.apps.silver.devops.gov.bc.ca` | `/api` | Service `eagle-api`, port `3000-tcp` |
+| Test | `eagle-api` on `eagle-test.apps.silver.devops.gov.bc.ca` | `/api` | Service `eagle-api`, port `3000-tcp` |
+| Dev, test, prod | `eagle-api-direct` on `eagle-api-6cdc9e-<env>.apps.silver.devops.gov.bc.ca` | none | Service `eagle-api`, port `3000-tcp` |
 
-| Route | Path | Service |
-|---|---|---|
-| `eagle-admin` | `/admin/` | `eagle-admin:8080-tcp` |
-| `eagle-api` | `/api` | `eagle-api:3000-tcp` |
+The `eagle-api` chart renders the first two rows when `route.enabled` is true (console links), and
+the last row when `directRoute.enabled` is true. Front Door reaches eagle-api through the direct
+Route. Prod sets `route.enabled: false`, so the chart renders no `eagle-api` Route there.
 
-Front Door reaches the apps through separate Routes, `eagle-api-6cdc9e-<env>` and
-`eagle-admin-6cdc9e-<env>`.
-
-Prod has no chart Route for these paths. Edge rollback steps are in
+eagle-public has no OpenShift objects. eagle-admin has none in dev or test; it is served from
+Azure storage on test and prod, and dev has no admin app. Prod keeps the `eagle-admin` Deployment
+at 0 replicas for rollback only. Edge rollback steps are in
 [[Rollback Procedures|Rollback-Procedures]].
 
 ## rproxy per environment

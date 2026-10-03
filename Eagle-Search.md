@@ -28,8 +28,8 @@ There is no eagle-api fallback and no kill switch.
 
 | Environment | `SEARCH_API_PATH` | Who answers |
 |---|---|---|
-| prod | `/demi-search` | Front Door `og-demi` routes `/demi-search/search` to `demi-apim-prod`, which forwards to `demi-api-prod`; demi-api reads `demi-cosmos-prod` |
-| test | `/demi-search` | Front Door `og-demi` routes `/demi-search/search` to `demi-apim-test`, which forwards to `demi-api-test.azurewebsites.net`; demi-api reads Cosmos |
+| prod | `/demi-search` | Front Door route `demi` sends `/demi-search/*` to `demi-apim-prod.azure-api.net`; demi-api reads `demi-cosmos-prod` |
+| test | `/demi-search` | Front Door route `demi` sends `/demi-search/*` to `demi-apim-test.azure-api.net`; demi-api reads Cosmos |
 | dev | empty | eagle-api serves everything from MongoDB |
 
 ## Routes eagle-public calls

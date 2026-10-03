@@ -14,7 +14,6 @@ graph LR
     U[Users] --> R["OpenShift Route<br/>(env host)"]
     R --> N["rproxy<br/>nginx:8080"]
     N -->|/| EP["eagle-public<br/>(dev) / Front Door (test, prod)"]
-    N -->|/admin/| EA[eagle-admin]
     N -->|/api| API[eagle-api]
     N -->|/analytics/| PA["demi-apim-&lt;env&gt; (eagle-analytics)"]
     N -->|/eagle-search/| ES[localhost:9999 sentinel, 502]
@@ -66,7 +65,7 @@ names are read back from Azure, never composed by hand — the zone code (`a01`,
 through a wildcard when wrong and returns 404 on every page instead of failing the rollout.
 
 On test and prod, Front Door serves `/admin/` from a storage static website and does not use rproxy for it;
-the `ADMIN` upstream applies to dev. See
+dev has no admin app, so the `ADMIN` upstream has no backend. See
 [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 To move prod's `/` back to the in-cluster pods:

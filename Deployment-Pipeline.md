@@ -1,7 +1,7 @@
 # Deployment Pipeline
 
-CI/CD for the OpenShift-hosted repos (`eagle-admin` on dev, `eagle-api`, `eao-nginx`) and
-a summary of the Azure-hosted ones (`eagle-public`, and `eagle-admin` on test and prod). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
+CI/CD for the OpenShift-hosted repos (`eagle-api`, `eao-nginx`) and
+a summary of the Azure-hosted ones (`eagle-public`, `eagle-admin`). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
 details: [[Helm Charts|Helm-Charts]].
 
 ## Quick reference
@@ -20,7 +20,7 @@ gh workflow run "Deploy to Prod" --repo bcgov/eagle-api -f version=v2.10.66
 | Repository | Default branch | Deploys as | Runtime |
 |---|---|---|---|
 | `eagle-public` | `develop` | Azure Storage `$web` behind Front Door (below); no OpenShift artifacts | Node 24, Vitest |
-| `eagle-admin` | `develop` | Dev: Helm Deployment. Test and prod: Azure Storage `$web/admin/` behind Front Door (below) | Node 24, Karma |
+| `eagle-admin` | `develop` | Azure Storage `$web/admin/` behind Front Door on test and prod (below); no OpenShift deploy, no dev app | Node 24, Karma |
 | `eagle-api` | `develop` | Helm Deployment (+ MongoDB Deployment, cronjobs) | Node 24, Mocha |
 | `eao-nginx` (rproxy) | `master` | Helm Deployment | nginx 1.27-alpine |
 
@@ -209,7 +209,7 @@ Test serves eagle-admin from the storage static website `eagleadmtestvymaysch2ag
 Origin and rule details: [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 1. Cut the tag. Run `Create Release Tag` (`release.yaml`) with `version`. It creates the tag and a
-   draft release if they are missing. `Deploy to Test` (OpenShift) does the same.
+   draft release if they are missing. 
 
    ```bash
    gh workflow run "Create Release Tag" --repo bcgov/eagle-admin -f version=v2.5.31
@@ -247,11 +247,15 @@ gh workflow run deploy-azure-prod.yaml -R bcgov/eagle-admin -f version=v2.5.31
 
 Roll back test or prod: [[Rollback Procedures|Rollback-Procedures]].
 
+The OpenShift deploy workflows (`deploy-to-dev.yaml`, `deploy-to-test.yaml`,
+`deploy-to-prod.yaml`), `helm/eagle-admin/` and the `Dockerfile` are retired and removed from
+`eagle-admin`. The repo deploys only through `release.yaml` and the two Azure workflows.
+
 ## Environment URLs
 
 | Environment | Public | Admin | API |
 |---|---|---|---|
-| Dev | https://eagle-dev.apps.silver.devops.gov.bc.ca | `/admin/` | `/api/` |
+| Dev | https://eagle-dev.apps.silver.devops.gov.bc.ca | none | `/api/` |
 | Test | https://eagle-test.apps.silver.devops.gov.bc.ca | https://test.projects.eao.gov.bc.ca/admin/ | `/api/` |
 | Prod | https://projects.eao.gov.bc.ca | https://projects.eao.gov.bc.ca/admin/ | `/api/` |
 

@@ -12,7 +12,7 @@ share the same routes and patterns; only the origin hostname differs:
 |---|---|---|---|---|---|
 | `og-eagle-public` | `default` | `/*` | Storage static website | Storage static website | — |
 | `og-eagle-api` | `eagle-api` | `/api`, `/api/*`, `/eguide`, `/eguide/*` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-api-direct`) | `GET /api/config` |
-| `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca`, unused while `adminOrigin = static` | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`), unused while `adminOrigin = static` | `HEAD /admin/` |
+| `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca`, unused; the OpenShift objects are retired | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`), unused while `adminOrigin = static`; kept for rollback only | `HEAD /admin/` |
 | `og-eagle-admin-static` | `admin` | `/admin`, `/admin/*` | Storage static website `eagleadmtestvymaysch2agd` | Storage static website `eagleadmprodrhj3zycszo6j` | — |
 | `og-demi` | `demi`, `demi-cached` | `/demi-search/*`, `/demi-projects/*`, `/s/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
 | `og-analytics` | `usage`, `analytics` | `/api/usage/*`, `/api/analytics`, `/analytics`, `/analytics/*` | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | — |
@@ -27,7 +27,7 @@ redirect rule, both carried over from the retired `rulesbackend` set (source:
 
 ## eagle-admin origin
 
-The `admin` route has two origin groups, `og-eagle-admin` (OpenShift Route) and
+The `admin` route has two origin groups, `og-eagle-admin` (OpenShift Route, retired on test, kept for rollback on prod) and
 `og-eagle-admin-static` (storage web endpoint). Bicep param `adminOrigin` in
 `azure/main.<env>.bicepparam` picks one:
 
@@ -36,7 +36,12 @@ The `admin` route has two origin groups, `og-eagle-admin` (OpenShift Route) and
 | Test | `static` | Storage static website `eagleadmtestvymaysch2agd`, resource group `c4b0a8-test-rg`, profile `eagle-edge-test` |
 | Prod | `static` | Storage static website `eagleadmprodrhj3zycszo6j`, resource group `rg-eagle-public-prod`, profile `eagle-edge-prod`, endpoint `eagle-public-prod` |
 
-Dev serves eagle-admin from OpenShift: Route `eagle-admin`, path `/admin/`, in `6cdc9e-dev`.
+Dev has no admin app: the OpenShift `eagle-admin` objects in `6cdc9e-dev` and `6cdc9e-test` are
+retired (Helm release uninstalled, Routes `eagle-admin` and `eagle-admin-direct` deleted) and there
+is no Azure dev edge. Prod keeps Deployment `eagle-admin` (0 replicas), its Service, Route
+`eagle-admin-direct` and ConfigMap `eagle-admin-env-js` in `6cdc9e-prod`, and the
+`6cdc9e-tools` image streams and build configs, for rollback only
+([[Rollback Procedures|Rollback-Procedures]]).
 
 `deployAdminSite` creates the storage account, `og-eagle-admin-static` and the extra `rulesadmin`
 rules. `adminUploaderPrincipalId` is the object id of the CI identity `eagle-admin-cicd-<env>`;

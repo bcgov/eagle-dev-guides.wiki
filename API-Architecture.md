@@ -20,7 +20,7 @@ matching controller.
 ## How requests reach eagle-api
 
 Nothing bypasses rproxy. Every OpenShift Route in dev and test — `eagle-public` at `/`,
-`eagle-admin` at `/admin/`, `eagle-api` at `/api` — targets the `rproxy` Service on `8080-tcp`.
+`eagle-api` at `/api` — targets the `rproxy` Service on `8080-tcp`.
 rproxy then proxies to the right backend. On test and prod, Front Door serves `/admin/` from a storage
 static website and calls `/api/*` on the `eagle-api` Route directly; see
 [[Front Door Per-App Split|Front-Door-Per-App-Split]].
@@ -30,7 +30,6 @@ graph LR
     Browser --> Route["OpenShift Route<br/>→ rproxy:8080-tcp"]
     Route --> RProxy["rproxy (nginx)"]
     RProxy -->|"location /api"| API["eagle-api:3000"]
-    RProxy -->|"location /admin/"| Admin["eagle-admin:8080"]
     RProxy -->|"location /"| Public["eagle-public:8080"]
     RProxy -->|"location /analytics"| PA["demi-apim-&lt;env&gt; (eagle-analytics)"]
     API --> Mongo[(MongoDB)]

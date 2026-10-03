@@ -1,11 +1,12 @@
 # Helm Charts
 
-Reference for the Helm charts that deploy Eagle to OpenShift: `eagle-public`, `eagle-admin`,
+Reference for the Helm charts that deploy Eagle to OpenShift: `eagle-public`,
 `eagle-api` and `rproxy` (in the `eao-nginx` repo). Each chart lives under `helm/<name>/` in its own
 repo, with one values file per environment.
 
-On test and prod, eagle-admin is served from Azure storage, not from its chart; see
-[[Front Door Per-App Split|Front-Door-Per-App-Split]]. Dev serves it from the chart.
+eagle-admin has no chart. The `helm/eagle-admin/` chart and the `eagle-admin` Helm release are
+retired. Test and prod serve it from Azure storage; dev has no admin app. See
+[[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 eagle-demi has no Helm chart. It runs on Azure — Functions, App Service and Cosmos DB — see
 [[Eagle DEMI|Eagle-DEMI]].
@@ -75,21 +76,18 @@ eagle-api probes `/api/health` and serves on port 3000.
 | Autoscaling | off | off | on, 3–6 replicas at 70% CPU |
 
 The dev and test Routes point at the `rproxy` Service on `8080-tcp`, not at the app's own Service:
-`eagle-public` at `path: /`, `eagle-admin` at `/admin/`, `eagle-api` at `/api`. Prod renders no Route
+`eagle-public` at `path: /`, `eagle-api` at `/api`. Prod renders no Route
 from any chart — see below.
 
-`eagle-api` and `eagle-admin` also render a second Route in dev and test (`directRoute.enabled`),
-pointing straight at the chart's own Service instead of through `rproxy`, so Azure Front Door can
-reach each app directly. `eagle-admin`'s direct Route carries no `path`: the container's own nginx
-already serves `/admin/`. On test and prod, Front Door routes `/admin/` to storage, so nothing sends
-traffic to the direct Route there.
+`eagle-api` also renders a second Route in dev and test (`directRoute.enabled`), pointing
+straight at the chart's own Service instead of through `rproxy`, so Azure Front Door can reach it
+directly.
 
 | | Dev | Test |
 |---|---|---|
 | `eagle-api` `directRoute.host` | `eagle-api-6cdc9e-dev.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` |
-| `eagle-admin` `directRoute.host` | `eagle-admin-6cdc9e-dev.apps.silver.devops.gov.bc.ca` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca` |
 
-Prod does not set `directRoute` for either chart — it stays disabled, same as `route`.
+Prod does not set `directRoute`; it stays disabled, same as `route`.
 
 MongoDB ships inside the eagle-api chart and is enabled in all three environments:
 
@@ -106,12 +104,12 @@ Its health probes use `tcpSocket`, not `exec`, so failed checks cannot leave zom
 
 ## Why prod renders no Route
 
-`eagle-api`, `eagle-admin` and `eagle-public` all set `route.enabled: false` in `values-prod.yaml`,
+`eagle-api` and `eagle-public` set `route.enabled: false` in `values-prod.yaml`,
 and the chart default is off so prod does not have to remember to opt out. Two independent reasons.
 
 **The certificate.** `prod-external` already serves `projects.eao.gov.bc.ca` through rproxy and holds
 the Entrust certificate for it. These chart templates set no `tls.certificate`. A second Route for
-the same host is admitted — `path: /` or `/admin/` differs from `prod-external`'s empty path as a
+the same host is admitted — `path: /` differs from `prod-external`'s empty path as a
 string — and the public site's HTTPS can then be served with the router's default certificate.
 
 **Ownership.** `6cdc9e-prod` holds a `Route/eagle-api` with no `meta.helm.sh/release-name`
@@ -167,7 +165,7 @@ helm rollback eagle-public -n 6cdc9e-dev        # or: helm rollback eagle-public
 A Service or Route that exists outside Helm blocks the first install:
 
 ```
-Error: Unable to continue with install: Service "eagle-admin" in namespace
+Error: Unable to continue with install: Service "eagle-api" in namespace
 "6cdc9e-dev" exists and cannot be imported into the current release:
 invalid ownership metadata; label validation error: missing key
 "app.kubernetes.io/managed-by": must be set to "Helm"
@@ -176,14 +174,14 @@ invalid ownership metadata; label validation error: missing key
 Annotate and label it, then install:
 
 ```bash
-oc annotate service eagle-admin -n 6cdc9e-dev \
-  meta.helm.sh/release-name=eagle-admin \
+oc annotate service eagle-api -n 6cdc9e-dev \
+  meta.helm.sh/release-name=eagle-api \
   meta.helm.sh/release-namespace=6cdc9e-dev --overwrite
 
-oc label service eagle-admin -n 6cdc9e-dev \
+oc label service eagle-api -n 6cdc9e-dev \
   app.kubernetes.io/managed-by=Helm \
-  app.kubernetes.io/name=eagle-admin \
-  app.kubernetes.io/instance=eagle-admin --overwrite
+  app.kubernetes.io/name=eagle-api \
+  app.kubernetes.io/instance=eagle-api --overwrite
 ```
 
 Repeat for the Route if one exists. Delete any legacy `DeploymentConfig` once the Helm deploy is
@@ -191,14 +189,14 @@ verified.
 
 ## Differences between the apps
 
-| | eagle-public | eagle-admin | eagle-api |
-|---|---|---|---|
-| Port | 8080 (nginx) | 8080 (nginx) | 3000 (Node.js) |
-| Route path (dev, test) | `/` | `/admin/` | `/api` |
-| Route target Service | `rproxy` | `rproxy` | `rproxy` |
-| Node | 24.x | 24.x | 24.x |
-| Secrets | none — runtime config | none — runtime config | MongoDB, MinIO, CHES/GETOK |
-| Extras | NetworkPolicy, HPA | env.js ConfigMap in prod | MongoDB, CronJobs, migration hook |
+| | eagle-public | eagle-api |
+|---|---|---|
+| Port | 8080 (nginx) | 3000 (Node.js) |
+| Route path (dev, test) | `/` | `/api` |
+| Route target Service | `rproxy` | `rproxy` |
+| Node | 24.x | 24.x |
+| Secrets | none — runtime config | MongoDB, MinIO, CHES/GETOK |
+| Extras | NetworkPolicy, HPA | MongoDB, CronJobs, migration hook |
 
 eagle-api pulls its secrets by reference, never by value:
 

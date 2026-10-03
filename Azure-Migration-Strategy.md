@@ -14,7 +14,7 @@ bundle, eagle-admin), [[Eagle Search|Eagle-Search]] (search backend), [[Eagle DE
 - **eagle-api stays on OpenShift** until DEMI has absorbed its surface. Porting Express + MongoDB
   to Azure is work that gets deleted later.
 - **eagle-admin** is served from an Azure storage static website behind Front Door on test and
-  prod. Dev serves it from OpenShift. eagle-admin calls `eagle-api`, which stays on OpenShift.
+  prod. Dev has no admin app, and the OpenShift hosting is retired. eagle-admin calls `eagle-api`, which stays on OpenShift.
   Mechanics:
   [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 

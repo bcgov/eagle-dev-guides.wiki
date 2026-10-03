@@ -7,7 +7,7 @@ Central documentation for the Eagle (EPIC) repositories. Eagle is the Environmen
 | Repository | Description | Links |
 |------------|-------------|-------|
 | [eagle-public](https://github.com/bcgov/eagle-public) | Public Angular application | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca) · [Test](https://eagle-test.apps.silver.devops.gov.bc.ca) · [Prod](https://projects.eao.gov.bc.ca) |
-| [eagle-admin](https://github.com/bcgov/eagle-admin) | Admin Angular application | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca/admin/) · [Test](https://test.projects.eao.gov.bc.ca/admin/) · [Prod](https://projects.eao.gov.bc.ca/admin/) |
+| [eagle-admin](https://github.com/bcgov/eagle-admin) | Admin Angular application | [Test](https://test.projects.eao.gov.bc.ca/admin/) · [Prod](https://projects.eao.gov.bc.ca/admin/) |
 | [eagle-api](https://github.com/bcgov/eagle-api) | Node.js REST API | [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca/api/) · [Test](https://eagle-test.apps.silver.devops.gov.bc.ca/api/) · [Prod](https://projects.eao.gov.bc.ca/api/) |
 | [eao-nginx](https://github.com/bcgov/eao-nginx) | Reverse proxy (rproxy) | - |
 | [eagle-analytics](https://github.com/digitalspace/eagle-analytics) | Product analytics and audit events (Azure) | - |

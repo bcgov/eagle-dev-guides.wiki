@@ -15,54 +15,33 @@ gh workflow run "Deploy eagle-public to Azure production (LIVE SITE)" --repo bcg
 
 ## eagle-admin on test and prod
 
-Test and prod serve `/admin/` from a storage static website. The OpenShift `eagle-admin`
-Deployments in `6cdc9e-test` and `6cdc9e-prod` still exist, but Front Door does not route to them,
-so `helm rollback` there does not change what users see.
+Test and prod serve `/admin/` from a storage static website. The OpenShift `eagle-admin` hosting
+is retired: the Helm release, Deployment, Service and Routes in `6cdc9e-dev` and `6cdc9e-test`
+are removed, and dev has no admin app. Prod keeps Deployment `eagle-admin` (0 replicas), Service,
+Route `eagle-admin-direct`, ConfigMap `eagle-admin-env-js` and the `6cdc9e-tools` image streams and
+build configs, for the rollback below only. `helm rollback` does not apply.
 
 To return to an earlier tag, run `Deploy to Azure Test` or `Deploy to Azure Production` with that
 tag as `version` ([[Deployment Pipeline|Deployment-Pipeline]]).
 
-### Test: serve `/admin/` from OpenShift
-
-The `eagle-admin` Deployment in `6cdc9e-test` has 0 replicas (measured 2026-10-02); scale it up
-first. Then either:
-
-1. Set `adminOrigin = 'openshift'` in `azure/main.test.bicepparam` in `eagle-edge` and deploy. The
-   route goes back to `og-eagle-admin`. This is the complete rollback.
-2. Before that deploy, point the route back by hand on both test endpoints, as in the "eagle-admin
-   static origin" section of the `eagle-edge` README:
-
-   ```bash
-   for ep in eagle-public-test eagle-public-next-test; do
-     az afd route update -g c4b0a8-test-rg --subscription <test subscription id> \
-       --profile-name eagle-edge-test --endpoint-name "$ep" -n admin --origin-group og-eagle-admin \
-       --cache-configuration null
-   done
-   ```
-
-   Change the param file as well. The next deploy from `main` otherwise points the route back at
-   storage.
-
 ### Prod: serve `/admin/` from OpenShift
 
-1. Point the route back at the OpenShift origin group:
+Test has no OpenShift fallback; its objects are removed. Use the tag redeploy above.
+
+1. Scale the Deployment up and wait for the rollout:
 
    ```bash
-   az afd route update -g rg-eagle-public-prod --profile-name eagle-edge-prod \
-     --endpoint-name eagle-public-prod -n admin --origin-group og-eagle-admin \
-     --cache-configuration null
+   oc scale deploy/eagle-admin -n 6cdc9e-prod --replicas=2
+   oc rollout status deploy/eagle-admin -n 6cdc9e-prod
    ```
 
 2. Set `adminOrigin = 'openshift'` in `azure/main.prod.bicepparam` in `eagle-edge` and deploy by
    tag. A deploy from the old param file points the route at storage again.
 
 The switch takes about 20 minutes to reach every edge location. During that time users can get 404
-for hashed assets, because the two origins carry different builds. Check that the `eagle-admin`
-Deployment in `6cdc9e-prod` has running pods before the switch.
+for hashed assets, because the two origins carry different builds.
 
-Dev serves eagle-admin from OpenShift and uses the methods below.
-
-The methods below are for the OpenShift repos.
+The methods below are for the other OpenShift repos.
 
 ## Method 1: redeploy an earlier tag
 
@@ -131,12 +110,7 @@ those tags with `[emerg] unexpected "}"`.
 ## Dev
 
 Dev deploys `ci-latest` on every push to `develop`, so there is no tagged history. Push a fix, or
-deploy a tag by hand:
-
-```bash
-helm upgrade --install eagle-admin ./helm/eagle-admin -n 6cdc9e-dev \
-  -f ./helm/eagle-admin/values-dev.yaml --set image.tag=v1.1.0 --wait
-```
+redeploy a tag with the repo's Helm chart.
 
 ## Checklist for a production incident
 

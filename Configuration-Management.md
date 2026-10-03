@@ -250,37 +250,27 @@ alert sentence and the error in the browser console.
 
 ### env.js caching
 
-`env.js` is runtime config served as a static `.js` file by each app's own nginx. Left to the
+`env.js` is runtime config served as a static `.js` file. Left to the
 general `.js` rule it is cached for a year (`max-age=31536000, immutable`), so clients keep old
 values across deployments.
 
-Both Dockerfiles carry a no-cache block for it, and the two apps need different matchers because
-they are mounted at different paths:
+eagle-public carries a no-cache block for it in its nginx config:
 
 ```nginx
 # eagle-public — served at the root, so the request path is /env.js
-location = /env.js { ... }
-
-# eagle-admin (dev) — served under /admin/, so the request path is /admin/env.js
-location ~ ^/(admin/)?env\.js$ { ... }
-
-# both, in either case
-expires -1;
-add_header Cache-Control "no-cache, no-store, must-revalidate";
+location = /env.js {
+    expires -1;
+    add_header Cache-Control "no-cache, no-store, must-revalidate";
+}
 ```
 
-nginx picks the first matching regex in file order, while prefix and exact matches are
-order-independent. Admin's rule is a regex, so it must stay declared above the
-`location ~* \.(js|css|…)$ { expires 1y; immutable }` block. Move it below and the one-year cache
-comes back silently.
+`/admin/env.js` is a blob in `$web/admin/` on test and prod. The upload sets
+`no-cache, no-store, must-revalidate` on it ([[Deployment Pipeline|Deployment-Pipeline]]). eagle-admin
+has no nginx config; its `Dockerfile` is retired.
 
 ```bash
-curl -sI https://<host>/admin/env.js   # no-store correct; max-age=31536000 means the rule is not firing
+curl -sI https://<host>/admin/env.js   # no-store correct; max-age=31536000 means the upload headers are wrong
 ```
-
-On test and prod, `/admin/env.js` is a blob in `$web/admin/`. The upload sets
-`no-cache, no-store, must-revalidate` on it ([[Deployment Pipeline|Deployment-Pipeline]]); the nginx
-rule does not apply.
 
 ## Related Pages
 

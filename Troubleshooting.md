@@ -60,40 +60,6 @@ oc exec -n 6cdc9e-{env} $POD -- env | grep EAGLE_API_SERVICE_HOST
 If the two differ, restart rproxy: `oc rollout restart deploy/rproxy -n 6cdc9e-{env}`. Always
 restart rproxy after recreating an eagle-api Helm release.
 
-### 504 Gateway Timeout on /admin/ only
-
-Dev only; test and prod serve `/admin/` from storage. The root path and `/api` work, `/admin/`
-times out. NetworkPolicy
-`eagle-epic-allow-proxy-to-admin-frontend` only admits pods labelled `role=rproxy-eagle-epic`, and
-the rproxy pods are missing that label.
-
-```bash
-oc get pods -l app.kubernetes.io/name=rproxy -n 6cdc9e-{env} --show-labels | grep role=
-oc exec deploy/rproxy -n 6cdc9e-{env} -- wget -qO- --timeout=5 http://eagle-admin:8080/admin/ | head -5
-```
-
-Fix in the rproxy Helm values, then redeploy:
-
-```yaml
-podLabels:
-  role: "rproxy-eagle-epic"
-  app: "eagle-epic"
-```
-
-### /admin redirects to localhost or shows port 8080
-
-Dev only. On test and prod the Front Door rule `adminslash` returns the 301. nginx's default
-trailing-slash redirect leaks the internal port. The template needs an explicit block:
-
-```nginx
-location = /admin {
-    return 301 $scheme://$host/admin/;
-}
-```
-
-Use `$host`, never `$http_host`. `envsubst` doubles the `http_` prefix, turning `$http_host` into
-the invalid `$http_http_host`.
-
 ## eagle-api
 
 ### Migration job fails or Helm upgrade hangs
@@ -224,8 +190,8 @@ Check that `init()` in `eagle-admin/src/app/services/keycloak.service.ts` still 
 ### eagle-admin shows "eao-epic - Client not found"
 
 eagle-admin is using `eagle-api-console` instead of `eagle-admin-console`. On test and prod, read the served
-file: `curl -s https://<host>/admin/env.js`. The ConfigMap check below applies only when prod
-`/admin/` is routed back to OpenShift.
+file: `curl -s https://<host>/admin/env.js`. The ConfigMap check below applies only after a prod
+rollback to OpenShift ([[Rollback Procedures|Rollback-Procedures]]).
 
 ```bash
 oc get configmap eagle-admin-env-js -n 6cdc9e-{env} -o jsonpath='{.data.env\.js}'
@@ -296,7 +262,7 @@ the base image or add `RUN apk upgrade --no-cache` to the Dockerfile and push.
 ### Helm cannot import an existing Service or Route
 
 ```
-Error: Unable to continue with install: Service "eagle-admin" exists and cannot be imported
+Error: Unable to continue with install: Service "eagle-api" exists and cannot be imported
 into the current release: invalid ownership metadata
 ```
 
@@ -304,13 +270,13 @@ The resource predates the Helm release and carries no ownership metadata. Add it
 upgrade. Repeat for each resource named in the error.
 
 ```bash
-oc annotate service eagle-admin -n 6cdc9e-{env} \
-  meta.helm.sh/release-name=eagle-admin \
+oc annotate service eagle-api -n 6cdc9e-{env} \
+  meta.helm.sh/release-name=eagle-api \
   meta.helm.sh/release-namespace=6cdc9e-{env} --overwrite
-oc label service eagle-admin -n 6cdc9e-{env} \
+oc label service eagle-api -n 6cdc9e-{env} \
   app.kubernetes.io/managed-by=Helm \
-  app.kubernetes.io/name=eagle-admin \
-  app.kubernetes.io/instance=eagle-admin --overwrite
+  app.kubernetes.io/name=eagle-api \
+  app.kubernetes.io/instance=eagle-api --overwrite
 ```
 
 One exception: `Route/eagle-api` in prod is owned by nothing Helm recognises and must be left alone.

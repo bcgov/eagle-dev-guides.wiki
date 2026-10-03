@@ -43,7 +43,6 @@ flowchart TB
 
     RProxy -->|"/ in test and prod"| AFD
     RProxy -->|"/ in dev"| Public
-    RProxy -->|"/admin/ in dev"| Admin
     AFD -->|"/admin/ in test and prod"| AdminStatic
     RProxy -->|"/api, /eguide"| API
     RProxy -->|"/analytics"| APIM["demi-apim-&lt;env&gt;"]
@@ -75,7 +74,7 @@ The `rproxy` service is the edge for every environment hostname. It routes by UR
 | Path | Upstream |
 |------|----------|
 | `/` | Azure Front Door in test and prod, the in-cluster `eagle-public` Service in dev |
-| `/admin/` | eagle-admin in dev; on test and prod Front Door serves it from storage and rproxy is not used |
+| `/admin/` | Front Door serves it from storage on test and prod; rproxy is not used. Dev has no admin app |
 | `/api`, `/api/config` | eagle-api |
 | `/eguide` | eagle-api |
 | `/analytics` | `demi-apim-<env>` (eagle-analytics) |
@@ -111,8 +110,8 @@ In test and prod the bundle is served from Azure Storage behind Front Door. See
 Angular 22 on Node.js 24. Staff portal for projects, documents and users. Fetches runtime
 configuration from `/api/config`. Comment periods pushed by ENGAGE are read-only here.
 
-Dev serves it from OpenShift. Test and prod serve it from an Azure storage static website behind
-Front Door. See [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
+Test and prod serve it from an Azure storage static website behind
+Front Door. Dev has no admin app; the OpenShift hosting is retired. See [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
 
 ### eagle-api
 

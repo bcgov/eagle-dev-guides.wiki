@@ -54,7 +54,7 @@ Rule set `rulesadmin`:
 | `adminslash` | 301 `/admin` to `/admin/` |
 | `spafallback` | Rewrites to `/admin/index.html` when the last path segment has no dot and the path is not under `/admin/api` |
 | `spafallbackmatrix` | Same rewrite when the last segment has matrix params (`;`) |
-| `securityheaders` | HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and a `Content-Security-Policy` header: enforced on test, `Content-Security-Policy-Report-Only` on prod. `connect-src` allows the Keycloak host and `https://*.in.applicationinsights.azure.com` |
+| `securityheaders` | HSTS, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and a `Content-Security-Policy` header, enforced on test and prod. `connect-src` allows the Keycloak host and `https://*.in.applicationinsights.azure.com` |
 
 A missing asset returns 404. `/admin/api/*` is never rewritten. `/api/*` goes to the `eagle-api`
 route on the same host; eagle-api runs on OpenShift.

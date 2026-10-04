@@ -1,7 +1,7 @@
 # Rollback Procedures
 
 How to roll a deployment back in test or production. Every repo follows the same tag-based
-pipeline (see [[Deployment Pipeline|Deployment-Pipeline]]); eao-nginx has one extra rule.
+pipeline (see [[Deployment Pipeline|Deployment-Pipeline]]); `eao-nginx` is the exception (see its section below).
 
 ## eagle-public
 
@@ -65,7 +65,7 @@ What the workflows do with an existing tag:
 |---|---|---|
 | Validate `vN.N.N` | yes | yes |
 | Git tag missing | creates tag on `develop` HEAD + draft release | fails: deploy to test first |
-| Image `<version>` missing | tags it from `ci-latest` | fails |
+| Image `<version>` missing | tags it from the `<short sha>` image of the tag's commit; fails if that image is not built | fails |
 | Tag `test` / `prod` | `<version>` → `test` | `<version>` → `prod` |
 | Helm | `helm upgrade --install` from the tag with `values-test.yaml` | same with `values-prod.yaml` |
 | Release | draft | marked published |
@@ -96,12 +96,16 @@ oc get pods -n 6cdc9e-test -l app.kubernetes.io/name=eagle-api -o jsonpath='{.it
 Ten revisions are retained. The next workflow run overwrites the rollback, so also redeploy the
 right tag or fix forward.
 
-## eao-nginx: the Front Door root
+## eao-nginx: retired
 
-Prod rproxy proxies `location /` to Azure Front Door (see
-[[Azure Hosting|Azure-Hosting-Cutover]]). The `NGINX__EPIC__PROXY__ROOT` env var picks the
-origin. There is no in-cluster eagle-public to fall back to: the OpenShift deployment is scaled to
-0 and the repo carries no chart. If Front Door is down, fix or redeploy the Azure side.
+Prod rproxy is retired. `helm/rproxy/values-prod.yaml` on `master` has `replicaCount: 0`, and Front
+Door sends prod traffic straight to the per-app origins (see
+[[Front Door Per-App Split|Front-Door-Per-App-Split]]). If Front Door is down, fix or redeploy the
+Azure side.
+
+Do not run the eao-nginx `Deploy to Prod` workflow for an existing tag. Tags `v2.7.38`, `v2.7.39`
+and `v2.7.40` have `replicaCount: 2`, and the workflow deploys the values file of the tag it is
+given, so it scales prod rproxy back up. The 0-replica pin exists on `master` only.
 
 Tags `v2.7.7`–`v2.7.12` expand `HTTP_BASIC2`, `USERNAME2`, `PASSWORD2` and
 `NGINX__EPIC__PROXY__PUBLIC` in `deployment.yaml`. Removing those values breaks a rollback to
@@ -116,7 +120,7 @@ redeploy a tag with the repo's Helm chart.
 
 1. Confirm what is broken: site, API, admin, search, or data.
 2. Pick the last good version from `gh release list`.
-3. Roll back with Method 1 (or the eao-nginx env var if the frontend origin is the problem).
+3. Roll back with Method 1.
 4. Verify: `https://projects.eao.gov.bc.ca/`, `/api/health`, `oc get pods -n 6cdc9e-prod`.
 5. Record what happened and which version is live.
 

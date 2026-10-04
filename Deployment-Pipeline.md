@@ -1,7 +1,7 @@
 # Deployment Pipeline
 
-CI/CD for the OpenShift-hosted repos (`eagle-api`, `eao-nginx`) and
-a summary of the Azure-hosted ones (`eagle-public`, `eagle-admin`). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
+CI/CD for the OpenShift-hosted repo `eagle-api`, the retired `eao-nginx` (rproxy), and
+a summary of the Azure-hosted repos (`eagle-public`, `eagle-admin`). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
 details: [[Helm Charts|Helm-Charts]].
 
 ## Quick reference
@@ -22,7 +22,7 @@ gh workflow run "Deploy to Prod" --repo bcgov/eagle-api -f version=v2.10.66
 | `eagle-public` | `develop` | Azure Storage `$web` behind Front Door (below); no OpenShift artifacts | Node 24, Vitest |
 | `eagle-admin` | `develop` | Azure Storage `$web/admin/` behind Front Door on test and prod (below); no OpenShift deploy, no dev app | Node 24, Karma |
 | `eagle-api` | `develop` | Helm Deployment (+ MongoDB Deployment, cronjobs) | Node 24, Mocha |
-| `eao-nginx` (rproxy) | `master` | Helm Deployment | nginx 1.27-alpine |
+| `eao-nginx` (rproxy) | `master` | Helm Deployment, pinned to 0 replicas on `master` (retired) | nginx 1.27-alpine |
 
 ## Workflows
 
@@ -49,13 +49,13 @@ Trigger: `workflow_dispatch`, input `version`. Concurrency group `deploy-test`.
 1. Validate `^v[0-9]+\.[0-9]+\.[0-9]+$`.
 2. If the git tag is missing, create it on the default branch HEAD and a draft GitHub Release.
 3. Check out the repo at the tag.
-4. If image `<version>` is missing in `6cdc9e-tools`, tag it from `ci-latest`.
+4. If image `<version>` is missing in `6cdc9e-tools`, tag it from the image of the checked-out commit (`<short sha>`). The run fails if that image is not built.
 5. Tag `<version>` → `test`.
 6. `helm upgrade --install` with `values-test.yaml`.
 7. Smoke test (eagle-api).
 
-Step 4 means `ci-latest` at the moment of the run becomes the release image. Wait for the in-flight
-`Deploy to Dev` to finish before cutting a tag, or the tag captures the previous build.
+Step 4 means the release image is the build of the tagged commit. If `Deploy to Dev` has not finished
+for that commit, step 4 fails; wait for it to finish and re-run.
 
 Existing tag + existing image = rollback mode: steps 2 and 4 skip.
 
@@ -79,6 +79,10 @@ runners is transient. `gh run rerun <id> --failed` fixes it. In eao-nginx the `T
 job runs before the deploy job and `deploy/rproxy` has an image trigger on `rproxy:prod`, so a
 failed deploy job can still have rolled the image.
 
+The `eao-nginx` prod chart is retired. `helm/rproxy/values-prod.yaml` on `master` has `replicaCount: 0`.
+Tags `v2.7.38`, `v2.7.39` and `v2.7.40` still have `replicaCount: 2`. `Deploy to Prod` checks out the
+tag it is given, so running it for an existing tag scales prod rproxy back up. Do not run it.
+
 ```mermaid
 flowchart LR
     subgraph Dev
@@ -87,7 +91,7 @@ flowchart LR
         A --> D[sha]
     end
     subgraph Test
-        C --> E[v1.2.3]
+        D --> E[v1.2.3]
         E --> F[test]
     end
     subgraph Prod
@@ -181,13 +185,13 @@ Azure dev.
 
 | Repository | Staging | Prod |
 |---|---|---|
-| `eagle-public` | `Deploy eagle-public to Azure staging`, dispatch with `version` and `target` (`test` or `next`) | `Deploy eagle-public to Azure production (LIVE SITE)`, dispatch with `version`, environment `azure-prod` approval, concurrency `deploy-azure-prod` |
+| `eagle-public` | `Deploy eagle-public to Azure staging`, dispatch with `version`; the `react` branch workflow also takes `target` (`test` or `next`) | `Deploy eagle-public to Azure production (LIVE SITE)`, dispatch with `version`, environment `azure-prod` approval, concurrency `deploy-azure-prod` |
 | `eagle-demi` | `Deploy DEMI API to Azure staging` and `Deploy DEMI Frontend to Azure staging`, push to `main` (path-filtered); `Tag and draft release` cuts a tag per push | `Deploy DEMI to Azure production`, dispatch with a tag; publishes the draft after a green deploy |
 | `eagle-admin` | `Deploy to Azure Test`, dispatch with `version` and `smoke`, environment `azure-test` | `Deploy to Azure Production` (`deploy-azure-prod.yaml`), dispatch with `version`, environment `azure-prod` |
 | `eagle-edge` | `Deploy edge`, what-if on pull request, deploy on push to `main` | `Deploy edge`, `gh workflow run deploy.yaml --ref vX.Y.Z`, environment `prod` (`v*` tags only, no reviewer gate), concurrency `deploy-prod` |
 | `eagle-search` | archived; see [[Eagle Search Archive|Eagle-Search-Archive]] | frozen |
 
-Prod users are served the Azure bundle through rproxy. See [[Azure Hosting|Azure-Hosting-Cutover]].
+Front Door sends prod traffic straight to the per-app origins; rproxy is not in the path. See [[Azure Hosting|Azure-Hosting-Cutover]].
 
 ### eagle-public release lines
 

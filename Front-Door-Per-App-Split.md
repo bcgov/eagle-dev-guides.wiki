@@ -73,10 +73,11 @@ static origin" in the `eagle-edge` README.
 The `rproxy` Deployment in `6cdc9e-test` is scaled to 0 replicas. `eagle-test.apps.silver.devops.gov.bc.ca`
 (the OpenShift route that fronted test app traffic) returns 503; nothing routes app traffic to it.
 
-The `rproxy` Deployment in `6cdc9e-prod` still runs, but no public app traffic reaches it: Front
-Door routes `projects.eao.gov.bc.ca` and `www.projects.eao.gov.bc.ca` straight to the per-app
-origins above. rproxy still answers the OpenShift hosts `eagle-prod.apps.silver.devops.gov.bc.ca`
-and `epic-6cdc9e-prod.apps.silver.devops.gov.bc.ca`, which carry no public app traffic.
+The `rproxy` Deployment in `6cdc9e-prod` is pinned to 0 replicas by `replicaCount: 0` in
+`helm/rproxy/values-prod.yaml` on the `eao-nginx` `master` branch. Front Door routes
+`projects.eao.gov.bc.ca` and `www.projects.eao.gov.bc.ca` straight to the per-app origins above.
+The `eao-nginx` tags `v2.7.38`, `v2.7.39` and `v2.7.40` still have `replicaCount: 2`, so the
+`Deploy to Prod` workflow run for one of them scales prod rproxy back up.
 
 Rollback:
 

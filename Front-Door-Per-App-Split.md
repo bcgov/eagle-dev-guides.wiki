@@ -73,11 +73,17 @@ static origin" in the `eagle-edge` README.
 The `rproxy` Deployment in `6cdc9e-test` is scaled to 0 replicas. `eagle-test.apps.silver.devops.gov.bc.ca`
 (the OpenShift route that fronted test app traffic) returns 503; nothing routes app traffic to it.
 
-The `rproxy` Deployment in `6cdc9e-prod` is pinned to 0 replicas by `replicaCount: 0` in
-`helm/rproxy/values-prod.yaml` on the `eao-nginx` `master` branch. Front Door routes
-`projects.eao.gov.bc.ca` and `www.projects.eao.gov.bc.ca` straight to the per-app origins above.
-The `eao-nginx` tags `v2.7.38`, `v2.7.39` and `v2.7.40` still have `replicaCount: 2`, so the
-`Deploy to Prod` workflow run for one of them scales prod rproxy back up.
+The `rproxy` Deployment in `6cdc9e-prod` runs 0 replicas. It is scaled to 0 directly on the cluster,
+outside Helm. The deployed Helm release still has `replicaCount: 2` (release revision 30, 2026-09-10).
+
+`replicaCount: 0` is in `helm/rproxy/values-prod.yaml` only on the `eao-nginx` `master` branch. That change
+is newer than the highest tag, `v2.7.40`. `Deploy to Prod` deploys a tag, so the change has not reached prod.
+
+A `helm rollback`, an upgrade that reuses the release values, or a `Deploy to Prod` run with tag `v2.7.40`
+or older sets rproxy back to 2 replicas. Do not run any of these for rproxy until a tag that contains
+`replicaCount: 0` exists.
+
+Front Door routes `projects.eao.gov.bc.ca` and `www.projects.eao.gov.bc.ca` straight to the per-app origins above.
 
 Rollback:
 

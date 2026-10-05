@@ -125,12 +125,17 @@ DEMI re-derives the denormalised document `read[]`.
 ## Eagle push contract
 
 eagle-api sends the raw Eagle record, not a DEMI-shaped one, because DEMI owns the merge rules.
-Three kinds mirror this way: projects, documents, and updates (Eagle's `RecentActivity`).
+Seven kinds always mirror this way: projects, documents, comment periods, comments, organizations,
+notifications (Eagle's `ProjectNotification`), and updates (Eagle's `RecentActivity`).
 
 ```
 PUT {DEMI_API_BASE}/api/eagle/projects/{eagleId}
 PUT {DEMI_API_BASE}/api/eagle/documents/{eagleId}
 PUT {DEMI_API_BASE}/api/eagle/updates/{eagleId}
+PUT {DEMI_API_BASE}/api/eagle/commentperiods/{eagleId}
+PUT {DEMI_API_BASE}/api/eagle/comments/{eagleId}
+PUT {DEMI_API_BASE}/api/eagle/organizations/{eagleId}
+PUT {DEMI_API_BASE}/api/eagle/notifications/{eagleId}
 X-Api-Key: {DEMI_APIM_KEY}
 
 { "doc": { ... raw Eagle document ... } }

@@ -92,7 +92,7 @@ carry the flag:
 | `GET /search` | Search screens, and the `List` lookup at startup |
 | `GET /project`, `GET /project/{projId}`, `GET /project/{projId}/pin` | Project pages |
 | `GET /document`, `GET /document/{docId}`, `GET /document/{docId}/download` | Document lists and downloads |
-| `GET /document/{docId}/fetch`, `GET /document/{docId}/fetch/{filename}` | eagle-admin opens these with `window.open`, which cannot attach a bearer |
+| `GET /document/{docId}/fetch`, `GET /document/{docId}/fetch/{filename}` | eagle-admin opens these with `window.open`, which cannot attach a bearer. At the Front Door edge, `GET` and `HEAD` requests without an `Authorization` header are redirected to DEMI ([[Eagle Search|Eagle-Search]]) |
 | `GET /commentperiod`, `GET /commentperiod/{commentPeriodId}` | Comment period pages |
 | `GET /organization` | Proponent names |
 | `GET /materialized-views/status` | DEMI admin's Uptime screen |

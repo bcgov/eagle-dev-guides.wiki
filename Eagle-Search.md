@@ -59,6 +59,27 @@ attachments. The bulk zip flow asks `/demi-search/bulk-downloads` for a presigne
 the browser to it directly; it never fetches the bytes itself, because the Content-Security-Policy
 has no blob host to hold them in-page.
 
+The signed storage URL carries the document's file name (the document file name, else the display
+name, with the recorded extension), not the storage key. Without `inline=1` every type is signed as an
+attachment.
+
+### Legacy eagle-api links
+
+Old eagle-api document links are redirected at the Azure Front Door edge (rule set `ruleseagleapi`,
+rules `legacydocumentdownload`, `legacydocumentdownloadfile`, `legacydocumentfetch`,
+`legacydocumentfetchfile`). Each answers `302` to
+`/demi-search/documents/<id>/download?redirect=1&inline=1` for `GET` and `HEAD` requests with no
+`Authorization` header. DEMI then answers `302` to the signed storage URL.
+
+| Legacy path | Redirected |
+|---|---|
+| `/api/public/document/<id>/download[/<name>]` | yes |
+| `/api/document/<id>/fetch[/<name>]` | yes |
+
+Other methods, requests with an `Authorization` header, and every other `/api` path reach eagle-api. A
+`#fragment` on the link survives both redirects, so a PDF link ending in `#page=25` opens at that
+page. Rule detail: eagle-edge `README.md`, "Legacy document links".
+
 ## Unified search page (react line)
 
 On the react line (see [[Eagle Public Release Lines|Eagle-Public-Release-Lines]]), one `/search`

@@ -69,12 +69,11 @@ Old eagle-api document links are redirected at the Azure Front Door edge (rule s
 rules `legacydocumentdownload`, `legacydocumentdownloadfile`, `legacydocumentfetch`,
 `legacydocumentfetchfile`). Each answers `302` to
 `/demi-search/documents/<id>/download?redirect=1&inline=1` for `GET` and `HEAD` requests with no
-`Authorization` header. DEMI then answers `302` to the signed storage URL.
+`Authorization` header. DEMI then answers `302` to the signed storage URL. The edge redirects these
+legacy paths:
 
-| Legacy path | Redirected |
-|---|---|
-| `/api/public/document/<id>/download[/<name>]` | yes |
-| `/api/document/<id>/fetch[/<name>]` | yes |
+- `/api/public/document/<id>/download[/<name>]`
+- `/api/document/<id>/fetch[/<name>]`
 
 Other methods, requests with an `Authorization` header, and every other `/api` path reach eagle-api. A
 `#fragment` on the link survives both redirects, so a PDF link ending in `#page=25` opens at that

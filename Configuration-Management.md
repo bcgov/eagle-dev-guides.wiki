@@ -98,6 +98,11 @@ push is fire-and-forget; the request that triggered it does not wait on DEMI. A 
 rejects is retried on a later read, after the pod backs off for 60 s. The mirror is dark — no
 attempt, no error — when `DEMI_API_BASE` or `DEMI_APIM_KEY` is unset.
 
+`DEMI_PUSH_OPT_IN_KINDS` is a separate eagle-api setting for record pushes. It is a comma-separated
+list of DEMI route segments (`users`, `groups`, `inspections`, `inspection-elements`,
+`inspection-items`) and is unset by default. It turns on the push after a write for each listed
+kind. See `Eagle-DEMI`, Eagle push contract.
+
 Editing the Mongo `Config` document needs no follow-up step: the next `GET /api/config` (from a
 frontend, a health check, or `curl`) carries the change to DEMI. `npm run db:seed-public-config` in
 eagle-demi still exists, for bootstrapping the document before the first push and for forcing it

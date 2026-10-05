@@ -143,6 +143,22 @@ carry a `labels` object resolving the `List` ObjectId references (`type`, `miles
 The push is fire-and-forget from eagle-api's side: two attempts, a 10-second timeout, and failures
 are logged rather than raised. It is disabled unless both `DEMI_API_BASE` and `DEMI_APIM_KEY` are set.
 
+Five more kinds push only when `DEMI_PUSH_OPT_IN_KINDS` names them. The setting is a comma-separated
+list of route segments, unset by default:
+
+| Segment | Record | Route |
+|---|---|---|
+| `users` | user | `/eagle/users/:id` |
+| `groups` | group | `/eagle/groups/:id` |
+| `inspections` | inspection | `/eagle/inspections/:id` |
+| `inspection-elements` | inspection element | `/eagle/inspection-elements/:id` |
+| `inspection-items` | inspection item | `/eagle/inspection-items/:id` |
+
+A kind that is not listed does nothing: no database read and no HTTP call. The setting does not
+affect the other kinds above. User pushes leave out the legacy `password` and `salt` fields. A
+deleted group is pushed with `isDeleted: true`. DEMI has no receiving routes for these kinds, so the
+setting is unset in every environment.
+
 DEMI merges the project and document push against the existing record's `sources.track` block if
 there is one, preserves every other `sources` block, writes an audit event, and cascades document
 visibility when the project's publication state flips. An update push stores the record in the

@@ -79,6 +79,17 @@ The origins refuse requests that skip Front Door. Both gates ship off on prod un
 
 eagle-api turns the gate on with Helm value `directRoute.edgeOnly`; see [[Configuration Management|Configuration-Management]]. DEMI modes and the log query are in the `eagle-demi` wiki page `Azure-Environments`.
 
+The eagle-api gate has two modes, set by `EDGE_ONLY_MODE`. `enforce` answers 403. `log` serves the request and records it. Both modes record every refusal as the App Insights custom event `edge-gate-refusal`, with properties `path`, `host` and `mode`, whatever `LOG_LEVEL` is. Count them:
+
+```kusto
+AppEvents
+| where Name == "edge-gate-refusal"
+| summarize n=count() by path=tostring(Properties.path), mode=tostring(Properties.mode)
+| order by n desc
+```
+
+Prod rollout: turn the gate on in `log` mode, read the query for a few days, then switch to `enforce`.
+
 The `og-eagle-api` probe asks `/api/health`, which the gate exempts and which does not touch the database.
 
 ## Scraper user agent

@@ -130,6 +130,8 @@ is not advertised on prod, which runs no gate. The endpoint carries no `security
 | `directRoute.edgeOnly` | Helm value, `values-<env>.yaml` | `true` sets `EDGE_ONLY_HOST` from `directRoute.host`. Needs `directRoute.host` and `secrets.frontDoorId`, or the chart fails. `true` on test; `false` on prod until the rollout |
 | `EDGE_ONLY_HOST` | Environment variable | Direct Route host to protect. Empty turns the gate off |
 | `FRONT_DOOR_ID` | Environment variable, Secret `eagle-api-front-door` | Front Door profile id. Requests to `EDGE_ONLY_HOST` without a matching `X-Azure-FDID` get 403, except `/api/health`. Also keys the rate limiter |
+| `directRoute.edgeOnlyMode` | Helm value, `values-<env>.yaml` | `enforce` (default) or `log`. Rendered only when `directRoute.edgeOnly` is `true`; `helm template` fails on any other value. Prod sets `log` with `edgeOnly: false` until the rollout |
+| `EDGE_ONLY_MODE` | Environment variable | `enforce` answers 403. `log` serves the request and records it. Unset or any other value means `enforce`. Every refusal in both modes is logged as App Insights event `edge-gate-refusal` (`path`, `host`, `mode`) |
 | `PUBLIC_SITE_URL` | Environment variable | Base URL in `GET /api/public/sitemap.xml`. Default `https://projects.eao.gov.bc.ca` |
 
 How the gate fits the edge: [[Front Door Per-App Split|Front-Door-Per-App-Split]].

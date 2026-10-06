@@ -123,6 +123,17 @@ eagle-public to `POST /demi-search/gate`. The eagle-api endpoint compares the po
 is not advertised on prod, which runs no gate. The endpoint carries no `security` block; the global
 `/api` rate limiter is what bounds password guessing.
 
+## eagle-api edge and sitemap settings
+
+| Setting | Where | Meaning |
+|---|---|---|
+| `directRoute.edgeOnly` | Helm value, `values-<env>.yaml` | `true` sets `EDGE_ONLY_HOST` from `directRoute.host`. Needs `directRoute.host` and `secrets.frontDoorId`, or the chart fails. `true` on test; `false` on prod until the rollout |
+| `EDGE_ONLY_HOST` | Environment variable | Direct Route host to protect. Empty turns the gate off |
+| `FRONT_DOOR_ID` | Environment variable, Secret `eagle-api-front-door` | Front Door profile id. Requests to `EDGE_ONLY_HOST` without a matching `X-Azure-FDID` get 403, except `/api/health`. Also keys the rate limiter |
+| `PUBLIC_SITE_URL` | Environment variable | Base URL in `GET /api/public/sitemap.xml`. Default `https://projects.eao.gov.bc.ca` |
+
+How the gate fits the edge: [[Front Door Per-App Split|Front-Door-Per-App-Split]].
+
 ## Changing a value
 
 Edit the single `_schemaName: 'Config'` document in the environment's MongoDB. No pod restart.

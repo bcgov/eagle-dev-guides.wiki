@@ -11,7 +11,7 @@ share the same routes and patterns; only the origin hostname differs:
 | Origin group | Route(s) | Pattern | Test origin | Prod origin | Probe |
 |---|---|---|---|---|---|
 | `og-eagle-public` | `default` | `/*` | Storage static website | Storage static website | — |
-| `og-eagle-api` | `eagle-api` | `/api`, `/api/*`, `/eguide`, `/eguide/*` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-api-direct`) | `GET /api/config` |
+| `og-eagle-api` | `eagle-api` | `/api`, `/api/*`, `/eguide`, `/eguide/*` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-api-direct`) | `GET /api/health` |
 | `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca`, unused; the OpenShift objects are retired | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`), unused while `adminOrigin = static`; kept for rollback only | `HEAD /admin/` |
 | `og-eagle-admin-static` | `admin` | `/admin`, `/admin/*` | Storage static website `eagleadmtestvymaysch2agd` | Storage static website `eagleadmprodrhj3zycszo6j` | — |
 | `og-demi` | `demi`, `demi-cached` | `/demi-search/*`, `/demi-projects/*`, `/s/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
@@ -67,6 +67,40 @@ The origins carry different builds, so during that window users can get 404 for 
 
 Rollback for test and prod: [[Rollback Procedures|Rollback-Procedures]]. Full parameter notes: "eagle-admin
 static origin" in the `eagle-edge` README.
+
+## Origin gates
+
+The origins refuse requests that skip Front Door. Both gates ship off on prod until the rollout; test has them on (eagle-api) or in log mode (DEMI).
+
+| App | Gate | How it decides | Exempt |
+|---|---|---|---|
+| eagle-api | Middleware `api/middleware/edgeOnly.js` | For requests to the direct Route host, 403 unless `X-Azure-FDID` equals `FRONT_DOOR_ID` | `/api/health`; other hosts (in-cluster callers, the console Route) |
+| DEMI | `dispatch` in `src/http/router.js`, setting `EDGE_GATE` | 403 in `enforce` mode unless the request came through APIM and carries the edge secret, `X-APIM-Subscription` or `X-Api-Key` | `/health*` |
+
+eagle-api turns the gate on with Helm value `directRoute.edgeOnly`; see [[Configuration Management|Configuration-Management]]. DEMI modes and the log query are in the `eagle-demi` wiki page `Azure-Environments`.
+
+The `og-eagle-api` probe asks `/api/health`, which the gate exempts and which does not touch the database.
+
+## Scraper user agent
+
+Rule `blockscraperua` is in `ruleseagleapi` (order 8) and `rulesdemi` (order 4). A request whose `User-Agent` contains `public planning-document research` (any case) gets a 302 to `/robots.txt` and the rule set stops, so no origin sees it. Rules attach to routes, so `*.azurefd.net` hostnames are covered.
+
+Deploys are Incremental, so removing the rule from the template leaves it on the profile. Remove it per rule set:
+
+```bash
+az afd rule delete -g <rg> --profile-name eagle-edge-<env> --rule-set-name ruleseagleapi -n blockscraperua
+az afd rule delete -g <rg> --profile-name eagle-edge-<env> --rule-set-name rulesdemi -n blockscraperua
+```
+
+## WAF security policy binding
+
+Security policy `sp-<env>` binds the WAF policy to the custom domains and to the endpoints, so `*.azurefd.net` hostnames are inspected too. The WAF policy itself is managed outside the template.
+
+## robots.txt and sitemap
+
+eagle-public ships `public/robots.txt` on both release lines. It sits at the `$web` root and Front Door serves it as a file. It allows all crawlers except under `/analytics` and `/admin`, and carries a `Sitemap:` line.
+
+`GET /api/public/sitemap.xml` on eagle-api lists projects only, as `<PUBLIC_SITE_URL>/p/<project id>`. The response is cached for one hour (`Cache-Control: public, max-age=3600`).
 
 ## rproxy retirement
 

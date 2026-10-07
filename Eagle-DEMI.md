@@ -185,8 +185,12 @@ hold. The answer is `404` with the body `{ "error", "code" }`:
 | `PARENT_NOT_FOUND` | The parent id is well formed, but DEMI has no such row | Parks the push and retries |
 | `PARENT_REF_INVALID` | The parent reference is missing or malformed | Drops the push |
 
-A `404` without a code is dropped as well. A dropped push logs
-`push-dropped <kind> <id>: rejected 404 (parent not found)`.
+A `404` without a code is dropped as well.
+
+A `PARENT_NOT_FOUND` push that runs out of retries, hits the `DEMI_PUSH_QUEUE_MAX` cap, or is still
+parked at shutdown logs `push-dropped <kind> <id>: rejected 404 (parent not found)`. A
+`PARENT_REF_INVALID` refusal or a `404` without a code logs `push-dropped <label>: rejected 404`,
+with no suffix. A grep for `parent not found` misses those.
 
 A parked push waits in memory in the pod that sent it. It is sent again, with the stored record read
 again from Mongo, when:

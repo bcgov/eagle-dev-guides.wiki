@@ -114,6 +114,9 @@ documents already stored in DEMI keep the old shape until re-pushed. DEMI's AI S
 reads the new field path, so old documents show as empty on the public site until they are
 re-pushed.
 
+A migration that changes a mirrored record needs a re-push too. Its `DEMI:` note rule is in
+eagle-api `migrations/README.md`; see [[Eagle push contract|Eagle-DEMI]].
+
 After deploying an eagle-api tag that changes `demiPush.js`, re-push the affected kinds on that
 environment. Kinds: `project`, `document`, `commentPeriod`, `comment`, `organization`,
 `projectNotification`.

@@ -136,7 +136,7 @@ PUT {DEMI_API_BASE}/api/eagle/commentperiods/{eagleId}
 PUT {DEMI_API_BASE}/api/eagle/comments/{eagleId}
 PUT {DEMI_API_BASE}/api/eagle/organizations/{eagleId}
 PUT {DEMI_API_BASE}/api/eagle/notifications/{eagleId}
-X-Api-Key: {DEMI_APIM_KEY}
+Ocp-Apim-Subscription-Key: {DEMI_APIM_KEY}
 
 { "doc": { ... raw Eagle document ... } }
 ```
@@ -161,8 +161,8 @@ list of route segments, unset by default:
 
 A kind that is not listed does nothing: no database read and no HTTP call. The setting does not
 affect the other kinds above. User pushes leave out the legacy `password` and `salt` fields. A
-deleted group is pushed with `isDeleted: true`. DEMI has no receiving routes for these kinds, so the
-setting is unset in every environment.
+deleted group is pushed with `isDeleted: true`. DEMI serves all five routes. The setting names all
+five kinds on test and prod (`values-test.yaml`, `values-prod.yaml`).
 
 DEMI merges the project and document push against the existing record's `sources.track` block if
 there is one, preserves every other `sources` block, writes an audit event, and cascades document
@@ -170,10 +170,44 @@ visibility when the project's publication state flips. An update push stores the
 `updates` Cosmos container keyed by the Eagle id, with `projectId`, `isPublished` set from the
 Eagle record's `active` field, and a `notifiedAt` claim used by the eagle-notify push below.
 
-eagle-api hard-deletes records. For projects and documents that means a delete produces no push, and
-reconciling deletions needs an id-set comparison. An update delete is the one exception: eagle-api
-pushes the deleted record once more with `active: false`, so DEMI unpublishes it the same way an
-edit would.
+eagle-api hard-deletes records. A document or comment-period delete pushes a tombstone
+(`isDeleted: true`). An update delete pushes the record once more with `active: false`, so DEMI
+unpublishes it the same way an edit would. A project delete produces no push, and the same holds for
+every kind not named here. Reconciling those needs an id-set comparison.
+
+### Parent refusals
+
+DEMI refuses a document, comment period, comment, group or inspection whose parent it does not
+hold. The answer is `404` with the body `{ "error", "code" }`:
+
+| Code | Meaning | eagle-api |
+|---|---|---|
+| `PARENT_NOT_FOUND` | The parent id is well formed, but DEMI has no such row | Parks the push and retries |
+| `PARENT_REF_INVALID` | The parent reference is missing or malformed | Drops the push |
+
+A `404` without a code is dropped as well. A dropped push logs
+`push-dropped <kind> <id>: rejected 404 (parent not found)`.
+
+A parked push waits in memory in the pod that sent it. It is sent again, with the stored record read
+again from Mongo, when:
+
+- a push of its project, notification or comment period lands in the same pod; or
+- 30 seconds pass, and then 5 minutes, to cover a parent pushed by another pod.
+
+After the second retry the push is dropped. The number of parked pushes is capped by
+`DEMI_PUSH_QUEUE_MAX`; a push over the cap is dropped. Parked pushes still waiting at shutdown are
+logged as dropped. A dropped id is re-pushed with `scripts/demi-repush.js --ids-file`.
+
+### Lists
+
+eagle-api pushes no `List` rows. DEMI gets them only from eagle-demi
+`seed-public-reads.js --only lists`. DEMI copies List names into document labels and project fields.
+
+### Migrations
+
+A migration that changes a mirrored record needs a re-push. The rule and the `DEMI:` note format are
+in eagle-api `migrations/README.md`. A test fails `yarn test` when a migration names a mirrored type
+without the note.
 
 ## eagle-notify push contract
 

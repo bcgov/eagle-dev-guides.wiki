@@ -14,7 +14,7 @@ share the same routes and patterns; only the origin hostname differs:
 | `og-eagle-api` | `eagle-api` | `/api`, `/api/*`, `/eguide`, `/eguide/*` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-api-direct`) | `GET /api/health` |
 | `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca`, unused; the OpenShift objects are retired | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`), unused while `adminOrigin = static`; kept for rollback only | `HEAD /admin/` |
 | `og-eagle-admin-static` | `admin` | `/admin`, `/admin/*` | Storage static website `eagleadmtestvymaysch2agd` | Storage static website `eagleadmprodrhj3zycszo6j` | — |
-| `og-demi` | `demi`, `demi-cached` | `/demi-search/*`, `/demi-projects/*`, `/s/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
+| `og-demi` | `demi`, `demi-cached`, `demi-documents` | `/demi-search/*`, `/demi-projects/*`, `/s/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept; `demi-documents`: `/demi-search/documents/*`, cached per query string) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
 | `og-analytics` | `usage`, `analytics` | `/api/usage/*`, `/api/analytics`, `/analytics`, `/analytics/*` | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | — |
 
 Front Door rule sets carry the path rewrites for these routes: `rulesdemi` rewrites
@@ -91,6 +91,28 @@ AppEvents
 Prod rollout: turn the gate on in `log` mode, read the query for a few days, then switch to `enforce`.
 
 The `og-eagle-api` probe asks `/api/health`, which the gate exempts and which does not touch the database.
+
+## Legacy document links
+
+Rules in `ruleseagleapi` send `GET` and `HEAD` requests for the old eagle-api document paths to
+`/demi-search/documents/<id>/download?inline=1`. `redirect=1` is not sent, so DEMI answers with the
+file itself instead of a second `302` to the object store. The address bar stays on the site host.
+Paths and rule names are in [[Eagle-Search]].
+
+Route `demi-documents` (`/demi-search/documents/*`, origin group `og-demi`, rule set `rulesdemi`)
+caches those answers. The cache key is the path plus the query string, compression is off, and
+`/demi-search/documents/recent-uploads` still matches `demi-cached` first. DEMI sets
+`public, max-age=300` on a public file and `no-store` or `private` on everything else, so only the
+file is cached, for 5 minutes. Front Door revalidates with `Last-Modified`; it ignores `ETag`.
+
+Rule `demidocumentinline` in `rulesdemi` (order 12) catches links that still carry
+`redirect=1&inline=1`, which eagle-public's Angular line builds. It matches a 24-hex id and a query
+string holding both parameters, in any order, and answers `302` to the same path with `?inline=1`
+alone. A `redirect=1` link without `inline=1`, and a UUID id, are not touched.
+
+Deploy the edge after DEMI. Until DEMI runs the stream mode, `?inline=1` alone returns JSON, not the
+file. As of 2026-10-08 the route and rules are in eagle-edge PR 63, not merged. DEMI side:
+[[ADR-011-Public-Read-Surface|ADR-011 in the DEMI wiki]] and `Operating-DEMI-in-Azure`.
 
 ## Scraper user agent
 

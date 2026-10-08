@@ -54,7 +54,7 @@ flowchart TB
     Public & Admin -.->|events| APIM
     Staff -.->|OIDC login| Keycloak
     Admin & API -.->|token validation| Keycloak
-    Engage -.->|comment period push| API
+    Engage -.->|comment period push| DEMI
 
     API --> Mongo
     Matview --> Mongo
@@ -109,7 +109,7 @@ In test and prod the bundle is served from Azure Storage behind Front Door. See
 ### eagle-admin
 
 Angular 22 on Node.js 24. Staff portal for projects, documents and users. Fetches runtime
-configuration from `/api/config`. Comment periods pushed by ENGAGE are read-only here.
+configuration from `/api/config`. Comment periods that ENGAGE owns are read-only here.
 
 Test and prod serve it from an Azure storage static website behind
 Front Door. Dev has no admin app; the OpenShift hosting is retired. See [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
@@ -139,8 +139,9 @@ unless both `DEMI_API_BASE` and `DEMI_APIM_KEY` are set, which is the case in te
 ### DEMI
 
 `demi-api` on Azure App Service with Cosmos DB for NoSQL and Azure AI Search. DEMI is EPIC's
-central data store for projects, documents, updates and chunks. Nothing writes back into Eagle's
-MongoDB. See [[Eagle DEMI|Eagle-DEMI]].
+central data store for projects, documents, updates and chunks. DEMI's sync-out worker writes
+ENGAGE-owned comment periods into Eagle through eagle-api's API; nothing writes Eagle's MongoDB
+directly. See [[Eagle DEMI|Eagle-DEMI]].
 
 When an update (`RecentActivity`) it holds becomes published, demi-api pushes the event to
 eagle-notify with `POST /api/events` and an `x-functions-key` header. See [[Eagle DEMI|Eagle-DEMI]]
@@ -169,8 +170,9 @@ See [[Keycloak Configuration|Keycloak-Configuration]].
 
 ### ENGAGE
 
-ENGAGE (`epic-engage`, `c72cba-*`) pushes engagement data into eagle-api as comment periods with
-`isMet: true`. The traffic is one-way. See [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]].
+ENGAGE (`epic-engage`, `c72cba-*`) pushes engagements to DEMI as comment periods. DEMI owns those
+rows and its sync-out writes them into Eagle with `isMet: true`. Flow: ENGAGE to DEMI to Eagle.
+EAGLE never calls ENGAGE. See [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]].
 
 ## Request flow
 

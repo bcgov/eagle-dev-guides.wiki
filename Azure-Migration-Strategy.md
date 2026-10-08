@@ -23,7 +23,8 @@ bundle, eagle-admin), [[Eagle Search|Eagle-Search]] (search backend), [[Eagle DE
 1. eagle-public hosting. Done.
 2. Search read path. Done.
 3. API surface to DEMI, read paths first. Each path is one rproxy upstream switch, revertible on
-   its own. Write direction is eagle-api pushing to DEMI; nothing writes back into Eagle Mongo.
+   its own. eagle-api pushes to DEMI. The only writer into Eagle is DEMI's sync-out worker, and it
+   goes through eagle-api's API; nothing writes Eagle Mongo directly.
 4. rproxy last. It only disappears once nothing behind it runs on OpenShift, at which point Front
    Door rules take over its routing.
 
@@ -40,9 +41,10 @@ values, reverted by one `oc set env` or one `helm upgrade`: no DNS TTL, no certi
   against the `List` collection to populate `ObjectId` references such as `applicableRegulation`).
   There is nothing to port; the shape is redesigned around Cosmos access patterns or denormalised
   at write time.
-- **Write paths need a home first.** ENGAGE pushes comment periods into `eagle-api`
-  (`POST`/`PUT`/`DELETE /api/commentperiod`) under a Keycloak service account. `eagle-api` cannot
-  retire until those writes land in DEMI.
+- **Write paths need a home first.** ENGAGE pushes comment periods to DEMI
+  (`PUT /engage/engagements/:engagementId`), and DEMI's sync-out writes them into `eagle-api`
+  (`/api/commentperiod`). `eagle-api` cannot retire until the Eagle consumer of sync-out is
+  removed. See [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]].
 
 ## Constraints on every step
 

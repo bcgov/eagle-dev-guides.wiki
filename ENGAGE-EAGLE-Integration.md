@@ -7,13 +7,41 @@ EPIC runs two products in separate OpenShift namespaces:
 | ENGAGE (`epic-engage`) | `c72cba-{dev,test,prod}` | Staff create and manage public engagement sessions |
 | EAGLE (`eagle-api` and frontends) | `6cdc9e-{dev,test,prod}` | Public EA platform; citizens browse projects and comment |
 
-ENGAGE pushes engagement data into EAGLE as comment periods marked `isMet: true`. Traffic is
-one-way: EAGLE never calls ENGAGE.
+Engagements flow ENGAGE to DEMI to EAGLE. ENGAGE pushes each engagement to DEMI with
+`PUT /engage/engagements/:engagementId` through APIM (subscription `engage`). DEMI owns those
+rows. DEMI's sync-out (Storage queue `sync-out`, a worker, and an Eagle consumer) writes them into
+EAGLE as comment periods marked `isMet: true`, through eagle-api's protected `/api/commentperiod`
+endpoints. The consumer signs in with Keycloak client `demi-sync-out` (client credentials, realm
+role `staff`). Nothing writes EAGLE's MongoDB directly. eagle-api mirrors every comment period
+write back to DEMI, and for an ENGAGE-owned row DEMI accepts only the Eagle-owned fields. The
+Eagle consumer is removed when eagle-public's Angular line retires.
+
+Traffic from ENGAGE is one-way: EAGLE never calls ENGAGE. For the sync-out worker see the DEMI
+wiki pages `Sync-Architecture` and `ADR-014-Sync-Out`.
+
+## Sync target
+
+`EPIC_SYNC_TARGET` in `met-api` and `met-cron` selects where ENGAGE pushes. The sections below
+describe the payload and calls for the `eagle` path, a direct push to eagle-api.
+
+| Value | ENGAGE pushes to |
+|-------|------------------|
+| `eagle` | eagle-api only. Default; unknown values fall back to it |
+| `both` | eagle-api and DEMI |
+| `demi` | DEMI only |
+
+Every value needs `EPIC_URL`, because ENGAGE asks eagle-api whether a project id is a project or a
+project notification. DEMI is reached with `DEMI_API_URL` and `DEMI_API_KEY`. `met-cron` loads the
+same EPIC config as `met-api`, so scheduled publish and close-out push too.
+
+The manual job `ENGAGEMENT_DEMI_BACKFILL` (`python3 invoke_jobs.py ENGAGEMENT_DEMI_BACKFILL` in the
+`met-cron` pod) loads existing engagements into DEMI. It refuses to run unless `IS_EAO_ENVIRONMENT`
+is true and `EPIC_SYNC_TARGET` is `both` or `demi`.
 
 The push is gated on `IS_EAO_ENVIRONMENT` and on the engagement's metadata carrying a
 `project_id`. Without either, ENGAGE skips the call.
 
-## Push flow
+## Direct push flow (`eagle` and `both`)
 
 ```mermaid
 sequenceDiagram

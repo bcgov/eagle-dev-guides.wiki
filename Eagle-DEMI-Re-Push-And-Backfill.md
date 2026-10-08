@@ -5,9 +5,9 @@ DEMI against eagle-api. Background: [[Eagle DEMI|Eagle-DEMI]].
 
 ## Re-push records from eagle-api
 
-A DEMI-side narrowing or takedown survives a re-push (`levelHeldAt`), so a whole-kind re-push is
-safe for every kind. Projects and documents still go by `--ids-file`, because of volume. A live
-project run requires it.
+A DEMI-side narrowing or takedown of a project or document survives a re-push (`levelHeldAt`).
+Other kinds are not held: remove their taken-down and narrowed ids from the id file. Projects and
+documents go by `--ids-file`, because of volume. A live project run requires it.
 
 Kinds are singular camelCase: `project`, `document`, `commentPeriod`, `comment`, `organization`,
 `projectNotification`, `recentActivity`, `user`, `group`, `inspection`, `inspectionElement`,
@@ -41,6 +41,14 @@ Kinds are singular camelCase: `project`, `document`, `commentPeriod`, `comment`,
 
 Exit codes: 0 all pushed, 1 run failed, 2 bad arguments or DEMI not configured, 3 DEMI refused some
 records.
+
+The `--state` file records `lastId`, the last record read, whether it landed or failed. A rerun with
+the same `--state` starts after it. Ids DEMI refused collect in `failedIds`, and a resume skips
+them. To retry them, put them in an `--ids-file` and give a separate `--state` path: a run over a
+different id list starts its state file over.
+
+The script reads a kind through a cursor, 100 records per batch. If Mongo drops the cursor
+(`CursorNotFound`), the script reopens it after the last `_id` read, up to 3 times in a row.
 
 ## Reverse the staff read rule on stored rows
 

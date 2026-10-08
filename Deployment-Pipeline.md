@@ -121,10 +121,11 @@ After deploying an eagle-api tag that changes `demiPush.js`, re-push the affecte
 environment. Kinds: `project`, `document`, `commentPeriod`, `comment`, `organization`,
 `projectNotification`.
 
-> **Warning: every push replaces DEMI's access.** Each kind, not only projects, rebuilds the row's
-> `read` from Eagle. A re-push undoes any DEMI takedown or narrowed access on that record, and a
-> project push also widens the project's documents. Never re-push a whole kind: every live run
-> takes an `--ids-file`, and the script refuses a live project run without one.
+> **Warning: every push sends Eagle's `read`.** Each kind, not only projects, rebuilds the row's
+> access from Eagle's `read`, and a project push also re-cascades its documents. A narrowed or
+> taken-down project or document keeps its DEMI level through a push (`levelHeldAt`). Other kinds
+> do not. Every live run takes an `--ids-file`, and the script refuses a live project run without
+> one.
 
 `recentActivity` is not re-pushed on prod: DEMI's 7-day notify window (#448) is not deployed there,
 so a pushed Update emails subscribers for every published, unclaimed update. Skip this kind on
@@ -137,7 +138,8 @@ Run from the eagle-api pod of the environment. `LOG_LEVEL=info` is required in p
    newlines, spaces, or commas.
    The project file holds only the projects that need the changed shape. From every file, projects
    and children alike, remove:
-   - ids with a `record.takedown` or `record.narrow` row in the DEMI audit log;
+   - ids of kinds other than `project` and `document` with a `record.takedown` or `record.narrow`
+     row in the DEMI audit log;
    - ids that are both a hidden notification in DEMI and a Track project id;
    - documents and comments whose parent is a project notification: DEMI does not limit a
      notification's children to what the notification allows.

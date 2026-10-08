@@ -36,7 +36,10 @@ Eagle `_id` is kept on the record as `eagleId` so Eagle URLs still resolve. An E
 Track counterpart is kept, not dropped: it gets `id` of `eagle-<eagleId>`, a null `trackProjectId`
 and `sourceSystem: 'eagle'`.
 
-Data moves one way. eagle-api pushes to DEMI; nothing writes back into Eagle's MongoDB.
+eagle-api pushes every write to DEMI. DEMI writes into Eagle only for ENGAGE-owned comment
+periods, through its sync-out worker and eagle-api's protected `/api/commentperiod` endpoints.
+Nothing writes Eagle's MongoDB directly. See [[ENGAGE–EAGLE Integration|ENGAGE-EAGLE-Integration]]
+for the flow and the DEMI wiki page `Sync-Architecture` and `ADR-014-Sync-Out` for the worker.
 
 ## Environments
 

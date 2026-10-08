@@ -32,6 +32,7 @@
 * [[Eagle Search|Eagle-Search]]
 * [[Document Content Search|Document-Content-Search]]
 * [[Eagle DEMI|Eagle-DEMI]]
+* [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]]
 * [[Project Data Models|Project-Data-Models]]
 * [[Async Jobs API|Async-Jobs]]
 * [[Bulk Document Download|Bulk-Document-Download]]

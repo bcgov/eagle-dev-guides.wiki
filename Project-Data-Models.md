@@ -208,8 +208,8 @@ follow-up.
 ### Gotchas
 
 - `isPublished` mirrors the ACL. It is never an independent signal, in either merge path.
-- A missing or empty `read[]` on an Eagle record resolves to the privileged role set, not to
-  public. Absence of evidence is not evidence of consent.
+- An empty or blank-only `read[]` on an Eagle record is stored as `['sysadmin']`. A missing one is
+  stored at level 2 (`staff`). Neither becomes public. See [[Eagle DEMI|Eagle-DEMI]] for the ladder.
 - Nothing refreshes the Track snapshot. No cron, no webhook and no script regenerates
   `track_projects_enriched.json`; it moves only when someone commits a new one.
 - The snapshot carries 13 of Track's 28 columns. `capital_investment`, `ea_certificate`, the EAC

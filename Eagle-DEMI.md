@@ -109,8 +109,12 @@ Roles:
 
 | Set | Roles | Grants |
 |-----|-------|--------|
-| Privileged read | `sysadmin`, `staff`, `demi-admin`, `demi-service-read` | Bypasses publication gating; reaches privileged reads |
-| Write | `sysadmin`, `staff`, `demi-admin` | Everything above, plus mutations |
+| Privileged read | `sysadmin`, `demi-admin`, `demi-service-read`, `demi-service-write` | Bypasses publication gating; reaches privileged reads |
+| Write | `sysadmin`, `staff`, `demi-admin`, `demi-service-write` | Mutations |
+| Admin | `sysadmin`, `staff`, `demi-admin` | `/admin/*` routes |
+
+`staff` is not a privileged read role. A `staff` caller sees rows through the `read[]` ladder below
+and reads fields at level 2.
 
 A missing or invalid credential returns `401`. A valid credential without the required role returns
 `403`.
@@ -121,6 +125,29 @@ A document is public only if the document and its parent project are both public
 Chunk visibility is derived from the parent document at query time and project names are resolved
 live, so a rename or a stale chunk ACL cascades nothing. When a project's publication state changes,
 DEMI re-derives the denormalised document `read[]`.
+
+Row access uses the ladder tokens in `read[]` plus the privileged read roles above:
+
+| Level | Token | Reader |
+|-------|-------|--------|
+| 1 | `team` | Project team |
+| 2 | `staff` | All EAO staff |
+| 3 | `idir` | Any IDIR user |
+| 4 | `public` | Anyone |
+
+Levels 2 to 4 nest: a level 3 row carries `staff` and `idir`. A row with no ladder token opens to
+privileged callers and to the roles it names.
+
+An Eagle record keeps Eagle's own `read[]`, capped under its parent by `capRead`. The readers of the
+stored `read[]` are always a subset of the readers of the parent's cap.
+
+- A `read[]` with no ladder token is never widened, so `['sysadmin','inspector']` stays as it is.
+- `capRead` never returns an empty list. The fallback is `['sysadmin']`.
+- An empty or blank-only Eagle `read[]` is stored as `['sysadmin']`.
+- A missing Eagle `read[]` is stored at level 2 (`staff`).
+
+The code is `eagleBaseAcl` and `eagleReadUnder` in `src/helpers/eagle-acl.js`, and `capRead`,
+`levelOfRead`, `readForLevel` and `noLadderToken` in `src/helpers/access-sql.js`.
 
 ## Eagle push contract
 
@@ -170,6 +197,11 @@ visibility when the project's publication state flips. An update push stores the
 `updates` Cosmos container keyed by the Eagle id, with `projectId`, `isPublished` set from the
 Eagle record's `active` field, and a `notifiedAt` claim used by the eagle-notify push below.
 
+A DEMI-side narrowing or takedown of a project or document survives later Eagle pushes and
+re-seeds. DEMI stamps `levelHeldAt` on the row and keeps the lower of the stored and pushed `read[]`
+until a widen in DEMI reaches level 4 or Eagle's level. `pdfTitle` and the extraction fields are
+kept on every push as well.
+
 eagle-api hard-deletes records. A document or comment-period delete pushes a tombstone
 (`isDeleted: true`). An update delete pushes the record once more with `active: false`, so DEMI
 unpublishes it the same way an edit would. A project delete produces no push, and the same holds for
@@ -200,7 +232,8 @@ again from Mongo, when:
 
 After the second retry the push is dropped. The number of parked pushes is capped by
 `DEMI_PUSH_QUEUE_MAX`; a push over the cap is dropped. Parked pushes still waiting at shutdown are
-logged as dropped. A dropped id is re-pushed with `scripts/demi-repush.js --ids-file`.
+logged as dropped. A dropped id is re-pushed with `scripts/demi-repush.js --ids-file`; see
+[[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]].
 
 ### Lists
 
@@ -250,6 +283,7 @@ eagle-notify repo `docs/STATUS.md` for that side.
 
 - [[Architecture Overview|Architecture-Overview]]
 - [[Project Data Models|Project-Data-Models]] — how a project is modelled in Track, Eagle and DEMI
+- [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]] — re-push, reverse read backfill, parity check
 - [[Eagle Search|Eagle-Search]] — how eagle-public reaches search
 - [[Eagle Search Archive|Eagle-Search-Archive]] — the retired eagle-search repo and Azure estate
 - [eagle-demi wiki](https://github.com/digitalspace/eagle-demi/wiki) — architecture, Azure

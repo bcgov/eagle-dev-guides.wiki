@@ -111,7 +111,7 @@ string holding both parameters, in any order, and answers `302` to the same path
 alone. A `redirect=1` link without `inline=1`, and a UUID id, are not touched.
 
 Deploy the edge after DEMI. Until DEMI runs the stream mode, `?inline=1` alone returns JSON, not the
-file. As of 2026-10-08 the route and rules are in eagle-edge PR 63, not merged. DEMI side:
+file. The route and rules (eagle-edge PR 63) are merged and on test since 2026-10-08, not on prod. After a deploy, Front Door edges converge unevenly for 7 to 10 minutes: some edges apply the new route's rules while `demi` still strips only `/demi-search`, and every document download answers 404. Deploy at low traffic and re-check downloads 10 minutes after the deploy job finishes. DEMI side:
 [[ADR-011-Public-Read-Surface|ADR-011 in the DEMI wiki]] and `Operating-DEMI-in-Azure`.
 
 ## Scraper user agent

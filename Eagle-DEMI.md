@@ -206,7 +206,7 @@ re-seeds. DEMI stamps `levelHeldAt` on the row and keeps the lower of the stored
 until a widen in DEMI reaches level 4 or Eagle's level. `pdfTitle` and the extraction fields are
 kept on every push as well.
 
-eagle-api hard-deletes records. A document or comment-period delete pushes a tombstone
+eagle-api hard-deletes records. A document or comment-period delete pushes a delete marker
 (`isDeleted: true`). An update delete pushes the record once more with `active: false`, so DEMI
 unpublishes it the same way an edit would. A project delete (soft delete) pushes the project as well. Every
 kind not named here produces no delete push. Reconciling those needs an id-set comparison.
@@ -237,23 +237,10 @@ Clients must not retry on `mirrored: false`: a retry duplicates the record and f
 Failures log at error: `[demiPush] not-mirrored <kind> <id>: <reason>`. A later good write
 clears the fields.
 
-A hard delete leaves no row to flag: `DELETE /document`, `DELETE /commentperiod` and
-`DELETE /project/{id}/group/{groupId}`. A failed delete push is logged; reconciliation covers it.
-
-### Push sweep
-
-The `demi-push-sweep` worker (`worker/demi-push-sweep.js`) re-pushes rows with `demiPushPending: true`. Success clears the three fields; failure updates the last two. Helm CronJob `eagle-cron-demi-sweep` runs it every 5 minutes on test and prod; the API
-runs it once at startup.
-
-Kind order, parents first: `project`, `projectNotification`, `organization`, `group`, `document`,
-`commentPeriod`, `recentActivity` (updates), `inspection`, `inspectionElement`, `inspectionItem`,
-`user`, `comment`.
-
-It pushes one row at a time, 400 ms between starts (about 150 a minute), at most 100 rows per kind
-at startup and 500 per cron run. The CronJob does not overlap itself (`concurrencyPolicy: Forbid`).
-
-A whole-row push is safe after a DEMI takedown (`levelHeldAt`). Unflagged rows:
-[[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]].
+A hard delete (`DELETE /document`, `DELETE /commentperiod`, `DELETE /project/{id}/group/{groupId}`)
+leaves no row to flag. A failed delete push writes a row in the `demi_push_tombstones` collection
+instead, and the reply stays `200` with `mirrored: false`. A soft delete (project) flags the live
+row and writes no tombstone. Fields and retry: [[Eagle DEMI Push Sweep|Eagle-DEMI-Push-Sweep]].
 
 ### Parent refusals
 
@@ -264,7 +251,7 @@ DEMI refuses a document, comment period, comment, group or inspection whose pare
 | `PARENT_NOT_FOUND` | The parent id is well formed; DEMI has no such row |
 | `PARENT_REF_INVALID` | The parent reference is missing or malformed |
 
-Both fail the push, as does a `404` without a code. The sweep retries every flagged row until it lands.
+Both fail the push, as does a `404` without a code. The [[Eagle DEMI Push Sweep|sweep]] retries every flagged row until it lands.
 
 ### Lists
 
@@ -314,6 +301,7 @@ eagle-notify repo `docs/STATUS.md` for that side.
 
 - [[Architecture Overview|Architecture-Overview]]
 - [[Project Data Models|Project-Data-Models]] — how a project is modelled in Track, Eagle and DEMI
+- [[Eagle DEMI Push Sweep|Eagle-DEMI-Push-Sweep]] — sweep of failed pushes and delete tombstones
 - [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]] — re-push, reverse read backfill, parity check
 - [[Eagle Search|Eagle-Search]] — how eagle-public reaches search
 - [[Eagle Search Archive|Eagle-Search-Archive]] — the retired eagle-search repo and Azure estate

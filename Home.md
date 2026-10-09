@@ -64,6 +64,7 @@ See [[Architecture Overview|Architecture-Overview]] for the full diagram, includ
 - [[Eagle Search|Eagle-Search]] - Search backend by environment
 - [[Document Content Search|Document-Content-Search]] - Full-text search over document content
 - [[Eagle DEMI|Eagle-DEMI]] - Central data store, Cosmos DB, AI Search
+- [[Eagle DEMI Push Sweep|Eagle-DEMI-Push-Sweep]] - Sweep of failed pushes, delete tombstones
 - [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]] - Re-push from eagle-api, reverse read backfill, parity check
 - [[Project Data Models|Project-Data-Models]] - Track, Eagle and DEMI project schemas
 - [[Async Jobs API|Async-Jobs]] - Background jobs

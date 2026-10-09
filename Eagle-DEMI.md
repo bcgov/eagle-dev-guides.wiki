@@ -175,8 +175,9 @@ Ocp-Apim-Subscription-Key: {DEMI_APIM_KEY}
 carry a `labels` object resolving the `List` ObjectId references (`type`, `milestone`,
 `projectPhase`, `documentAuthorType`) to names.
 
-The push is fire-and-forget from eagle-api's side: two attempts, a 10-second timeout, and failures
-are logged rather than raised. It is disabled unless both `DEMI_API_BASE` and `DEMI_APIM_KEY` are set.
+Each push makes two attempts with a 10-second timeout. It is disabled unless both `DEMI_API_BASE`
+and `DEMI_APIM_KEY` are set. The write controller waits for the push before it answers; see
+[Write response](#write-response).
 
 Five more kinds push only when `DEMI_PUSH_OPT_IN_KINDS` names them. The setting is a comma-separated
 list of route segments, unset by default:
@@ -207,8 +208,39 @@ kept on every push as well.
 
 eagle-api hard-deletes records. A document or comment-period delete pushes a tombstone
 (`isDeleted: true`). An update delete pushes the record once more with `active: false`, so DEMI
-unpublishes it the same way an edit would. A project delete produces no push, and the same holds for
-every kind not named here. Reconciling those needs an id-set comparison.
+unpublishes it the same way an edit would. A project delete (soft delete) pushes the project as well. Every
+kind not named here produces no delete push. Reconciling those needs an id-set comparison.
+
+### Write response
+
+Every write controller that pushes to DEMI waits for the push before it replies. This covers
+projects, documents, updates, comment periods, comments, organizations, notifications, and the
+opt-in kinds (`groups`, `users`, `inspections`). It includes `POST /public/comment` and the ENGAGE
+and DEMI sync-out calls on `/commentperiod` and `/projectNotification`.
+
+When the push lands, the response is the same as without a push. It is also unchanged when pushes
+are disabled or the kind is not in `DEMI_PUSH_OPT_IN_KINDS`.
+
+When the push fails, the Mongo write stays and the API answers `502`:
+
+```json
+{ "saved": true, "mirrored": false, "message": "Saved, but the record could not be mirrored to DEMI; retry or run a re-push." }
+```
+
+A push fails when it is dropped after retries, rejected with a `4xx` (including `409`), parked
+because its parent is not in DEMI yet, or not finished by the deadline. Each failure writes one
+error line: `[demiPush] not-mirrored <kind> <id>: <reason>`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DEMI_PUSH_AWAIT_MS` | `25000` | Milliseconds a request waits for its push. |
+
+Past the deadline the request answers `502` with reason `timeout`. The push keeps running, so a
+later re-push or reconcile can find the record already in DEMI.
+
+A `502` on a create means the row exists in Eagle. Resubmitting creates a duplicate. Recover with
+`scripts/demi-repush.js`; see [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]].
+Retrying an update is safe.
 
 ### Parent refusals
 

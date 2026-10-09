@@ -132,8 +132,9 @@ Two CronJobs reuse the eagle-api image and connect straight to MongoDB to refres
 views: `eagle-cron-hot` every 30 minutes and `eagle-cron-cold` at 02:00.
 
 On every project, document and update write, eagle-api pushes the raw record to DEMI with
-`PUT /api/eagle/{projects,documents,updates}/{eagleId}` and an `X-Api-Key` header. The push is
-fire-and-forget: two attempts, 10-second timeout, failures logged and swallowed. It is disabled
+`PUT /api/eagle/{projects,documents,updates}/{eagleId}` and an `X-Api-Key` header. The write
+waits for the push: two attempts, 10-second timeout, and a `502` if it fails (see `Eagle-DEMI`,
+Write response). The push is disabled
 unless both `DEMI_API_BASE` and `DEMI_APIM_KEY` are set, which is the case in test only.
 
 ### DEMI

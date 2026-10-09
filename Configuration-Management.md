@@ -94,7 +94,7 @@ DEMI's copy follows eagle-api automatically. `GET /api/config` has no write cont
 a hand edit in Mongo is the only way the document changes — so the mirror hangs off that read path:
 each pod compares the payload it just served against the last one it pushed, and on a change (or on
 the first read after the pod starts) it calls `PUT /eagle/config/public` with the new payload. The
-push is fire-and-forget; the request that triggered it does not wait on DEMI. A push that DEMI
+request that triggered it does not wait on this push. A push that DEMI
 rejects is retried on a later read, after the pod backs off for 60 s. The mirror is dark — no
 attempt, no error — when `DEMI_API_BASE` or `DEMI_APIM_KEY` is unset.
 

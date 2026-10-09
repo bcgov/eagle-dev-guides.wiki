@@ -5,6 +5,8 @@ DEMI against eagle-api. Background: [[Eagle DEMI|Eagle-DEMI]].
 
 ## Re-push records from eagle-api
 
+Use it to recover a write that answered `502` (saved, not mirrored). See [[Eagle DEMI|Eagle-DEMI]], Write response.
+
 A DEMI-side narrowing or takedown of a project or document survives a re-push (`levelHeldAt`).
 Other kinds are not held: remove their taken-down and narrowed ids from the id file. Projects and
 documents go by `--ids-file`, because of volume. A live project run requires it.

@@ -67,7 +67,7 @@ attachment.
 
 Old eagle-api document links are redirected at the Azure Front Door edge (rule set `ruleseagleapi`,
 rules `legacydocumentdownload`, `legacydocumentdownloadfile`, `legacydocumentfetch`,
-`legacydocumentfetchfile`). Each answers `302` to
+`legacydocumentfetchfile`), on test and prod. Each answers `302` to
 `/demi-search/documents/<id>/download?inline=1` for `GET` and `HEAD` requests with no
 `Authorization` header. DEMI answers with the file, or `302` to the signed storage URL when it
 cannot stream it ([[Front-Door-Per-App-Split]]). The edge redirects these legacy paths:

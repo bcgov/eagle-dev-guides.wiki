@@ -5,7 +5,7 @@ DEMI against eagle-api. Background: [[Eagle DEMI|Eagle-DEMI]].
 
 ## Re-push records from eagle-api
 
-Use it to recover a write that answered `502` (saved, not mirrored). See [[Eagle DEMI|Eagle-DEMI]], Write response.
+The push sweep re-sends rows flagged `demiPushPending` on its own (see [[Eagle DEMI|Eagle-DEMI]], Push sweep). Use this script for rows with no flag, such as a backfill or a DEMI reseed. The script does not touch the pending fields: a flagged row it re-sends stays flagged until the sweep clears it, and a failed re-push does not flag the row.
 
 A DEMI-side narrowing or takedown of a project or document survives a re-push (`levelHeldAt`).
 Other kinds are not held: remove their taken-down and narrowed ids from the id file. Projects and

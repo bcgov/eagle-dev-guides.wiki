@@ -213,62 +213,58 @@ kind not named here produces no delete push. Reconciling those needs an id-set c
 
 ### Write response
 
-Every write controller that pushes to DEMI waits for the push before it replies. This covers
-projects, documents, updates, comment periods, comments, organizations, notifications, and the
-opt-in kinds (`groups`, `users`, `inspections`). It includes `POST /public/comment` and the ENGAGE
-and DEMI sync-out calls on `/commentperiod` and `/projectNotification`.
-
-When the push lands, the response is the same as without a push. It is also unchanged when pushes
-are disabled or the kind is not in `DEMI_PUSH_OPT_IN_KINDS`.
-
-When the push fails, the Mongo write stays and the API answers `502`:
-
-```json
-{ "saved": true, "mirrored": false, "message": "Saved, but the record could not be mirrored to DEMI; retry or run a re-push." }
-```
-
-A push fails when it is dropped after retries, rejected with a `4xx` (including `409`), parked
-because its parent is not in DEMI yet, or not finished by the deadline. Each failure writes one
-error line: `[demiPush] not-mirrored <kind> <id>: <reason>`.
+Every write that pushes waits for the push before replying: projects, documents, updates,
+comment periods, comments, organizations, notifications, groups, inspections and users, including
+`POST /public/comment` and the ENGAGE (met-api) and DEMI sync-out calls on `/commentperiod` and `/projectNotification`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DEMI_PUSH_AWAIT_MS` | `25000` | Milliseconds a request waits for its push. |
+| `DEMI_PUSH_AWAIT_MS` | `25000` | Ms a request waits |
+| `DEMI_PUSH_QUEUE_MAX` | `1000` | Queue cap per pod; extra pushes drop |
 
-Past the deadline the request answers `502` with reason `timeout`. The push keeps running, so a
-later re-push or reconcile can find the record already in DEMI.
+| Case | Response |
+|---|---|
+| Push lands | `200`, the saved record plus `"mirrored": true` |
+| Push fails | `200`, the saved record plus `"mirrored": false` |
+| Pushes off, or kind not in `DEMI_PUSH_OPT_IN_KINDS` | Plain `200`, no `mirrored` field |
 
-A `502` on a create means the row exists in Eagle. Resubmitting creates a duplicate. Recover with
-`scripts/demi-repush.js`; see [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]].
-Retrying an update is safe.
+A push fails when the push client drops it (retries used up, queue full), DEMI rejects it, the
+deadline passes, or the parent is not in DEMI. The Mongo write stays; no `502`. The row
+gets `demiPushPending: true`, `demiPushFailedAt` (last failure) and `demiPushError` (reason).
+
+Clients must not retry on `mirrored: false`: a retry duplicates the record and file. eagle-admin shows "Saved. It will appear in search within a few minutes."
+
+Failures log at error: `[demiPush] not-mirrored <kind> <id>: <reason>`. A later good write
+clears the fields.
+
+A hard delete leaves no row to flag: `DELETE /document`, `DELETE /commentperiod` and
+`DELETE /project/{id}/group/{groupId}`. A failed delete push is logged; reconciliation covers it.
+
+### Push sweep
+
+The `demi-push-sweep` worker (`worker/demi-push-sweep.js`) re-pushes rows with `demiPushPending: true`. Success clears the three fields; failure updates the last two. Helm CronJob `eagle-cron-demi-sweep` runs it every 5 minutes on test and prod; the API
+runs it once at startup.
+
+Kind order, parents first: `project`, `projectNotification`, `organization`, `group`, `document`,
+`commentPeriod`, `recentActivity` (updates), `inspection`, `inspectionElement`, `inspectionItem`,
+`user`, `comment`.
+
+It pushes one row at a time, 400 ms between starts (about 150 a minute), at most 100 rows per kind
+at startup and 500 per cron run. The CronJob does not overlap itself (`concurrencyPolicy: Forbid`).
+
+A whole-row push is safe after a DEMI takedown (`levelHeldAt`). Unflagged rows:
+[[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]].
 
 ### Parent refusals
 
-DEMI refuses a document, comment period, comment, group or inspection whose parent it does not
-hold. The answer is `404` with the body `{ "error", "code" }`:
+DEMI refuses a document, comment period, comment, group or inspection whose parent it lacks. The answer is `404` with the body `{ "error", "code" }`:
 
-| Code | Meaning | eagle-api |
-|---|---|---|
-| `PARENT_NOT_FOUND` | The parent id is well formed, but DEMI has no such row | Parks the push and retries |
-| `PARENT_REF_INVALID` | The parent reference is missing or malformed | Drops the push |
+| Code | Meaning |
+|---|---|
+| `PARENT_NOT_FOUND` | The parent id is well formed; DEMI has no such row |
+| `PARENT_REF_INVALID` | The parent reference is missing or malformed |
 
-A `404` without a code is dropped as well.
-
-A `PARENT_NOT_FOUND` push that runs out of retries, hits the `DEMI_PUSH_QUEUE_MAX` cap, or is still
-parked at shutdown logs `push-dropped <kind> <id>: rejected 404 (parent not found)`. A
-`PARENT_REF_INVALID` refusal or a `404` without a code logs `push-dropped <label>: rejected 404`,
-with no suffix. A grep for `parent not found` misses those.
-
-A parked push waits in memory in the pod that sent it. It is sent again, with the stored record read
-again from Mongo, when:
-
-- a push of its project, notification or comment period lands in the same pod; or
-- 30 seconds pass, and then 5 minutes, to cover a parent pushed by another pod.
-
-After the second retry the push is dropped. The number of parked pushes is capped by
-`DEMI_PUSH_QUEUE_MAX`; a push over the cap is dropped. Parked pushes still waiting at shutdown are
-logged as dropped. A dropped id is re-pushed with `scripts/demi-repush.js --ids-file`; see
-[[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]].
+Both fail the push, as does a `404` without a code. The sweep retries every flagged row until it lands.
 
 ### Lists
 

@@ -36,7 +36,7 @@ Front Door rejects a condition with no values. An empty list deploys the placeho
 
 | Parameter | Default | Does |
 |---|---|---|
-| `edgeBanAction` | `count` | `count` or `block`, for both rules. Set in `main.<env>.bicepparam`. |
+| `edgeBanAction` | `count` | `count` or `block`, for both rules. Set in `main.<env>.bicepparam`; test and prod set `block`. |
 | `edgeBanManual` | `[]` | `banmanual` addresses, filled by `deploy-infra.sh` from the live rule |
 | `edgeBanAuto` | `[]` | `banauto` addresses, filled by `deploy-infra.sh` from the live rule |
 | `demiIdentityPrincipalId` | empty | Object id of `demi-identity-<env>`. Gets CDN Profile Contributor on the `rulesdemidocs` rule set only. Empty grants nobody. |
@@ -56,7 +56,7 @@ az identity show --subscription <sub> -g <rg> -n demi-identity-<env> --query pri
 
 `/blocked.html` is a file on the eagle-public static site, served by the `default` route. That
 route does not use `rulesdemidocs`, and `spafallback` rewrites only paths with no file extension,
-so the redirect cannot loop. Publish the page on the site before setting `block`.
+so the redirect cannot loop. Publish the page on the site before setting `block`. Only `/demi-search/documents/*` is covered. Legacy `/api/...` document links redirect there first, so they are covered too.
 
 A change takes 7 to 25 minutes to reach every edge. There is no instant rollback.
 
@@ -111,4 +111,4 @@ AzureDiagnostics
 | order by TimeGenerated desc, requests desc
 ```
 
-The steps from `count` to `block` are on the DEMI wiki page `Edge-Ban-Detector`.
+The rollout steps for the detector are on the DEMI wiki page `Edge-Ban-Detector`.

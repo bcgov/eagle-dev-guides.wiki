@@ -116,13 +116,14 @@ file. The route and rules are on test and prod (eagle-edge v1.4.6 and later). On
 
 ## Scraper user agent
 
-Rule `blockscraperua` is in `ruleseagleapi` (order 8) and `rulesdemi` (order 4). A request whose `User-Agent` contains `document research` or `propertypdfresearch` (any case) gets a 302 to `/robots.txt` and the rule set stops, so no origin sees it. Rules attach to routes, so `*.azurefd.net` hostnames are covered.
+Rule `blockscraperua` is in `ruleseagleapi` (order 8), `rulesdemi` (order 4) and `rulesdemidocs` (order 2). A request whose `User-Agent` contains `document research`, `propertypdfresearch` or `rldata-ingest` (any case) gets a 302 to `/robots.txt` and the rule set stops, so no origin sees it. Rules attach to routes, so `*.azurefd.net` hostnames are covered.
 
 Deploys are Incremental, so removing the rule from the template leaves it on the profile. Remove it per rule set:
 
 ```bash
 az afd rule delete -g <rg> --profile-name eagle-edge-<env> --rule-set-name ruleseagleapi -n blockscraperua
 az afd rule delete -g <rg> --profile-name eagle-edge-<env> --rule-set-name rulesdemi -n blockscraperua
+az afd rule delete -g <rg> --profile-name eagle-edge-<env> --rule-set-name rulesdemidocs -n blockscraperua
 ```
 
 ## WAF security policy binding

@@ -12,6 +12,7 @@ Central documentation for the Eagle (EPIC) repositories. Eagle is the Environmen
 | [eao-nginx](https://github.com/bcgov/eao-nginx) | Reverse proxy (rproxy) | - |
 | [eagle-analytics](https://github.com/digitalspace/eagle-analytics) | Product analytics and audit events (Azure) | - |
 | [eagle-demi](https://github.com/digitalspace/eagle-demi) | Central data store and search (Azure) | - |
+| [eagle-notify](https://github.com/digitalspace/eagle-notify) | Email subscriptions and campaigns (Azure) | - |
 | [eagle-edge](https://github.com/digitalspace/eagle-edge) | Azure Front Door and observability (Bicep) | - |
 | [eagle-search](https://github.com/digitalspace/eagle-search) | Archived and retired; search is served by DEMI | - |
 | [eagle-helper-pods](https://github.com/bcgov/eagle-helper-pods) | OpenShift helper scripts and functional tests | - |
@@ -66,6 +67,7 @@ See [[Architecture Overview|Architecture-Overview]] for the full diagram, includ
 - [[Eagle DEMI|Eagle-DEMI]] - Central data store, Cosmos DB, AI Search
 - [[Eagle DEMI Push Sweep|Eagle-DEMI-Push-Sweep]] - Sweep of failed pushes, delete tombstones
 - [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]] - Re-push from eagle-api, reverse read backfill, parity check
+- [[Eagle Notify|Eagle-Notify]] - Email subscriptions, campaigns, daily digest
 - [[Project Data Models|Project-Data-Models]] - Track, Eagle and DEMI project schemas
 - [[Async Jobs API|Async-Jobs]] - Background jobs
 - [[Bulk Document Download|Bulk-Document-Download]] - ADR, proposed

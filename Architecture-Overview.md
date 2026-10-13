@@ -66,6 +66,8 @@ flowchart TB
     APIM --> Analytics["analytics-api-fc-&lt;env&gt;"]
 ```
 
+eagle-notify, the email subscription service, is described in [[Eagle Notify|Eagle-Notify]].
+
 ## Components
 
 ### eao-nginx
@@ -145,8 +147,8 @@ ENGAGE-owned comment periods into Eagle through eagle-api's API; nothing writes 
 directly. See [[Eagle DEMI|Eagle-DEMI]].
 
 When an update (`RecentActivity`) it holds becomes published, demi-api pushes the event to
-eagle-notify with `POST /api/events` and an `x-functions-key` header. See [[Eagle DEMI|Eagle-DEMI]]
-for the payload shape and retry behaviour.
+[[eagle-notify|Eagle-Notify]] with `POST /api/events` and an `x-functions-key` header. See
+[[Eagle DEMI|Eagle-DEMI]] for the payload shape and retry behaviour.
 
 ### eagle-analytics
 
@@ -227,7 +229,7 @@ Image tags and promotion are covered in [[Deployment Pipeline|Deployment-Pipelin
 - eagle-api gates every read on a `read[]` array on the document. `'public'` in that array is what
   makes a record publicly visible.
 - The eagle-api to DEMI push authenticates with a registry API key, sent as `X-Api-Key`.
-- The demi-api to eagle-notify push authenticates with a function key scoped to one function, sent
+- The demi-api to [[eagle-notify|Eagle-Notify]] push authenticates with a function key scoped to one function, sent
   as `x-functions-key`.
 - Trivy scans container images for CRITICAL and HIGH vulnerabilities.
 

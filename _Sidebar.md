@@ -35,6 +35,7 @@
 * [[Eagle DEMI|Eagle-DEMI]]
 * [[Eagle DEMI Push Sweep|Eagle-DEMI-Push-Sweep]]
 * [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill]]
+* [[Eagle Notify|Eagle-Notify]]
 * [[Project Data Models|Project-Data-Models]]
 * [[Async Jobs API|Async-Jobs]]
 * [[Bulk Document Download|Bulk-Document-Download]]

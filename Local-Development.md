@@ -134,7 +134,15 @@ win over everything in `env.js`. With `false` it uses `env.js` alone.
 
 ### eagle-public proxy rules
 
-`vite.config.ts` (`server.proxy`) routes four prefixes:
+The Angular `develop` line proxies two prefixes in `proxy.conf.js`, both to
+`https://demi-apim-test.azure-api.net`:
+
+| Prefix | Rewrite |
+|--------|---------|
+| `/demi-projects` | to `/api/projects` |
+| `/demi-search` | to `/api`; `/demi-search/config` first, to `/api/config/public` |
+
+The React `react` line routes four prefixes in `vite.config.ts` (`server.proxy`):
 
 | Prefix | Target |
 |--------|--------|

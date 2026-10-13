@@ -228,8 +228,7 @@ the lock over. No route releases it earlier. A `lastRun` record is written on ev
 `GET /api/materialized-views/status` returns the lock state and `lastRun` per subset. It needs a
 Keycloak Bearer token.
 
-`POST /api/materialized-views/refresh` is removed (no caller). To rebuild on demand, create a Job
-from the CronJob, as in [[Troubleshooting]].
+To rebuild the views on demand, create a Job from the CronJob, as in [[Troubleshooting]].
 
 ### Writes
 

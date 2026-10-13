@@ -3,8 +3,7 @@
 Reference for the background job queue in eagle-api. It runs long sysadmin operations off the
 request path. One job type exists: CSV export of a project's documents.
 
-No API route creates a job. `POST /api/jobs` and `DELETE /api/jobs/{jobId}` are removed (no
-caller), so the API only reads jobs that already exist in the queue. To export a project's
+No API route creates a job. The API only reads jobs that already exist in the queue. To export a project's
 documents, run `tools/export-project-docs.js` (see Files below).
 
 ## How it works
@@ -29,13 +28,13 @@ v5 stores jobs in the existing MongoDB connection and claims each one with a sin
 Agenda polls every 5 seconds. A pod that dies mid-job releases its claim after `defaultLockLifetime`
 (5 minutes), and the next pod to poll retries the job.
 
-Job data holds `type`, `projectId` and `includeAll` (default `false`, Published documents only). The CSV is stored inline at `job.attrs.data.result.csv`. Project CSVs run 50–500 KB, well under
+The job type is the Agenda job `name`. Job `data` holds `projectId`, `includeAll` (default `false`, Published documents only), `requestedBy` and `requestedAt`. The CSV is stored inline at `job.attrs.data.result.csv`. Project CSVs run 50–500 KB, well under
 MongoDB's 16 MB document limit.
 
 ## Endpoints
 
-All require a sysadmin Bearer token. Authorization is per job type, from the `JOB_PERMISSIONS`
-map in `api/controllers/job.js`.
+All require a sysadmin Bearer token. A sysadmin may read any job regardless of owner; other users
+only their own (`api/controllers/job.js`).
 
 | Method | Path | Returns |
 |---|---|---|
@@ -81,7 +80,7 @@ Runs in roughly 2–30 seconds depending on document count.
 | File | Purpose |
 |---|---|
 | `api/helpers/jobQueue.js` | Agenda setup and job definitions |
-| `api/controllers/job.js` | Controller, `JOB_PERMISSIONS` map |
+| `api/controllers/job.js` | Controller: `protectedOptions`, `listJobs`, `getJobStatus`, `downloadJobResult` |
 | `api/helpers/export-docs-helper.js` | CSV generation, shared with the CLI tool |
 | `api/swagger/swagger.yaml` | Route definitions under `/jobs` |
 | `tools/export-project-docs.js` | CLI wrapper |

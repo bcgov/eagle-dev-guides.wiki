@@ -219,17 +219,17 @@ A document in `_system_locks` prevents concurrent runs. Acquisition is atomic th
 `findOneAndUpdate`, so only one pod wins even when CronJobs start simultaneously; the loser gets a
 duplicate-key error and returns immediately.
 
-The lock goes stale after 60 minutes, which covers a crashed pod. `forceRelease` breaks it
-immediately. A `lastRun` record is written on every completion, success or failure, holding
+The lock goes stale after 60 minutes, which covers a crashed pod. The next run after that takes
+the lock over. No route releases it earlier. A `lastRun` record is written on every completion, success or failure, holding
 `completedAt`, `durationMs`, `succeeded[]`, and `failed[]`.
 
 ### Management endpoints
 
-Both need a Keycloak Bearer token.
+`GET /api/materialized-views/status` returns the lock state and `lastRun` per subset. It needs a
+Keycloak Bearer token.
 
-- `GET /api/materialized-views/status` — lock state and `lastRun` per subset
-- `POST /api/materialized-views/refresh` with `{ "subset": "hot", "force": false }` — returns `202`
-  and rebuilds in the background; `force: true` overrides a stuck lock
+`POST /api/materialized-views/refresh` is removed (no caller). To rebuild on demand, create a Job
+from the CronJob, as in [[Troubleshooting]].
 
 ### Writes
 

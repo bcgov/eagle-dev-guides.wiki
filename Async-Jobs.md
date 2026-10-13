@@ -3,12 +3,13 @@
 Reference for the background job queue in eagle-api. It runs long sysadmin operations off the
 request path. One job type exists: CSV export of a project's documents.
 
+No API route creates a job. `POST /api/jobs` and `DELETE /api/jobs/{jobId}` are removed (no
+caller), so the API only reads jobs that already exist in the queue. To export a project's
+documents, run `tools/export-project-docs.js` (see Files below).
+
 ## How it works
 
 ```
-POST /api/jobs
-    │
-    ▼
 Agenda (MongoDB-backed queue, agendaJobs collection)
     │
     ▼
@@ -28,7 +29,7 @@ v5 stores jobs in the existing MongoDB connection and claims each one with a sin
 Agenda polls every 5 seconds. A pod that dies mid-job releases its claim after `defaultLockLifetime`
 (5 minutes), and the next pod to poll retries the job.
 
-The CSV is stored inline at `job.attrs.data.result.csv`. Project CSVs run 50–500 KB, well under
+Job data holds `type`, `projectId` and `includeAll` (default `false`, Published documents only). The CSV is stored inline at `job.attrs.data.result.csv`. Project CSVs run 50–500 KB, well under
 MongoDB's 16 MB document limit.
 
 ## Endpoints
@@ -38,23 +39,9 @@ map in `api/controllers/job.js`.
 
 | Method | Path | Returns |
 |---|---|---|
-| `POST` | `/api/jobs` | `202 { jobId }` |
 | `GET` | `/api/jobs` | `200` — the caller's 20 most recent jobs |
 | `GET` | `/api/jobs/{jobId}` | `200` — status record |
 | `GET` | `/api/jobs/{jobId}/download` | `200 text/csv`; `202` if still queued or running; `422` if failed |
-| `DELETE` | `/api/jobs/{jobId}` | `204` — cancels a queued job, or deletes a finished record |
-
-### POST body
-
-```json
-{
-  "type": "project-doc-export",
-  "projectId": "588511ffaaecd9001b8291b7",
-  "includeAll": false
-}
-```
-
-`includeAll` defaults to `false`, which limits the export to Published documents.
 
 ### Status record
 
@@ -109,7 +96,7 @@ Each document carries:
 - `lastFinishedAt` — completion timestamp
 - `failedAt` / `failReason` — error detail
 
-Finished records stay in the collection until deleted through `DELETE /api/jobs/{jobId}`.
+Finished records stay in the collection. No route deletes them.
 
 ## Related pages
 

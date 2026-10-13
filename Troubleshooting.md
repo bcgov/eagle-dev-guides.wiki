@@ -59,15 +59,14 @@ oc logs -l job-name=matview-hot-manual -n 6cdc9e-{env} -f
 
 ### Materialized view rebuild is stuck
 
-A pod crashed while holding the run lock. The lock self-clears after 60 minutes; to break it immediately,
-refresh with `force`.
+A pod crashed while holding the run lock. No route releases the lock. It clears itself: a run
+started 60 minutes or more after the crashed run took the lock takes it over. Check the lock state:
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" https://.../api/materialized-views/status
-
-curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"subset":"hot","force":true}' https://.../api/materialized-views/refresh
 ```
+
+`running` and `stale` show whether the lock is held and expired.
 
 ## MongoDB
 

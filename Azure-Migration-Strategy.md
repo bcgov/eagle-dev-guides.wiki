@@ -1,6 +1,6 @@
 # Azure migration strategy
 
-Explanation page: what moves to Azure, in what order, and how each cutover is switched and reverted. The OpenShift proxy rproxy, the instrument for earlier cutovers, is retired (2026-09); Azure Front Door is the edge.
+Explanation page: what moves to Azure, in what order, and how each cutover is switched and reverted. Azure Front Door is the edge. The OpenShift proxy rproxy is retired.
 Mechanics of the pieces already on Azure: [[Azure Hosting|Azure-Hosting-Cutover]] (eagle-public
 bundle, eagle-admin), [[Eagle Search|Eagle-Search]] (search backend), [[Eagle DEMI|Eagle-DEMI]] (DEMI).
 
@@ -22,9 +22,10 @@ bundle, eagle-admin), [[Eagle Search|Eagle-Search]] (search backend), [[Eagle DE
 
 1. eagle-public hosting. Done.
 2. Search read path. Done.
-3. API surface to DEMI, read paths first. Each path is one Front Door route or origin change, revertible
-   on its own. Write direction is eagle-api pushing to DEMI; nothing writes back into Eagle Mongo.
-4. Retire rproxy. Front Door rules and per-app origins now do its routing on test and prod. Done.
+3. API surface to DEMI, read paths first. Each path is one Front Door route or origin change,
+   revertible on its own. eagle-api pushes to DEMI. The only writer into Eagle is DEMI's sync-out
+   worker, and it goes through eagle-api's API; nothing writes Eagle Mongo directly.
+4. Retire rproxy. Front Door rules and per-app origins do its routing on test and prod. Done.
 
 ## Why the public hostname does not move
 

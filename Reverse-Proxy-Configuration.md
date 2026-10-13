@@ -1,8 +1,8 @@
 # Reverse Proxy Configuration
 
 **Retired.** `rproxy` is the nginx reverse proxy in the `eao-nginx` repo (archived). Azure Front
-Door routes the public hostnames to each app directly, so rproxy carries no public app traffic. The
-`eao-nginx` Helm values set `replicaCount: 0` for test and prod.
+Door routes the public hostnames to each app directly, so rproxy carries no public app traffic on test and prod.
+Dev still runs rproxy behind the `eagle-public` Route at `/`.
 
 See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for routes and patterns, and
 [[Azure Hosting|Azure-Hosting-Cutover]] for the profile. This page maps each nginx function to
@@ -29,17 +29,20 @@ where it lives.
 | Environment | Route | Path | Target |
 |---|---|---|---|
 | Dev | `eagle-api` on `eagle-dev.apps.silver.devops.gov.bc.ca` | `/api` | Service `eagle-api`, port `3000-tcp` |
+| Dev | `eagle-public` on `eagle-dev.apps.silver.devops.gov.bc.ca` | `/` | Service `rproxy`, port `8080-tcp` |
 | Test | `eagle-api` on `eagle-test.apps.silver.devops.gov.bc.ca` | `/api` | Service `eagle-api`, port `3000-tcp` |
 | Dev, test, prod | `eagle-api-direct` on `eagle-api-6cdc9e-<env>.apps.silver.devops.gov.bc.ca` | none | Service `eagle-api`, port `3000-tcp` |
 
-The `eagle-api` chart renders the first two rows when `route.enabled` is true (console links), and
+The `eagle-api` chart renders the `eagle-api` rows when `route.enabled` is true (console links), and
 the last row when `directRoute.enabled` is true. Front Door reaches eagle-api through the direct
 Route. Prod sets `route.enabled: false`, so the chart renders no `eagle-api` Route there.
 
-eagle-public has no OpenShift objects. eagle-admin has none in dev or test; it is served from
-Azure storage on test and prod, and dev has no admin app. Prod keeps the `eagle-admin` Deployment
-at 0 replicas for rollback only. Edge rollback steps are in
-[[Rollback Procedures|Rollback-Procedures]].
+eagle-public has no OpenShift objects of its own; the dev Route above is the one rproxy serves.
+Edge rollback steps are in [[Rollback Procedures|Rollback-Procedures]].
+
+eagle-admin has no OpenShift objects in dev or test. It is served from Azure storage on test and
+prod, and dev has no admin app. Prod keeps the `eagle-admin` Deployment at 0 replicas for rollback
+only.
 
 ## rproxy per environment
 

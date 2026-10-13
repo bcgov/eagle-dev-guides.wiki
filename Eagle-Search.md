@@ -24,13 +24,13 @@ the paths.
 | `SEARCH_API_PATH` | `/demi-search` | every dataset listed below |
 | `DEMI_PROJECTS_PATH` | `/demi-projects` | DEMI project point read (phases, short URL, EA certificate) |
 
-There is no eagle-api fallback and no kill switch.
+Empty always resolves to the DEMI paths, on the Angular `develop` line and the React `react` line. There is no eagle-api fallback and no kill switch.
 
 | Environment | `SEARCH_API_PATH` | Who answers |
 |---|---|---|
 | prod | `/demi-search` | Front Door route `demi` sends `/demi-search/*` to `demi-apim-prod.azure-api.net`; demi-api reads `demi-cosmos-prod` |
 | test | `/demi-search` | Front Door route `demi` sends `/demi-search/*` to `demi-apim-test.azure-api.net`; demi-api reads Cosmos |
-| dev | empty | eagle-api serves everything from MongoDB |
+| dev | empty (resolves to `/demi-search`) | no DEMI origin behind the dev host: `/demi-search/config` returns 502 (measured 2026-10-13) |
 
 ## Routes eagle-public calls
 

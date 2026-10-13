@@ -182,6 +182,15 @@ so when `/demi-search/config` sets `EAGLE_ANALYTICS_URL` to `/api/usage`, the Vi
 the analytics posts with 404. A rule pointed at `API_LOCATION` would not help, because eagle-api does
 not serve that path.
 
+eagle-admin's `/analytics` rule (`proxy.conf.js:30`) forwards to `API_LOCATION`. The `API_LOCATION`
+hosts (`eagle-dev` and `eagle-test` under `apps.silver.devops.gov.bc.ca`) have no analytics route:
+`/analytics` returns 404 on dev and 503 on test (measured 2026-10-13). eagle-admin's committed
+`env.js` leaves `EAGLE_ANALYTICS_URL` empty (`env.js:32`), which turns its analytics client off.
+
+eagle-demi-admin has no analytics proxy rule. It calls the absolute `ANALYTICS_API_URL`
+(`src/api/analytics.ts:146`) directly, and an empty value turns the analytics screens off
+(`analytics.ts:136`).
+
 See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the routes and [[Analytics
 Architecture|Analytics-Architecture]] for what eagle-analytics does with the traffic.
 

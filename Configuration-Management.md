@@ -153,7 +153,7 @@ curl -s https://eagle-dev.apps.silver.devops.gov.bc.ca/api/config | jq .
 1. Set `EXTENDED_PROJECT_PAGES` to `{}` in the `_schemaName: 'Config'` document, as in
    [Changing a value](#changing-a-value).
 2. Request `GET /api/config` on eagle-api. The pod that answers compares the payload with the one
-   it last pushed and sends the change to DEMI. If rproxy answers from its cache, repeat the
+   it last pushed and sends the change to DEMI. If a cache answers, repeat the
    request after 60 seconds.
 3. Request DEMI `GET /api/config/public`. The project id is gone from `EXTENDED_PROJECT_PAGES`.
    DEMI sends `max-age=60`, so allow up to 60 seconds.

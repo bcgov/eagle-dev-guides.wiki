@@ -9,8 +9,10 @@ covers what DEMI exposes to eagle-public, and
 cover the index. The retired `eagle-search` repo and what remains of its Azure estate are on
 [[Eagle Search Archive|Eagle-Search-Archive]].
 
-eagle-public reads everything from DEMI. It makes no eagle-api call. Comments are collected in
-ENGAGE only.
+This page covers the Angular eagle-public line (`develop`, tags v2.7.x), which reads everything from
+DEMI through `/demi-search`. It makes no eagle-api call. Comments are collected in ENGAGE only.
+eagle-admin and the React line read DEMI's native routes under `/demi/api`; see
+[[Architecture Overview|Architecture-Overview]].
 
 ## Which backend answers
 

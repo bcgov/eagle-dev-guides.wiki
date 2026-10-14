@@ -15,7 +15,7 @@ flowchart TB
     subgraph OpenShift["OpenShift 6cdc9e-*"]
         Route["Route"]
         RProxy["eao-nginx (rproxy)"]
-        Public["eagle-public<br/>Angular SPA"]
+        Public["eagle-public<br/>Angular (prod) or React (next)"]
         Admin["eagle-admin<br/>Angular SPA"]
         API["eagle-api<br/>Express"]
         Mongo[("MongoDB")]
@@ -46,11 +46,13 @@ flowchart TB
     AFD -->|"/admin/ in test and prod"| AdminStatic
     RProxy -->|"/api, /eguide"| API
     RProxy -->|"/analytics"| APIM["demi-apim-&lt;env&gt;"]
-    RProxy -->|"/demi-search/search"| DEMI
+    RProxy -->|"Angular line: /demi-search/search"| DEMI
     RProxy -->|"/demi-projects/{id}"| DEMI
 
     Admin -.->|"/api/config"| API
-    Public -.->|"/demi-search/config"| DEMI
+    Public -.->|"Angular line: /demi-search/config"| DEMI
+    Admin & Public -.->|"/demi/api reads"| AFD
+    AFD -.->|"/demi/api reads"| DEMI
     Public & Admin -.->|events| APIM
     Staff -.->|OIDC login| Keycloak
     Admin & API -.->|token validation| Keycloak
@@ -82,12 +84,15 @@ The `rproxy` service is the edge for every environment hostname. It routes by UR
 | `/eguide` | eagle-api |
 | `/analytics` | `demi-apim-<env>` (eagle-analytics) |
 | `/eagle-search/` | none; `localhost:9999` sentinel, 502 |
-| `/demi-search/search` | demi-api |
+| `/demi-search/search` | demi-api, for the Angular eagle-public line only |
 | `/demi-projects/<id>` | demi-api, as `/api/projects/<id>` |
 
 Upstreams come from `NGINX__EPIC__PROXY__*` environment variables set per environment in
 `helm/rproxy/values-{dev,test,prod}.yaml`. An unset variable renders a `http://localhost:9999`
 sentinel, so dev has no search upstream and falls back to eagle-api's Mongo search.
+
+`/demi/api/*` is not an rproxy location. Front Door serves it on the `demi` route and rewrites it to
+APIM's `/api/*`; see [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 `/demi-search/search` is an exact-match location and `/demi-projects/<id>` a regex that admits a
 24-character hex id only. A prefix match would publish demi-api's whole route table anonymously on a
@@ -98,12 +103,18 @@ Repository: [bcgov/eao-nginx](https://github.com/bcgov/eao-nginx). Config templa
 
 ### eagle-public
 
-Angular 21 on Node.js 24. Public interface for viewing environmental assessments: project search,
-and document viewing. Fetches runtime configuration from `/demi-search/config` when the deploy
-build has set `configEndpoint = true`.
+Public interface for viewing environmental assessments: project search,
+and document viewing. The prod line is Angular 21 on Node.js 24, the next line is React. It has two release lines, see [[Eagle Public Release Lines|Eagle-Public-Release-Lines]].
 
-Every read goes to DEMI through `SEARCH_API_PATH` (`/demi-search` when empty); there is no eagle-api
-fallback. See [[Eagle Search|Eagle-Search]].
+The Angular prod line (`develop`, tags v2.7.x) fetches runtime configuration from
+`/demi-search/config` when the deploy build has set `configEndpoint = true`. Every read goes to DEMI
+through `SEARCH_API_PATH` (`/demi-search` when empty); there is no eagle-api fallback. See
+[[Eagle Search|Eagle-Search]].
+
+The React line (`react`) reads DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when empty):
+`/projects`, `/documents`, `/updates`, `/notifications`, `/comment-periods`, `/comments`,
+`/organizations` and `/counts`. The home feed alone still calls `/demi-search` with
+`dataset=HomeFeed`.
 
 In test and prod the bundle is served from Azure Storage behind Front Door. See
 [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
@@ -112,6 +123,10 @@ In test and prod the bundle is served from Azure Storage behind Front Door. See
 
 Angular 22 on Node.js 24. Staff portal for projects, documents and users. Fetches runtime
 configuration from `/api/config`. Comment periods that ENGAGE owns are read-only here.
+
+Every list and detail read goes to DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when
+empty), through `DemiApiService`. Writes go to eagle-api, which pushes them to DEMI. The only eagle-api
+GETs are `/api/config` and the project load for the edit form.
 
 Test and prod serve it from an Azure storage static website behind
 Front Door. Dev has no admin app; the OpenShift hosting is retired. See [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
@@ -190,7 +205,7 @@ sequenceDiagram
     RProxy->>Public: GET /p/project-123
     Public-->>User: Angular SPA
 
-    User->>RProxy: GET /demi-search/config
+    User->>RProxy: GET /demi-search/config (Angular line)
     RProxy->>DEMI: GET /config/public
     DEMI-->>User: Runtime configuration
 
@@ -205,7 +220,7 @@ eagle-admin and eagle-public read their configuration at runtime, so a configura
 
 1. The Dockerfile sets `configEndpoint = true` in `env.js`.
 2. The browser loads the Angular app.
-3. eagle-admin fetches `/api/config`; eagle-public fetches `/demi-search/config`.
+3. eagle-admin fetches `/api/config`; the Angular eagle-public line fetches `/demi-search/config`.
 4. eagle-api answers from the `Config` document in MongoDB. DEMI serves a mirror of it.
 5. The app merges the response over its built-in defaults and renders.
 

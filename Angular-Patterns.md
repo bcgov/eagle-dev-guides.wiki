@@ -295,16 +295,17 @@ Used by `CertificatesComponent`, `ApplicationComponent`, `AmendmentsComponent`, 
 
 eagle-admin splits services in two. Domain services own business logic, loading state, toasts, and
 caching: `ProjectService`, `DocumentService`, `CommentPeriodService`, `CommentService`,
-`DecisionService`, `OrgService`, `SearchService`. A single `ApiService` handles raw HTTP and
-`buildValues()` for query strings.
+`DecisionService`, `OrgService`. A single `ApiService` handles raw HTTP and `buildValues()` for query
+strings. `DemiApiService` (`src/app/services/demi-api.service.ts`) wraps it for reads: `list`, `get`
+and `byIds` call DEMI's native routes under `DEMI_API_PATH`.
 
 ```
-Component → DomainService → ApiService → eagle-api
-              ↓
+Component → DomainService → DemiApiService → ApiService → DEMI (reads)
+              ↓                                    └────→ eagle-api (writes)
          LoadingStateService / ToastService
 ```
 
-Components inject domain services only, never `ApiService`.
+Components inject domain services, never `ApiService`. List screens also inject `DemiApiService` for reads.
 
 `ToastService` (`src/app/services/toast.service.ts`) provides success and error notifications
 through `ngb-toast`, with one `<app-toast-container>` in the root component.

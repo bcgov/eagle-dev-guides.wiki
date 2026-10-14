@@ -146,14 +146,16 @@ win over everything in `env.js`. With `false` it uses `env.js` alone.
 `/notify-api` keeps the subscribe form's POST same-origin, because eagle-notify's API is a different
 origin in every environment and would need a CORS grant.
 
-The `/demi-` rules exist because `SEARCH_API_PATH` from `/demi-search/config` is relative: the
-gateway supplies the `/api` on the far side. Without a rule those requests hit `localhost:4200` and 404
+The `/demi` rules exist because `SEARCH_API_PATH` from `/demi-search/config` and `DEMI_API_PATH` are
+relative: the gateway supplies the `/api` on the far side. `/demi/api` serves the React line's reads;
+`/demi-search` serves the Angular line and the React home feed. Without a rule those requests hit `localhost:4200` and 404
 while every other call succeeds, which reads as "search is broken" rather than "the proxy is short a
 line".
 
-The `/demi-` paths go straight to the `demi-apim-test` gateway rather than through `API_LOCATION`
+The `/demi` paths go straight to the `demi-apim-test` gateway rather than through `API_LOCATION`
 because the gateway answers anonymously and the test site answers them with basic auth. When the
-`API_LOCATION` environment variable is set, `/demi-search` follows it instead. The environment
+`API_LOCATION` environment variable is set, `/demi-search` follows it instead; `/demi/api` always
+goes to the gateway. The environment
 variable wins over `env.js`.
 
 Do not work around a missing rule by adding `http://localhost:4200` to the search API's CORS
@@ -164,6 +166,9 @@ cross-origin position for anything on any developer's machine, bought to save on
 
 `/api` and `/analytics`, both to `API_LOCATION`, with a 350-second socket timeout on each so the dev
 server does not cut off long document extraction calls.
+
+`/demi/api` goes to `https://demi-apim-test.azure-api.net`, rewritten to `/api`, whatever
+`API_LOCATION` says. Every eagle-admin list and detail read uses it; DEMI has no dev instance.
 
 ### Analytics locally
 
@@ -182,7 +187,7 @@ Architecture|Analytics-Architecture]] for what eagle-analytics does with the tra
 
 ### If search returns nothing
 
-Check `SEARCH_API_PATH` first. Empty means `/demi-search`, not "no search". Read the served value:
+On the Angular eagle-public line, check `SEARCH_API_PATH` first. Empty means `/demi-search`, not "no search". Read the served value:
 
 ```bash
 curl -s https://test.projects.eao.gov.bc.ca/demi-search/config | jq .SEARCH_API_PATH

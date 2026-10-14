@@ -59,8 +59,12 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, honoured twic
 | `DEMI_PROJECTS_PATH` | string | Base path for DEMI project phases, short URL, and EA certificate lookups, `<path>/<projectId>`. Empty default, eagle-public issues no request |
 | `EXTENDED_PROJECT_PAGES` | object | Turns on an extended project page on the public site. Shape `{ "<24 lower-case hex project id>": "<content key>" }`, at most 50 entries. Content keys use `a-z`, `0-9` and `-`, 1 to 40 characters. Absent or `{}` means no project has one. A malformed value is dropped, so the page stays off, and eagle-api logs a warning. The site bundles the page content and picks it by content key. The value is served without sign-in, so list only projects that are already published |
 
-eagle-public's `getSearchApiPath()` returns `/demi-search` when `SEARCH_API_PATH` is empty or unset.
+The Angular eagle-public line's `getSearchApiPath()` returns `/demi-search` when `SEARCH_API_PATH` is empty or unset.
 There is no eagle-api fallback. See [[Eagle Search|Eagle-Search]].
+
+`DEMI_API_PATH` is the base path for DEMI's native read routes. eagle-admin and the eagle-public React
+line read it, and an empty or unset value means `/demi/api`. eagle-admin's `env.js` sets it to
+`/demi/api`. The eagle-api `Config` model does not serve it, so eagle-public uses the default.
 
 Three keys are deliberately absent from the model and are never served:
 

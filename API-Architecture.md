@@ -69,12 +69,19 @@ limiter keys on `X-Azure-SocketIP` when `X-Azure-FDID` matches env `FRONT_DOOR_I
 nginx applies its own `limit_req` and `limit_conn` zones in front of this. A 429 can come from
 either layer.
 
-## Search backend selection
+## Read path and write path
 
-eagle-public does not call eagle-api for public reads. It reads every dataset from DEMI through
-`SEARCH_API_PATH`, which is `/demi-search` when empty. eagle-api's own `/api/search` and
-`/api/public/search` MongoDB queries stay for eagle-admin and other callers. See
-[[Eagle Search|Eagle-Search]].
+Reads go to DEMI. Writes go to eagle-api, which pushes each change to DEMI.
+
+| Caller | Reads | Writes |
+|---|---|---|
+| eagle-admin | DEMI native routes under `DEMI_API_PATH` (`/demi/api`); eagle-api only for `/api/config` and the edit-form project load | eagle-api |
+| eagle-public, React line | DEMI native routes under `DEMI_API_PATH`; the home feed alone calls `/demi-search` | eagle-api |
+| eagle-public, Angular prod line | DEMI through `SEARCH_API_PATH` (`/demi-search` when empty) | eagle-api |
+
+eagle-api's own `/api/search` and `/api/public/search` MongoDB queries stay for other callers. See
+[[Eagle Search|Eagle-Search]] for the Angular line and [[Architecture Overview|Architecture-Overview]]
+for the native routes.
 
 
 ### Anonymous reads on protected routes

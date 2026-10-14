@@ -98,13 +98,21 @@ this.keycloakAuth.init({
 Protected routes declare `x-security-scopes` in `eagle-api/api/swagger/swagger.yaml`. Three distinct
 values across the whole file: `sysadmin`, `staff`, `project-system-admin`.
 
-The check is a bypass, not a per-route grant (`api/helpers/auth.js`):
+The check is a bypass, not a per-route grant. `hasRouteScope` in `api/helpers/auth.js` returns true
+when the route declares no scopes, the caller holds a bypass role, or the caller holds one of the
+route's scopes:
 
 ```js
-var roleMatch = !currentScopes || currentScopes.length === 0 ||
-                decodedToken.realm_access.roles.includes('sysadmin') ||
-                decodedToken.realm_access.roles.includes('staff') ||
-                currentScopes.some(role => decodedToken.realm_access.roles.includes(role));
+const JWT_BYPASS_ROLES = ['sysadmin', 'staff'];
+
+function hasRouteScope(routeScopes, callerScopes, bypassRoles) {
+  return !routeScopes || routeScopes.length === 0 ||
+    bypassRoles.some(role => callerScopes.includes(role)) ||
+    routeScopes.some(role => callerScopes.includes(role));
+}
+
+// in verifyToken
+var roleMatch = hasRouteScope(currentScopes, decodedToken.realm_access.roles, JWT_BYPASS_ROLES);
 ```
 
 `sysadmin` or `staff` satisfies every scoped endpoint whatever it asked for, so

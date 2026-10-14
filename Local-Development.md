@@ -116,10 +116,10 @@ For deployed environments see [[Helm Charts — Database Migrations|Helm-Charts#
 
 ## Pointing the frontends at an API
 
-`src/env.js` is the only file to edit. `proxy.conf.js` reads `API_LOCATION` out of it at dev-server
-startup and builds the proxy rules, so there is no second file to keep in step. The Angular apps
-always call relative paths (`/api`, `/analytics`) and never `API_LOCATION` directly — the dev-server
-proxy stands in for rproxy.
+`src/env.js` is the only file to edit. The dev server reads `API_LOCATION` out of it at startup and
+builds the proxy rules, so there is no second file to keep in step. eagle-admin does this in
+`proxy.conf.js`, eagle-public in `vite.config.ts`. The apps call relative paths and never
+`API_LOCATION` directly.
 
 Restart the dev server after any `env.js` change.
 
@@ -134,13 +134,17 @@ win over everything in `env.js`. With `false` it uses `env.js` alone.
 
 ### eagle-public proxy rules
 
-`proxy.conf.js` routes three prefixes:
+`vite.config.ts` (`server.proxy`) routes four prefixes:
 
 | Prefix | Target |
 |--------|--------|
+| `/notify-api` | `https://notify-api-test.azurewebsites.net`, prefix removed |
 | `/demi-projects` | `https://demi-apim-test.azure-api.net`, rewritten to `/api/projects` |
-| `/demi-search/config` | `https://demi-apim-test.azure-api.net`, rewritten to `/api/config/public` |
-| `/demi-search` | `https://demi-apim-test.azure-api.net`, rewritten to `/api` |
+| `/demi/api` | `https://demi-apim-test.azure-api.net`, rewritten to `/api` |
+| `/demi-search` | `https://demi-apim-test.azure-api.net`, rewritten to `/api`; `/demi-search/config` is rewritten to `/api/config/public` |
+
+`/notify-api` keeps the subscribe form's POST same-origin, because eagle-notify's API is a different
+origin in every environment and would need a CORS grant.
 
 The `/demi-` rules exist because `SEARCH_API_PATH` from `/demi-search/config` is relative: the
 gateway supplies the `/api` on the far side. Without a rule those requests hit `localhost:4200` and 404
@@ -148,7 +152,9 @@ while every other call succeeds, which reads as "search is broken" rather than "
 line".
 
 The `/demi-` paths go straight to the `demi-apim-test` gateway rather than through `API_LOCATION`
-because the gateway answers anonymously and the test site answers them with basic auth.
+because the gateway answers anonymously and the test site answers them with basic auth. When the
+`API_LOCATION` environment variable is set, `/demi-search` follows it instead. The environment
+variable wins over `env.js`.
 
 Do not work around a missing rule by adding `http://localhost:4200` to the search API's CORS
 allowlist. `siteConfig.cors` is a whole-collection PUT on a live API, so that is a standing
@@ -161,12 +167,17 @@ server does not cut off long document extraction calls.
 
 ### Analytics locally
 
-eagle-analytics has no local upstream. `/analytics` calls proxy to `API_LOCATION` — the deployed
-test or dev environment, in the default `env.js` — so they land on that environment's rproxy, which
-forwards every `/analytics/` path to the eagle-analytics APIM gateway. The browser-facing prefix for
-the eagle-analytics API is `/api/usage/` — rproxy rewrites it to `/analytics/` on the upstream —
-because ad blockers block any path containing the string `analytics`. See [[Reverse Proxy
-Configuration|Reverse-Proxy-Configuration]] for the upstream and [[Analytics
+eagle-analytics has no local upstream. On deployed hosts, Front Door routes `/api/usage/*` and
+`/analytics*` to the eagle-analytics APIM gateway and rewrites `/api/usage/` to `/analytics/`. The
+browser-facing prefix is `/api/usage/` because ad blockers block any path containing the string
+`analytics`.
+
+eagle-public's dev server does not reach the gateway. Its `vite.config.ts` has no `/api/usage` rule,
+so when `/demi-search/config` sets `EAGLE_ANALYTICS_URL` to `/api/usage`, the Vite dev server answers
+the analytics posts with 404. A rule pointed at `API_LOCATION` would not help, because eagle-api does
+not serve that path.
+
+See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the routes and [[Analytics
 Architecture|Analytics-Architecture]] for what eagle-analytics does with the traffic.
 
 ### If search returns nothing
@@ -190,19 +201,34 @@ docker run -p 8080:8080 eagle-public:local   # http://localhost:8080
 
 ## Project layout (eagle-public, eagle-admin)
 
+eagle-public:
+
 ```
 ├── src/
 │   ├── app/            # components, services, models
 │   ├── assets/
 │   ├── env.js          # runtime configuration
 │   ├── index.html
-│   └── main.ts
-├── helm/               # Helm chart
+│   └── main.tsx
+├── e2e/                # end-to-end tests
 ├── .github/workflows/  # CI/CD
-├── Dockerfile
+└── vite.config.ts      # dev proxy rules, build output, Vitest config
+```
+
+eagle-admin:
+
+```
+├── src/
+│   ├── app/            # components, services, models
+│   ├── assets/
+│   ├── environments/
+│   ├── env.js          # runtime configuration
+│   ├── index.html
+│   └── main.ts
+├── .github/workflows/  # CI/CD
 ├── angular.json
-├── proxy.conf.js       # generated from env.js — do not edit
-└── vitest.config.ts    # eagle-public only; eagle-admin uses Karma
+├── karma.conf.js
+└── proxy.conf.js       # reads API_LOCATION from env.js
 ```
 
 ## IDE setup

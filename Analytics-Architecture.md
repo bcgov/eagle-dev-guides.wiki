@@ -33,7 +33,8 @@ Lines|Eagle-Public-Release-Lines]] for what "line" means). The Angular `develop`
 the branch `feat/develop-eagle-analytics`; the React `react` line carries it with the penguin-analytics
 dual-write removed. Both stay anonymous — neither calls the client's `identify()` — and both run with
 `enhancedTracking` on and `trafficTracking` off. Both read `EAGLE_ANALYTICS_URL` from `/api/config`
-(value `/api/usage` on every environment); rproxy rewrites that path to the gateway.
+(value `/api/usage` on every environment); Front Door routes that path to the gateway and rewrites
+it to `/analytics/`. See [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 The Function checks the request's `Origin` header against `ALLOWED_ORIGINS` (bicep param
 `allowedOrigins`, set in `azure/main.test.bicepparam`) and returns 403 for a host not on the list.
@@ -89,8 +90,8 @@ Management|Configuration-Management]].
 |---|---|
 | `EAGLE_ANALYTICS_URL` | Base path the client posts events to; `/api/usage` |
 
-eagle-api, which posts its own events and audit rows through the analytics APIM gateway rather than
-through rproxy, takes three settings from its own environment rather than from Mongo:
+eagle-api, which posts its own events and audit rows straight to the analytics APIM gateway rather
+than through Front Door, takes three settings from its own environment rather than from Mongo:
 `ANALYTICS_API_URL` (the anonymous events API), `ANALYTICS_AUDIT_URL` (the keyed audit API) and
 `ANALYTICS_API_KEY` (the APIM subscription key for the audit API, read from the OpenShift secret
 `eagle-api-analytics`). `ANALYTICS_API_KEY` is optional: without it, events keep sending and only

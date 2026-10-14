@@ -28,7 +28,7 @@ flowchart TB
         DEMI["demi-api"]
         Cosmos[("Cosmos DB for NoSQL")]
         AISearch[("Azure AI Search<br/>demi-search-*")]
-        Notify["eagle-notify"]
+        Notify["eagle-notify<br/>Function App, Cosmos,<br/>assets store (storage static website)"]
     end
 
     subgraph External["External"]

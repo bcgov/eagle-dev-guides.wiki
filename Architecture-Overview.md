@@ -115,8 +115,9 @@ The React line (`react`) reads DEMI's native routes under `DEMI_API_PATH` (`/dem
 `/projects`, `/documents`, `/updates`, `/notifications`, `/comment-periods`, `/comments`,
 `/lists`, `/organizations` and `/counts`. The React line also calls `/demi-search` for:
 runtime configuration at boot (`/demi-search/config`), the home feed (`/search?dataset=HomeFeed`),
-recent uploads (`/documents/recent-uploads`), single and bulk document downloads
-(`/bulk-downloads`, fallback `/documents/<id>/download?redirect=1`) and the test-site gate (`/gate`).
+recent uploads (`/documents/recent-uploads`), document downloads and the test-site gate (`/gate`).
+Document links point at `/documents/<id>/download?redirect=1`. The download button and the bulk
+download panel post `/bulk-downloads`; the button falls back to the link URL.
 
 In test and prod the bundle is served from Azure Storage behind Front Door. See
 [[Azure Hosting Cutover|Azure-Hosting-Cutover]].

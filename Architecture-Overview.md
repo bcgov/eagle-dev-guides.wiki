@@ -46,11 +46,11 @@ flowchart TB
     AFD -->|"/admin/ in test and prod"| AdminStatic
     RProxy -->|"/api, /eguide"| API
     RProxy -->|"/analytics"| APIM["demi-apim-&lt;env&gt;"]
-    RProxy -->|"Angular line: /demi-search/search"| DEMI
+    RProxy -->|"/demi-search/search"| DEMI
     RProxy -->|"/demi-projects/{id}"| DEMI
 
     Admin -.->|"/api/config"| API
-    Public -.->|"Angular line: /demi-search/config"| DEMI
+    Public -.->|"/demi-search/config"| DEMI
     Admin & Public -.->|"/demi/api reads"| AFD
     AFD -.->|"/demi/api reads"| DEMI
     Public & Admin -.->|events| APIM
@@ -84,7 +84,7 @@ The `rproxy` service is the edge for every environment hostname. It routes by UR
 | `/eguide` | eagle-api |
 | `/analytics` | `demi-apim-<env>` (eagle-analytics) |
 | `/eagle-search/` | none; `localhost:9999` sentinel, 502 |
-| `/demi-search/search` | demi-api, for the Angular eagle-public line only |
+| `/demi-search/search` | demi-api, for the Angular eagle-public line and the React home feed |
 | `/demi-projects/<id>` | demi-api, as `/api/projects/<id>` |
 
 Upstreams come from `NGINX__EPIC__PROXY__*` environment variables set per environment in
@@ -113,8 +113,10 @@ through `SEARCH_API_PATH` (`/demi-search` when empty); there is no eagle-api fal
 
 The React line (`react`) reads DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when empty):
 `/projects`, `/documents`, `/updates`, `/notifications`, `/comment-periods`, `/comments`,
-`/organizations` and `/counts`. The home feed alone still calls `/demi-search` with
-`dataset=HomeFeed`.
+`/lists`, `/organizations` and `/counts`. The React line also calls `/demi-search` for three things:
+runtime configuration at boot (`/demi-search/config`), every document download
+(`/demi-search/documents/<id>/download?redirect=1`) and the home feed (`dataset=HomeFeed`).
+`/demi-search` stays in use after the Angular line retires.
 
 In test and prod the bundle is served from Azure Storage behind Front Door. See
 [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
@@ -125,8 +127,11 @@ Angular 22 on Node.js 24. Staff portal for projects, documents and users. Fetche
 configuration from `/api/config`. Comment periods that ENGAGE owns are read-only here.
 
 Every list and detail read goes to DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when
-empty), through `DemiApiService`. Writes go to eagle-api, which pushes them to DEMI. The only eagle-api
-GETs are `/api/config` and the project load for the edit form.
+empty), through `DemiApiService`. Writes go to eagle-api, which pushes them to DEMI. The eagle-api reads that
+remain are `/api/config`, the project load for the edit form, the full-project resolver on the project
+detail and archived detail pages (`search?dataset=Project&...&projectLegislation=all`, kept until DEMI
+rows carry every legislation version) and document fetch (`/api/document/<id>/fetch/<name>`, used to
+open documents and by the update image picker).
 
 Test and prod serve it from an Azure storage static website behind
 Front Door. Dev has no admin app; the OpenShift hosting is retired. See [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
@@ -205,7 +210,7 @@ sequenceDiagram
     RProxy->>Public: GET /p/project-123
     Public-->>User: Angular SPA
 
-    User->>RProxy: GET /demi-search/config (Angular line)
+    User->>RProxy: GET /demi-search/config
     RProxy->>DEMI: GET /config/public
     DEMI-->>User: Runtime configuration
 
@@ -220,7 +225,7 @@ eagle-admin and eagle-public read their configuration at runtime, so a configura
 
 1. The Dockerfile sets `configEndpoint = true` in `env.js`.
 2. The browser loads the Angular app.
-3. eagle-admin fetches `/api/config`; the Angular eagle-public line fetches `/demi-search/config`.
+3. eagle-admin fetches `/api/config`; eagle-public fetches `/demi-search/config`.
 4. eagle-api answers from the `Config` document in MongoDB. DEMI serves a mirror of it.
 5. The app merges the response over its built-in defaults and renders.
 

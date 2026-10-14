@@ -14,8 +14,10 @@ share the same routes and patterns; only the origin hostname differs:
 | `og-eagle-api` | `eagle-api` | `/api`, `/api/*`, `/eguide`, `/eguide/*` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-api-direct`) | `GET /api/health` |
 | `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca`, unused; the OpenShift objects are retired | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`), unused while `adminOrigin = static`; kept for rollback only | `HEAD /admin/` |
 | `og-eagle-admin-static` | `admin` | `/admin`, `/admin/*` | Storage static website `eagleadmtestvymaysch2agd` | Storage static website `eagleadmprodrhj3zycszo6j` | — |
-| `og-demi` | `demi`, `demi-cached`, `demi-documents` | `/demi-search/*`, `/demi-projects/*`, `/s/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept; `demi-documents`: `/demi-search/documents/*`, cached per query string) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
+| `og-demi` | `demi`, `demi-cached`, `demi-documents` | `/demi-search/*`, `/demi-projects/*`, `/s/*`, `/demi/api/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept; `demi-documents`: `/demi-search/documents/*`, cached per query string) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
 | `og-analytics` | `usage`, `analytics` | `/api/usage/*`, `/api/analytics`, `/analytics`, `/analytics/*` | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | — |
+
+On `/demi/api/*` the `demi` rule set allows only `GET`, `HEAD` and `OPTIONS`, and only the read prefixes `projects`, `documents`, `users`, `groups`, `inspections`, `lists`, `organizations`, `comment-periods`, `comments`, `updates`, `notifications`, `counts` and `me` under `/demi/api/`; other requests go to `/edge-blocked` (`azure/modules/front-door.bicep`, eagle-edge).
 
 Front Door rule sets carry the path rewrites for these routes: `rulesdemi` rewrites
 `/demi-search/search` to `/api/search`, `/demi-projects/<id>` to `/api/projects/<id>`, and `/s/` to

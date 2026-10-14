@@ -148,7 +148,7 @@ origin in every environment and would need a CORS grant.
 
 The `/demi` rules exist because `SEARCH_API_PATH` from `/demi-search/config` and `DEMI_API_PATH` are
 relative: the gateway supplies the `/api` on the far side. `/demi/api` serves the React line's reads;
-`/demi-search` serves the Angular line and the React home feed. Without a rule those requests hit `localhost:4200` and 404
+`/demi-search` serves the Angular line and, on the React line, config at boot, document downloads and the home feed. Without a rule those requests hit `localhost:4200` and 404
 while every other call succeeds, which reads as "search is broken" rather than "the proxy is short a
 line".
 
@@ -168,7 +168,7 @@ cross-origin position for anything on any developer's machine, bought to save on
 server does not cut off long document extraction calls.
 
 `/demi/api` goes to `https://demi-apim-test.azure-api.net`, rewritten to `/api`, whatever
-`API_LOCATION` says. Every eagle-admin list and detail read uses it; DEMI has no dev instance.
+`API_LOCATION` says. eagle-admin list and detail reads use it, except the reads that stay on eagle-api (see [[Architecture Overview|Architecture-Overview]]); DEMI has no dev instance.
 
 ### Analytics locally
 

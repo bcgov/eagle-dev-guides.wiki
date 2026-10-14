@@ -113,10 +113,10 @@ through `SEARCH_API_PATH` (`/demi-search` when empty); there is no eagle-api fal
 
 The React line (`react`) reads DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when empty):
 `/projects`, `/documents`, `/updates`, `/notifications`, `/comment-periods`, `/comments`,
-`/lists`, `/organizations` and `/counts`. The React line also calls `/demi-search` for three things:
-runtime configuration at boot (`/demi-search/config`), every document download
-(`/demi-search/documents/<id>/download?redirect=1`) and the home feed (`dataset=HomeFeed`).
-`/demi-search` stays in use after the Angular line retires.
+`/lists`, `/organizations` and `/counts`. The React line also calls `/demi-search` for:
+runtime configuration at boot (`/demi-search/config`), the home feed (`/search?dataset=HomeFeed`),
+recent uploads (`/documents/recent-uploads`), single and bulk document downloads
+(`/bulk-downloads`, fallback `/documents/<id>/download?redirect=1`) and the test-site gate (`/gate`).
 
 In test and prod the bundle is served from Azure Storage behind Front Door. See
 [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
@@ -129,8 +129,7 @@ configuration from `/api/config`. Comment periods that ENGAGE owns are read-only
 Every list and detail read goes to DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when
 empty), through `DemiApiService`. Writes go to eagle-api, which pushes them to DEMI. The eagle-api reads that
 remain are `/api/config`, the project load for the edit form, the full-project resolver on the project
-detail and archived detail pages (`search?dataset=Project&...&projectLegislation=all`, kept until DEMI
-rows carry every legislation version) and document fetch (`/api/document/<id>/fetch/<name>`, used to
+detail and archived detail pages (`search?dataset=Project&...&projectLegislation=all`) and document fetch (`/api/document/<id>/fetch/<name>`, used to
 open documents and by the update image picker).
 
 Test and prod serve it from an Azure storage static website behind

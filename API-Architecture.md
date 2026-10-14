@@ -76,7 +76,7 @@ Reads go to DEMI. Writes go to eagle-api, which pushes each change to DEMI.
 | Caller | Reads | Writes |
 |---|---|---|
 | eagle-admin | DEMI native routes under `DEMI_API_PATH` (`/demi/api`); eagle-api for `/api/config`, the edit-form project load, the full-project resolver on the project detail and archived detail pages, and document fetch | eagle-api |
-| eagle-public, React line | DEMI native routes under `DEMI_API_PATH`; `/demi-search` for config at boot, document downloads and the home feed | eagle-api |
+| eagle-public, React line | DEMI native routes under `DEMI_API_PATH`; `/demi-search` for config at boot, the home feed, recent uploads, single and bulk document downloads, and the test-site gate | eagle-api |
 | eagle-public, Angular prod line | DEMI through `SEARCH_API_PATH` (`/demi-search` when empty) | eagle-api |
 
 eagle-api's own `/api/search` and `/api/public/search` MongoDB queries stay for other callers. See

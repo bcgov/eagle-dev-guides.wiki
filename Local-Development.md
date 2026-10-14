@@ -148,7 +148,7 @@ origin in every environment and would need a CORS grant.
 
 The `/demi` rules exist because `SEARCH_API_PATH` from `/demi-search/config` and `DEMI_API_PATH` are
 relative: the gateway supplies the `/api` on the far side. `/demi/api` serves the React line's reads;
-`/demi-search` serves the Angular line and, on the React line, config at boot, document downloads and the home feed. Without a rule those requests hit `localhost:4200` and 404
+`/demi-search` serves the Angular line and, on the React line, config at boot, the home feed, recent uploads, single and bulk document downloads, and the test-site gate. Without a rule those requests hit `localhost:4200` and 404
 while every other call succeeds, which reads as "search is broken" rather than "the proxy is short a
 line".
 

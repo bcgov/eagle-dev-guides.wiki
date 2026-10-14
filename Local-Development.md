@@ -208,10 +208,10 @@ eagle-public:
 │   ├── app/            # components, services, models
 │   ├── assets/
 │   ├── env.js          # runtime configuration
-│   ├── index.html
 │   └── main.tsx
 ├── e2e/                # end-to-end tests
 ├── .github/workflows/  # CI/CD
+├── index.html
 └── vite.config.ts      # dev proxy rules, build output, Vitest config
 ```
 

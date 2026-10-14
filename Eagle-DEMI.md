@@ -215,7 +215,7 @@ kind not named here produces no delete push. Reconciling those needs an id-set c
 
 Every write that pushes waits for the push before replying: projects, documents, updates,
 comment periods, comments, organizations, notifications, groups, inspections and users, including
-`POST /public/comment` and the ENGAGE (met-api) and DEMI sync-out calls on `/commentperiod` and `/projectNotification`.
+the ENGAGE (met-api) and DEMI sync-out calls on `/commentperiod` and `/projectNotification`.
 
 | Variable | Default | Meaning |
 |---|---|---|

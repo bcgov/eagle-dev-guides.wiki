@@ -84,7 +84,7 @@ The `rproxy` service is the edge for every environment hostname. It routes by UR
 | `/eguide` | eagle-api |
 | `/analytics` | `demi-apim-<env>` (eagle-analytics) |
 | `/eagle-search/` | none; `localhost:9999` sentinel, 502 |
-| `/demi-search/search` | demi-api, for the Angular eagle-public line and the React home feed |
+| `/demi-search/search` | demi-api, for the Angular eagle-public line only; the React line does not call it |
 | `/demi-projects/<id>` | demi-api, as `/api/projects/<id>` |
 
 Upstreams come from `NGINX__EPIC__PROXY__*` environment variables set per environment in
@@ -114,8 +114,9 @@ through `SEARCH_API_PATH` (`/demi-search` when empty); there is no eagle-api fal
 The React line (`react`) reads DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when empty):
 `/projects`, `/documents`, `/updates`, `/notifications`, `/comment-periods`, `/comments`,
 `/lists`, `/organizations` and `/counts`. The React line also calls `/demi-search` for:
-runtime configuration at boot (`/demi-search/config`), the home feed (`/search?dataset=HomeFeed`),
+runtime configuration at boot (`/demi-search/config`),
 recent uploads (`/documents/recent-uploads`), document downloads and the test-site gate (`/gate`).
+The home feed calls `GET /demi/api/updates/feed?limit=5&type=News`. It returns updates, project decisions and notification decisions. Each row has a `kind` (`updates`, `projects` or `notifications`) and a `feedDate`. The Angular line loads its home feed with `/search?dataset=HomeFeed`.
 Document links point at `/documents/<id>/download?redirect=1`. The download button and the bulk
 download panel post `/bulk-downloads`; the button falls back to the link URL.
 

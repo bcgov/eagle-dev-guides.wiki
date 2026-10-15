@@ -116,7 +116,7 @@ The React line (`react`) reads DEMI's native routes under `DEMI_API_PATH` (`/dem
 `/lists`, `/organizations` and `/counts`. The React line also calls `/demi-search` for:
 runtime configuration at boot (`/demi-search/config`),
 recent uploads (`/documents/recent-uploads`), document downloads and the test-site gate (`/gate`).
-The home feed calls `GET /demi/api/updates/feed?limit=5&type=News`. It returns updates, project decisions and notification decisions. Each row has a `kind` (`updates`, `projects` or `notifications`) and a `feedDate`. The Angular line loads its home feed with `/search?dataset=HomeFeed`.
+The home feed calls `GET /demi/api/updates/feed?limit=5&type=News`. It returns updates, project decisions and notification decisions. Each row has a `kind` (`updates`, `projects` or `notifications`) and a `feedDate`. The Angular line loads its home feed with `/search?dataset=RecentActivity&top=true`.
 Document links point at `/documents/<id>/download?redirect=1`. The download button and the bulk
 download panel post `/bulk-downloads`; the button falls back to the link URL.
 

@@ -69,6 +69,19 @@ browser produces is sent as is.
 Azure Communication Services reports delivery results through Event Grid. The API records bounces
 against the subscriber.
 
+Every send that ACS accepts is counted in the send log, the Cosmos container `sends`
+(`api/src/send-log.js`). It holds three kinds of row:
+
+- A day row per day, caller and template.
+- An hour row per UTC hour and caller, kept 2 hours. It feeds the hourly limit meter.
+- A message row that maps the ACS message id to its day row, kept 7 days.
+
+A delivery failure report moves one count on the day row from sent to failed, once. A caller is the
+Keycloak client id of the sender. Two fixed callers also exist: `anonymous` for subscribe and
+unsubscribe mail, and `events` for campaigns made from events. The setting `NOTIFY_APPS` maps client
+ids to an application: a name, a colour, the roles that may see it, and the extra callers it owns.
+Counting starts on the day the log is deployed; earlier days are zero.
+
 ## Web app
 
 - React 19 and Vite 8, with react-router 7 in hash-router mode. The hash router is deliberate: the
@@ -78,6 +91,16 @@ against the subscriber.
 - TanStack Query holds staff data.
 - Styling vendors the eagle-design-kit CSS. The header and footer follow the design shared with
   eagle-public, with Notify's own name in the header. Screens change with no animation.
+- The staff landing page is the Dashboard. It shows emails sent and failed for Today, the last 7 days
+  and the last 30 days, the hourly send limit (one meter shared by all applications), the templates
+  used, and a monthly view of the fiscal year (April to March).
+- The staff sidebar lists Dashboard, Campaigns and Templates. Superusers also see Recipient report,
+  marked as not built.
+- Which applications and tools a user sees comes from `GET /api/staff/me` (`apps`, `tools`).
+- The Dashboard reads `GET /api/staff/stats?period=today|7d|30d&year=`. Fields, errors and settings
+  are in
+  [docs/api/stats.md](https://github.com/digitalspace/eagle-notify/blob/main/docs/api/stats.md). The
+  first seven fields of the response do not change, because DEMI admin reads them.
 
 ## Environments
 
@@ -114,6 +137,8 @@ compile and a contrast check (`pr.yaml`).
 | Staff routes | `api/functions/staff.js` |
 | Event ingest and daily digest | `api/functions/events.js` |
 | Staff token checks | `api/src/auth.js` |
+| Send log | `api/src/send-log.js` |
+| Dashboard numbers and `NOTIFY_APPS` | `docs/api/stats.md` |
 | Bicep | `azure/main.bicep`, `azure/modules/` |
 | Web routes | `web/src/router.tsx` |
 

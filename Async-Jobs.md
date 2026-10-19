@@ -38,7 +38,6 @@ only their own (`api/controllers/job.js`).
 
 | Method | Path | Returns |
 |---|---|---|
-| `GET` | `/api/jobs` | `200` — the caller's 20 most recent jobs |
 | `GET` | `/api/jobs/{jobId}` | `200` — status record |
 | `GET` | `/api/jobs/{jobId}/download` | `200 text/csv`; `202` if still queued or running; `422` if failed |
 
@@ -80,7 +79,7 @@ Runs in roughly 2–30 seconds depending on document count.
 | File | Purpose |
 |---|---|
 | `api/helpers/jobQueue.js` | Agenda setup and job definitions |
-| `api/controllers/job.js` | Controller: `protectedOptions`, `listJobs`, `getJobStatus`, `downloadJobResult` |
+| `api/controllers/job.js` | Controller: `protectedOptions`, `getJobStatus`, `downloadJobResult` |
 | `api/helpers/export-docs-helper.js` | CSV generation, shared with the CLI tool |
 | `api/swagger/swagger.yaml` | Route definitions under `/jobs` |
 | `tools/export-project-docs.js` | CLI wrapper |

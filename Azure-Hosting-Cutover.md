@@ -6,9 +6,11 @@ talks to eagle-api, eagle-admin and DEMI directly. The `rproxy` nginx proxy is r
 [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]. See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the origin groups,
 routes and patterns, which are the same on both estates.
 
-Test also hosts DEMI's frontend and admin endpoints on the same profile.
+Test also hosts DEMI's frontend and admin endpoints on the same profile. The search backend is a
+separate move; see [[Eagle Search|Eagle-Search]].
 
-Not the same thing as the search backend move; see [[Eagle Search|Eagle-Search]] for that.
+eagle-api stays on OpenShift until DEMI has absorbed its surface, because porting Express and
+MongoDB to Azure is work that gets deleted later.
 
 ## Request path
 
@@ -32,12 +34,11 @@ browser → Front Door (eagle-edge-test) → route eagle-api  → eagle-api-6cdc
                                         → route default    → storage static website (eagle-public bundle)
 ```
 
-No OpenShift proxy route is in this path. See
-[[Front Door per-app split|Front-Door-Per-App-Split]].
-
 ## Two profiles
 
-One Bicep template, `azure/main.bicep`, deploys a differently-shaped profile per estate.
+One Bicep template, `azure/main.bicep`, deploys a differently-shaped profile per estate. Azure has
+no dev estate: each Azure repo has a staging workflow and a tag-driven prod workflow (see
+[[Deployment Pipeline|Deployment-Pipeline]]).
 
 | | Test | Prod |
 |---|---|---|
@@ -48,14 +49,17 @@ One Bicep template, `azure/main.bicep`, deploys a differently-shaped profile per
 | Storage (`$web`) | `eaglepubtestvymaysch2agd` | `eaglepubprodrhj3zycszo6j` (`.z9.web.core.windows.net`) |
 | eagle-admin storage (`$web/admin/`) | `eagleadmtestvymaysch2agd` | `eagleadmprodrhj3zycszo6j` |
 | Also on this profile | DEMI frontend + DEMI admin endpoints (own storage, own CSP) | nothing else |
-| Backend origin | per-app: `eagle-api-6cdc9e-test...`, the eagle-admin storage static website, `demi-apim-test.azure-api.net` — see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] | per-app: `eagle-api-6cdc9e-prod...`, the eagle-admin storage static website, `demi-apim-prod.azure-api.net` — see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] |
+| Backend origin | per-app origins, see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] | per-app origins, see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] |
 | Custom domains | `test.projects.eao.gov.bc.ca`, `www.test.projects.eao.gov.bc.ca` | `projects.eao.gov.bc.ca`, `www.projects.eao.gov.bc.ca` |
 | WAF / security policy | `eagleedgetestwaf` / `sp-test` | `eagleedgeprodwaf` / `sp-prod` |
 | Shared identity, Log Analytics, App Insights | `eagle-search-identity-test`, `eagle-search-logs-test`, `eagle-search-insights-test` (misnamed, shared with demi-api and eagle-search-api — never rename) | none (another subscription); prod's own Log Analytics/App Insights pair belongs to the availability test |
 
-Endpoint hostnames are `<name>-<hash>.<zone>.azurefd.net` with both the hash and the zone assigned
-by Azure at deploy time — this profile came back `a02`/`a01`, not a `z01` you might expect from
-older docs. Read them from the `edgeEndpointHostNames` deployment output or `epic_azure_status`,
+Storage `$web` behind Front Door hosts both bundles because Azure Static Web Apps is ruled out: the
+Resource-Locations policy on `bcgov-managed-lz-live` has no region in common with the `staticSites`
+region list.
+
+Endpoint hostnames are `<name>-<hash>.<zone>.azurefd.net`, with the hash and the zone assigned by
+Azure at deploy time (this profile got `a02` and `a01`). Read them from the `edgeEndpointHostNames` deployment output or `epic_azure_status`,
 never compose one. A wrong zone code still resolves through that zone's wildcard and returns 404 for
 every page even though the deployment reports success.
 
@@ -67,10 +71,9 @@ certificate (TLS 1.2 minimum). Each stays state `Pending`, and serves no traffic
 endpoint — declaring a domain moves nothing on its own. Public DNS for both hostnames resolves to
 the Front Door endpoint directly.
 
-A WAF policy (`Standard_AzureFrontDoor` SKU, custom rules only, no managed rule set) attaches to the
-custom domains, not to the `*.azurefd.net` endpoint, so rate limiting sees the browser's own address
-rather than a single upstream proxy. Three rate-limit rules, keyed on socket address, 1-minute
-window, `Prevention` mode:
+A WAF policy (`Standard_AzureFrontDoor` SKU, custom rules only, no managed rule set) is bound to the
+custom domains and every endpoint; see [[Front Door Per-App Split|Front-Door-Per-App-Split]]. Three
+rate-limit rules, keyed on socket address, 1-minute window, `Prevention` mode:
 
 | Rule | Path prefix | Threshold / min |
 |---|---|---|
@@ -106,7 +109,7 @@ It builds from the tag, uploads to `$web`, purges the edge, then smoke-tests. En
 `cancel-in-progress: false`.
 
 Staging is `Deploy eagle-public to Azure staging` (`deploy-azure-staging.yaml`), same input, target
-`c4b0a8-test-rg` endpoint `eagle-public-test-dbg8ghh8gjd0bscx.a02.azurefd.net`.
+the test endpoint above.
 
 Headers as served:
 
@@ -163,6 +166,9 @@ American locations and fails when the body lacks `<app-root>`. It targets the pu
 the AFD endpoint, and checks content because a 200 status does not prove the app rendered. It runs
 no JavaScript, so it proves the shell is served, not that the app boots.
 
+Detection is built, not inherited. OpenShift health checks stay green when an Azure upstream fails,
+so each Azure path needs an outside-in check on the public hostname that matches content.
+
 Alerting is off: `availabilityAlertEmail` is empty (`main.prod.bicepparam` reads
 `AVAILABILITY_ALERT_EMAIL` from the deploying shell), so no action group and no metric alert exist.
 Results are recorded and nobody is notified. To turn it on, export `AVAILABILITY_ALERT_EMAIL` and
@@ -187,7 +193,6 @@ path and for the DNS rollback.
 ## Related
 
 - [[Front Door Per-App Split|Front-Door-Per-App-Split]]
-- [[Azure Migration Strategy|Azure-Migration-Strategy]]
 - [[Reverse Proxy|Reverse-Proxy-Configuration]]
 - [[Deployment Pipeline|Deployment-Pipeline]]
 - [[Configuration Management|Configuration-Management]] — `/api/config`, including the dev/test

@@ -20,6 +20,7 @@ flowchart LR
     Staff["Staff (IDIR)"] --> Pages
     Staff -.->|"sign in"| KC["Keycloak<br/>realm eao-epic"]
     DEMI["demi-api"] -->|"POST /api/events"| API
+    Engage["ENGAGE<br/>met-api, met-cron"] -->|"POST /api/messages"| API
     API --> Cosmos[("Cosmos DB<br/>NoSQL")]
     API --> ACS["Azure Communication<br/>Services Email"]
     ACS -->|"email"| Citizen
@@ -34,7 +35,7 @@ route puts both on one origin, so the API keeps a CORS allow-list of the fronten
 
 | Part | Where | What it is |
 |------|-------|-----------|
-| API | `api/` | Azure Functions v4, Node 22. HTTP routes for the subscriber flow, event ingest, health and staff screens. An Event Grid trigger handles delivery reports. Two timers send mail. |
+| API | `api/` | Azure Functions v4, Node 22. HTTP routes for the subscriber flow, event ingest, external sends, health and staff screens. An Event Grid trigger handles delivery reports. Two timers send mail. |
 | Web | `web/` | React 19 and Vite 8, built with Node 24. Public subscribe and manage screens plus the staff screens. Its own package, not part of the root Yarn workspace. |
 | Infrastructure | `azure/` | Bicep: Cosmos account, Function App, static site, identity. Email is a separate deployment, `azure/email.bicep`. |
 | CI and deploy | `.github/workflows/` | `pr.yaml` and `deploy-staging.yaml`. |
@@ -52,12 +53,55 @@ checks every staff request itself (`api/src/auth.js`): it verifies the token sig
 realm keys, then checks the issuer, the client the token was issued to, and a staff role. See
 [[Keycloak Configuration|Keycloak-Configuration]] for the realm.
 
-Mail goes out in two ways.
+The staff routes accept the clients in `SSO_ALLOWED_CLIENTS` and the roles in `STAFF_ROLES`.
+
+ENGAGE (met-api and met-cron) sends mail through `POST /api/messages`. It sends a Keycloak
+service-account bearer token. The API accepts only an exact (`azp`, `preferred_username`) pair
+listed in the setting `SEND_CLIENTS`, and attributes the send to that entry's id (`engage-mail`).
+
+An unlisted client gets 401. A listed client with another user gets 403.
+
+Mail goes out in three ways.
 
 - Campaigns: staff write an email template and start a campaign. A timer (`campaignSlice`) runs every
   5 minutes, except during the 14:00 UTC hour, and sends the campaign in slices.
 - Daily digest: a timer (`dailyDigest`) runs at 14:00 UTC. It sends each subscriber one message that
   covers the previous UTC day's events for every service they follow.
+- Transactional mail from ENGAGE: met-api and met-cron post one email per request to
+  `POST /api/messages`. The API sends it and returns 202.
+
+ENGAGE sends these emails through eagle-notify: engagement access link, subscription confirmation,
+comment rejected, feedback receipt, staff access request, close-out, `closing soon` and published. GC
+Notify is unavailable from 1 December 2026.
+
+ENGAGE keeps one send function. When its config key `EAGLE_NOTIFY_EMAIL_ENDPOINT` is set, it posts
+the payload to eagle-notify. When the key is empty, it sends through GC Notify, which acts as a kill
+switch.
+
+`POST /api/messages` takes a JSON body. The contract is in the README section
+[Service senders](https://github.com/digitalspace/eagle-notify#service-senders).
+
+| Field | Meaning |
+|-------|---------|
+| `to` | A list with exactly one address. |
+| `bodyType` | `html`. |
+| `subject` | Subject line. |
+| `body` | HTML body. |
+| `template_id` | Optional. The sender's own template id, used for the send log. |
+
+| Status | Meaning |
+|--------|---------|
+| 202 | Accepted. |
+| 400 | Invalid body. A malformed `to` gets `invalid_recipient`. |
+| 413 | Body too large. |
+| 429 | `messages_rate_limited`: the sender passed its hourly cap (`SEND_CLIENT_HOURLY_BUDGET`). Or `send_budget_exhausted`: the shared hourly budget is spent. |
+| 502 | The mail provider returned an error. |
+
+The hourly send budget has three tiers. All sends share `HOURLY_SEND_BUDGET`, and campaigns stop at
+`CAMPAIGN_BUDGET`.
+
+Service sends from `POST /api/messages` stop at `SERVICE_BUDGET`, the budget minus a tenth (81 at 90).
+Subscriber confirmations keep the last slots.
 
 Events come from DEMI. When an update is published, demi-api posts it to `POST /api/events` with a
 function key. The payload and retry rules are in [[Eagle DEMI|Eagle-DEMI]].
@@ -76,11 +120,21 @@ Every send that ACS accepts is counted in the send log, the Cosmos container `se
 - An hour row per UTC hour and caller, kept 2 hours. It feeds the hourly limit meter.
 - A message row that maps the ACS message id to its day row, kept 7 days.
 
-A delivery failure report moves one count on the day row from sent to failed, once. A caller is the
-Keycloak client id of the sender. Two fixed callers also exist: `anonymous` for subscribe and
+A delivery failure report moves one count on the day row from sent to failed, once.
+
+A caller is the
+Keycloak client id of the staff sender, or the sender id from `SEND_CLIENTS` for an external sender.
+
+Two fixed callers also exist: `anonymous` for subscribe and
 unsubscribe mail, and `events` for campaigns made from events. The setting `NOTIFY_APPS` maps client
 ids to an application: a name, a colour, the roles that may see it, and the extra callers it owns.
 Counting starts on the day the log is deployed; earlier days are zero.
+
+`NOTIFY_APPS` lists EPIC.public and EPIC.engage.
+
+The EPIC.engage entry has `callers: ['engage-mail']`
+and a `templates` map of ENGAGE template ids to labels. Each ENGAGE template shows as its own row
+under the EPIC.engage toggle. A send with an external template id counts under an `ext-<id>` day row.
 
 ## Web app
 
@@ -137,6 +191,7 @@ compile and a contrast check (`pr.yaml`).
 | Subscriber routes | `api/functions/subscriptions.js` |
 | Staff routes | `api/functions/staff.js` |
 | Event ingest and daily digest | `api/functions/events.js` |
+| External sends | `api/functions/messages.js`, `api/src/messages.js`, `README.md` (Service senders) |
 | Staff token checks | `api/src/auth.js` |
 | Send log | `api/src/send-log.js` |
 | Dashboard numbers and `NOTIFY_APPS` | `docs/api/stats.md` |

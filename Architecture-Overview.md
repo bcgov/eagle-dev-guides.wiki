@@ -62,13 +62,15 @@ flowchart TB
     Matview --> Mongo
     API -.->|"PUT /api/eagle/*"| DEMI
     DEMI -.->|"POST /api/events"| Notify
+    Engage -.->|"POST /api/messages"| Notify
     DEMI --> Cosmos
     DEMI --> AISearch
     DEMI --> Store
     APIM --> Analytics["analytics-api-fc-&lt;env&gt;"]
 ```
 
-eagle-notify, the email subscription service, is described in [[Eagle Notify|Eagle-Notify]].
+eagle-notify, the email subscription service, is described in [[Eagle Notify|Eagle-Notify]]. ENGAGE
+sends its transactional email through it with `POST /api/messages`.
 
 ## Components
 
@@ -252,6 +254,8 @@ Image tags and promotion are covered in [[Deployment Pipeline|Deployment-Pipelin
 - The eagle-api to DEMI push authenticates with a registry API key, sent as `X-Api-Key`.
 - The demi-api to [[eagle-notify|Eagle-Notify]] push authenticates with a function key scoped to one function, sent
   as `x-functions-key`.
+- The ENGAGE to eagle-notify send uses a Keycloak service-account bearer token. eagle-notify accepts only
+  the (client, user) pair listed in `SEND_CLIENTS`.
 - Trivy scans container images for CRITICAL and HIGH vulnerabilities.
 
 ## Related

@@ -50,7 +50,7 @@ only their own (`api/controllers/job.js`).
   "status": "running",
   "projectId": "588511ffaaecd9001b8291b7",
   "requestedBy": "someone@example.com",
-  "createdAt": "2026-06-15T14:30:00.000Z",
+  "createdAt": "<ISO 8601 UTC timestamp>",
   "completedAt": null,
   "progress": null,
   "hasResult": false,
@@ -98,5 +98,4 @@ Finished records stay in the collection. No route deletes them.
 
 ## Related pages
 
-- [[Bulk Document Download|Bulk-Document-Download]] — a proposed second job type
 - [[API Architecture|API-Architecture]]

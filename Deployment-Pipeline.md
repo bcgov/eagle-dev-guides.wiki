@@ -105,79 +105,8 @@ flowchart LR
 
 ## DEMI re-push after a push-shape change
 
-`eagle-api` pushes every write to DEMI (Cosmos) through `api/helpers/demiPush.js`. If a release
-changes the shape of what that helper sends — a new resolved field, a renamed field, a new kind —
-documents already stored in DEMI keep the old shape until re-pushed. DEMI's AI Search data source
-reads the new field path, so old documents show as empty on the public site until they are
-re-pushed.
-
-A migration that changes a mirrored record needs a re-push too. Its `DEMI:` note rule is in
-eagle-api `migrations/README.md`; see [[Eagle push contract|Eagle-DEMI]].
-
-After deploying an eagle-api tag that changes `demiPush.js`, re-push the affected kinds on that
-environment. Kinds: `project`, `document`, `commentPeriod`, `comment`, `organization`,
-`projectNotification`.
-
-> **Warning: every push sends Eagle's `read`.** Each kind, not only projects, rebuilds the row's
-> access from Eagle's `read`, and a project push also re-cascades its documents. A narrowed or
-> taken-down project or document keeps its DEMI level through a push (`levelHeldAt`). Other kinds
-> do not. Every live run takes an `--ids-file`, and the script refuses a live project run without
-> one.
-
-`recentActivity` is not re-pushed on prod: DEMI's 7-day notify window (#448) is not deployed there,
-so a pushed Update emails subscribers for every published, unclaimed update. Skip this kind on
-prod. See eagle-api `migrations/README.md`.
-
-Run from the eagle-api pod of the environment. `LOG_LEVEL=info` is required in prod: prod pods run
-`LOG_LEVEL=error`, and the script prints nothing at that level.
-
-1. Build the id files, one per run below. `--ids-file` takes 24-character Mongo ids, separated by
-   newlines, spaces, or commas.
-   The project file holds only the projects that need the changed shape. From every file, projects
-   and children alike, remove:
-   - ids of kinds other than `project` and `document` with a `record.takedown` or `record.narrow`
-     row in the DEMI audit log;
-   - ids that are both a hidden notification in DEMI and a Track project id;
-   - documents and comments whose parent is a project notification: DEMI does not limit a
-     notification's children to what the notification allows.
-2. Dry run each command below with the same kinds and `--ids-file`, without `--live`. It prints the
-   count and sends nothing:
-   ```
-   LOG_LEVEL=info node scripts/demi-repush.js --kind project --concurrency 1 --ids-file /tmp/project-ids.txt
-   ```
-3. Projects, on their own and one at a time:
-   ```
-   LOG_LEVEL=info node scripts/demi-repush.js --kind project --concurrency 1 --ids-file /tmp/project-ids.txt --state /tmp/repush-project.json --live --rate 60
-   ```
-   The script only runs projects at `--concurrency 1`. A project push makes DEMI update every
-   document under it, which can take longer than eagle-api's 10 s limit per attempt. eagle-api then
-   retries, and the retry starts a second update of the same project while the first is still
-   running.
-4. Notifications, then documents:
-   ```
-   LOG_LEVEL=info node scripts/demi-repush.js --kinds projectNotification,document --ids-file /tmp/notification-document-ids.txt --state /tmp/repush-nd.json --live --rate 60
-   ```
-5. Comment periods, then comments:
-   ```
-   LOG_LEVEL=info node scripts/demi-repush.js --kinds commentPeriod,comment --ids-file /tmp/period-comment-ids.txt --state /tmp/repush-pc.json --live --rate 60
-   ```
-
-`--kinds` runs kinds in the order given and stops after a kind with failures, because the children of
-a failed parent would all be refused. With `--kinds`, `--state` becomes one file per kind
-(`/tmp/repush-nd.projectNotification.json`). A rerun with the same command resumes where it stopped.
-
-`--rate` caps HTTP calls per minute, retries included. The APIM subscription allows 300 calls a
-minute and the live pods share it without any pacing of their own. Prod live traffic has not been
-measured, so start low (`--rate 60`), watch for `429` responses (`push-dropped ... rejected 429`
-lines, or APIM metrics), and raise the rate only while none appear.
-
-A push that never lands logs a `push-dropped` line. The eagle-api `migrations/README.md` shows how to
-turn those lines into an `--ids-file` for a rerun; remove the step 1 ids from it first.
-
-The DEMI indexer picks up re-pushed rows on its 5 minute schedule; no manual reset needed.
-
-Verify: `GET https://<public host>/demi-projects/<id>` returns resolved objects, not bare id
-strings, and DEMI `GET /health/search-data` returns `200`.
+After an eagle-api tag changes `api/helpers/demiPush.js`, re-push the affected kinds on that
+environment. Steps: [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Backfill#re-push-after-a-push-shape-change]].
 
 ## Azure-hosted deploys
 
@@ -262,9 +191,7 @@ gh workflow run deploy-azure-prod.yaml -R bcgov/eagle-admin -f version=v2.5.31
 
 Roll back test or prod: [[Rollback Procedures|Rollback-Procedures]].
 
-The OpenShift deploy workflows (`deploy-to-dev.yaml`, `deploy-to-test.yaml`,
-`deploy-to-prod.yaml`), `helm/eagle-admin/` and the `Dockerfile` are retired and removed from
-`eagle-admin`. The repo deploys only through `release.yaml` and the two Azure workflows.
+`eagle-admin` deploys only through `release.yaml` and the two Azure workflows.
 
 ## Environment URLs
 
@@ -276,11 +203,10 @@ The OpenShift deploy workflows (`deploy-to-dev.yaml`, `deploy-to-test.yaml`,
 
 ## Troubleshooting
 
-- **Trivy fails**: patch the base image or dependency, add `apk upgrade --no-cache` in the
-  Dockerfile, or add a justified entry to `.trivyignore`.
+- **Trivy fails**: see [[Troubleshooting]]. To accept a finding, add a justified entry to
+  `.trivyignore`.
 - **Deployment not found**: `helm upgrade --install` recreates it. Secrets must exist in the
   namespace first ([[Helm Charts|Helm-Charts]]).
-- **Version tag already exists**: rollback mode, expected.
 - **Smoke test HTTP code `000`**: runner cannot validate the cluster's private CA. Workflows use
   `curl -k` and `NODE_TLS_REJECT_UNAUTHORIZED=0` for this reason.
 

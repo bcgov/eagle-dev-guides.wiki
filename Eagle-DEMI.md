@@ -43,10 +43,8 @@ for the flow and the DEMI wiki page `Sync-Architecture` and `ADR-014-Sync-Out` f
 
 ## Environments
 
-| Environment | Resource group | API | Search service |
-|-------------|---------------|-----|----------------|
-| Test | `c4b0a8-test-rg` | `demi-api-test.azurewebsites.net` | `demi-search-test` |
-| Prod | `rg-demi-prod` | `demi-api-prod.azurewebsites.net` | `demi-search-prod` |
+Resource groups, hostnames and search services per environment are in
+[Azure Environments](https://github.com/digitalspace/eagle-demi/wiki/Azure-Environments).
 
 eagle-public reaches demi-api through Front Door at `/demi-search/search`, which keeps the browser
 same-origin. `SEARCH_API_PATH` in the eagle-api `Config` document selects it: `/demi-search` in both
@@ -98,48 +96,22 @@ is distinguishable from a logged-out visitor.
 
 ## Authentication
 
-Two credential types reach the same identity shape.
+`demi-api` takes a registry API key in `X-Api-Key` or a Keycloak bearer token in
+`Authorization: Bearer <token>`. Which to request, which roles, and how keys are issued through
+`/admin/api-keys`: [Connecting an Application to DEMI](https://github.com/digitalspace/eagle-demi/wiki/Connecting-an-Application-to-DEMI).
 
-**Registry API key**, sent as `X-Api-Key`. Used for service-to-service calls, including the
-eagle-api push. Keys are issued through `/admin/api-keys`, carry their own role set and an optional
-project scope, and the plaintext is returned once at creation.
-
-**Keycloak bearer token**, sent as `Authorization: Bearer <token>`. Used by the DEMI frontend and by
-staff users. Signatures are validated against the realm JWKS at `SSO_JWKSURI`. Setting
-`KEYCLOAK_ENABLED=false` skips signature validation and is for local work only.
-
-Roles:
-
-| Set | Roles | Grants |
-|-----|-------|--------|
-| Privileged read | `sysadmin`, `demi-admin`, `demi-service-read`, `demi-service-write` | Bypasses publication gating; reaches privileged reads |
-| Write | `sysadmin`, `staff`, `demi-admin`, `demi-service-write` | Mutations |
-| Admin | `sysadmin`, `staff`, `demi-admin` | `/admin/*` routes |
-
-`staff` is not a privileged read role. A `staff` caller sees rows through the `read[]` ladder below
-and reads fields at level 2.
-
-A missing or invalid credential returns `401`. A valid credential without the required role returns
-`403`.
+Bearer signatures are validated against the realm JWKS at `SSO_JWKSURI`. `KEYCLOAK_ENABLED=false`
+skips the check and is for local work only. A missing or invalid credential returns `401`. A valid
+credential without the required role returns `403`.
 
 ## Visibility
 
-A document is public only if the document and its parent project are both public — a double gate.
-Chunk visibility is derived from the parent document at query time and project names are resolved
-live, so a rename or a stale chunk ACL cascades nothing. When a project's publication state changes,
-DEMI re-derives the denormalised document `read[]`.
-
-Row access uses the ladder tokens in `read[]` plus the privileged read roles above:
-
-| Level | Token | Reader |
-|-------|-------|--------|
-| 1 | `team` | Project team |
-| 2 | `staff` | All EAO staff |
-| 3 | `idir` | Any IDIR user |
-| 4 | `public` | Anyone |
-
-Levels 2 to 4 nest: a level 3 row carries `staff` and `idir`. A row with no ladder token opens to
-privileged callers and to the roles it names.
+A document is public only if the document and its parent project are both public (the double gate).
+DEMI wiki pages: [Architecture](https://github.com/digitalspace/eagle-demi/wiki/Architecture) for the
+gate and chunk gating, [Sync-Architecture](https://github.com/digitalspace/eagle-demi/wiki/Sync-Architecture)
+for the cascade when a project's publication state changes, and
+[Attribute-Level-Access](https://github.com/digitalspace/eagle-demi/wiki/Attribute-Level-Access)
+for the `read[]` ladder and field levels.
 
 An Eagle record keeps Eagle's own `read[]`, capped under its parent by `capRead`. The readers of the
 stored `read[]` are always a subset of the readers of the parent's cap.
@@ -251,7 +223,7 @@ DEMI refuses a document, comment period, comment, group or inspection whose pare
 | `PARENT_NOT_FOUND` | The parent id is well formed; DEMI has no such row |
 | `PARENT_REF_INVALID` | The parent reference is missing or malformed |
 
-Both fail the push, as does a `404` without a code. The [[Eagle DEMI Push Sweep|sweep]] retries every flagged row until it lands.
+Both fail the push, as does a `404` without a code. The [[sweep|Eagle-DEMI-Push-Sweep]] retries every flagged row until it lands.
 
 ### Lists
 

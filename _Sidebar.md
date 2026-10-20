@@ -57,12 +57,14 @@
 * [eagle-search](https://github.com/digitalspace/eagle-search)
 * [eagle-demi](https://github.com/digitalspace/eagle-demi)
 * [eagle-edge](https://github.com/digitalspace/eagle-edge)
+* [eagle-notify](https://github.com/digitalspace/eagle-notify)
 * [eagle-analytics](https://github.com/digitalspace/eagle-analytics)
+* [eagle-helper-pods](https://github.com/bcgov/eagle-helper-pods)
 * [eao-nginx](https://github.com/bcgov/eao-nginx)
 
 ---
 
 **Environments**
 * [Dev](https://eagle-dev.apps.silver.devops.gov.bc.ca)
-* [Test](https://eagle-test.apps.silver.devops.gov.bc.ca)
+* [Test](https://test.projects.eao.gov.bc.ca)
 * [Prod](https://projects.eao.gov.bc.ca)

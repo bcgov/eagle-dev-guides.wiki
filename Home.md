@@ -4,7 +4,15 @@ Central documentation for the Eagle (EPIC) repositories. Eagle is the Environmen
 
 ## Architecture
 
-See [[Architecture Overview|Architecture-Overview]] for the components, the request flow and the diagram. Repository and environment links are in the sidebar.
+See [[Architecture Overview|Architecture-Overview]] for the components, the request flow and the diagram. Repository links are in the sidebar.
+
+## Environments
+
+| Environment | Public | Admin |
+|-------------|--------|-------|
+| Dev | [eagle-dev.apps.silver.devops.gov.bc.ca](https://eagle-dev.apps.silver.devops.gov.bc.ca) | - |
+| Test | [test.projects.eao.gov.bc.ca](https://test.projects.eao.gov.bc.ca) | [/admin/](https://test.projects.eao.gov.bc.ca/admin/) |
+| Prod | [projects.eao.gov.bc.ca](https://projects.eao.gov.bc.ca) | [/admin/](https://projects.eao.gov.bc.ca/admin/) |
 
 ## Documentation
 

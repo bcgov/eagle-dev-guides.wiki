@@ -5,10 +5,10 @@ How EPIC sends project update emails. The service is
 by email and manage their subscriptions from links in those emails. Staff sign in with IDIR through
 Keycloak to manage email templates and campaigns.
 
-Local setup, publishing steps and the status of each feature are in the repo:
-[README](https://github.com/digitalspace/eagle-notify/blob/main/README.md) and
-[docs/STATUS.md](https://github.com/digitalspace/eagle-notify/blob/main/docs/STATUS.md). This page
-covers how the service fits into EPIC.
+Local setup and publishing steps are in the repo
+[README](https://github.com/digitalspace/eagle-notify/blob/main/README.md). Open work is in the repo
+[TODO.md](https://github.com/digitalspace/eagle-notify/blob/main/TODO.md). This page covers how the
+service fits into EPIC.
 
 ## Flow
 
@@ -131,7 +131,8 @@ compile and a contrast check (`pr.yaml`).
 
 | Question | Look at |
 |----------|---------|
-| What is built, what is blocked | `docs/STATUS.md` |
+| Local setup, publishing, operations notes | `README.md` |
+| Open work | `TODO.md` |
 | Why Functions and Cosmos, and why not listmonk | `docs/adr/0001-runtime-and-datastore.md` |
 | Subscriber routes | `api/functions/subscriptions.js` |
 | Staff routes | `api/functions/staff.js` |

@@ -295,7 +295,7 @@ pushes are dark. `NOTIFY_API_KEY` comes from Key Vault secret `notify-api-key`, 
 OpenShift secret `demi-app-secrets` by `scripts/deploy-infra.sh`.
 
 eagle-notify turns the event into a paced campaign after a 10-minute recall window. See the
-eagle-notify repo `docs/STATUS.md` for that side.
+[[Eagle Notify|Eagle-Notify]] page for that side.
 
 ## Related
 

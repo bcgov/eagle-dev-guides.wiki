@@ -64,10 +64,8 @@ flowchart TB
     APIM --> Analytics["analytics-api-fc-&lt;env&gt;"]
 ```
 
-eagle-notify, the email subscription service, is described in [[Eagle Notify|Eagle-Notify]]. ENGAGE
-sends its transactional email through it with `POST /api/messages`.
-
-## Components
+[[Eagle Notify|Eagle-Notify]], the email subscription service, also sends ENGAGE's transactional
+email through `POST /api/messages`.
 
 ### Front Door
 
@@ -93,22 +91,26 @@ Front Door test beta site. Dev has no admin app.
 
 ### eagle-public
 
-Public interface for viewing environmental assessments: project search,
-and document viewing. The prod line is Angular 21 on Node.js 24, the next line is React. It has two release lines, see [[Eagle Public Release Lines|Eagle-Public-Release-Lines]].
+Public interface for viewing environmental assessments: project search and document viewing. The
+prod line is Angular 21 on Node.js 24 and the next line is React; see
+[[Eagle Public Release Lines|Eagle-Public-Release-Lines]].
 
 The Angular prod line (`develop`, tags v2.7.x) fetches runtime configuration from
 `/demi-search/config` when the deploy build has set `configEndpoint = true`. Every read goes to DEMI
 through `SEARCH_API_PATH` (`/demi-search` when empty); there is no eagle-api fallback. See
 [[Eagle Search|Eagle-Search]].
 
-The React line (`react`) reads DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when empty):
-`/projects`, `/documents`, `/updates`, `/notifications`, `/comment-periods`, `/comments`,
-`/lists`, `/organizations` and `/counts`. The React line also calls `/demi-search` for:
-runtime configuration at boot (`/demi-search/config`),
-recent uploads (`/documents/recent-uploads`), document downloads and the test-site gate (`/gate`).
-The home feed calls `GET /demi/api/updates/feed?limit=5&type=News`. It returns updates, project decisions and notification decisions. Each row has a `kind` (`updates`, `projects` or `notifications`) and a `feedDate`. The Angular line loads its home feed with `/search?dataset=RecentActivity&top=true`.
-Document links point at `/documents/<id>/download?redirect=1`. The download button and the bulk
-download panel post `/bulk-downloads`; the button falls back to the link URL.
+The Angular line loads its home feed with `/search?dataset=RecentActivity&top=true`.
+
+The React line (`react`) calls these DEMI routes:
+
+| Use | Route |
+|---|---|
+| Native reads, under `DEMI_API_PATH` (`/demi/api` when empty) | `/projects`, `/documents`, `/updates`, `/notifications`, `/comment-periods`, `/comments`, `/lists`, `/organizations`, `/counts` |
+| Search service, under `/demi-search` | `/demi-search/config` (runtime configuration at boot), `/documents/recent-uploads`, downloads, `/gate` (test-site gate) |
+| Home feed | `GET /demi/api/updates/feed?limit=5&type=News`; each row has a `kind` (`updates`, `projects` or `notifications`) and a `feedDate` |
+| Document links | `/documents/<id>/download?redirect=1` |
+| Bulk download | `/bulk-downloads`, posted by the download button and the bulk download panel; the button falls back to the link URL |
 
 In test and prod the bundle is served from Azure Storage behind Front Door. See
 [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
@@ -119,13 +121,16 @@ Angular 22 on Node.js 24. Staff portal for projects, documents and users. Fetche
 configuration from `/api/config`. Comment periods that ENGAGE owns are read-only here.
 
 Every list and detail read goes to DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when
-empty), through `DemiApiService`. Writes go to eagle-api, which pushes them to DEMI. The eagle-api reads that
-remain are `/api/config`, the project load for the edit form, the full-project resolver on the project
-detail and archived detail pages (`search?dataset=Project&...&projectLegislation=all`) and document fetch (`/api/document/<id>/fetch/<name>`, used to
-open documents and by the update image picker).
+empty), through `DemiApiService`. Writes go to eagle-api, which pushes them to DEMI. The remaining eagle-api reads are:
 
-Test and prod serve it from an Azure storage static website behind
-Front Door. Dev has no admin app; the OpenShift hosting is retired. See [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
+- `/api/config`
+- the project load for the edit form
+- the full-project resolver on the project detail and archived detail pages
+  (`search?dataset=Project&...&projectLegislation=all`)
+- document fetch (`/api/document/<id>/fetch/<name>`), which opens documents and feeds the update image picker
+
+Test and prod serve it from an Azure storage static website behind Front Door. Dev has no admin
+app. See [[Azure Hosting Cutover|Azure-Hosting-Cutover]].
 
 ### eagle-api
 
@@ -145,10 +150,11 @@ Two CronJobs reuse the eagle-api image and connect straight to MongoDB to refres
 views: `eagle-cron-hot` every 30 minutes and `eagle-cron-cold` at 02:00.
 
 On every project, document and update write, eagle-api pushes the raw record to DEMI with
-`PUT /api/eagle/{projects,documents,updates}/{eagleId}` and an `X-Api-Key` header. The write
-waits for the push: two attempts, 10-second timeout. A failed push still answers `200`, with
-`mirrored: false`, and a sweep retries it (see `Eagle-DEMI`, Write response). The push is disabled
-unless both `DEMI_API_BASE` and `DEMI_APIM_KEY` are set, which is the case in test only.
+`PUT /api/eagle/{projects,documents,updates}/{eagleId}` and an `X-Api-Key` header. A failed push
+still answers `200`, with `mirrored: false`, and a sweep retries it. Attempts, timeout and the
+off switch are in [[Eagle DEMI|Eagle-DEMI]] (Write response).
+
+Test has the push on; dev sets no `DEMI_API_BASE` (measured 2026-10-20).
 
 ### DEMI
 
@@ -252,5 +258,5 @@ Image tags and promotion are covered in [[Deployment Pipeline|Deployment-Pipelin
 - [[Helm Charts|Helm-Charts]]
 - [[API Architecture|API-Architecture]]
 - [[Eagle Search|Eagle-Search]]
-- [[Document Content Search|Document-Content-Search]]
+- [[Document content search|Eagle-Search#document-content-search]]
 - [[Local Development|Local-Development]]

@@ -1,8 +1,8 @@
 # Eagle Search Archive
 
 `digitalspace/eagle-search` is archived and read-only. This page keeps the facts that lived only
-in that repository. How search runs is on [[Eagle Search|Eagle-Search]]; test search and extraction
-are on [[Eagle DEMI|Eagle-DEMI]].
+in that repository. [[Eagle Search|Eagle-Search]] covers how search runs; [[Eagle DEMI|Eagle-DEMI]]
+covers test search and extraction.
 
 ## Estate
 
@@ -12,21 +12,20 @@ private endpoint `pe-eagle-search-prod`, `eagle-search-api-prod`, `eagle-search-
 `eagle-search-logs-prod`, and its smart-detector alert rule and action group. Also deleted: the
 `eagle-chunks`, `eagle-documents` and `eagle-projects` indexes on `demi-search-prod`
 (`rg-demi-prod`), and, in `6cdc9e-prod`, `deploy/eagle-search-sync` and
-`cronjob/eagle-search-reindex`. rproxy, which carried the `/eagle-search/` location, is retired (2026-09).
+`cronjob/eagle-search-reindex`. rproxy, which carried the `/eagle-search/` location, is retired.
 
 Two resources remain in `rg-eagle-search-prod`, both reused by DEMI: `plan-eagle-search-prod`, the
-App Service plan that now hosts `demi-api-prod`, and `eagle-search-identity-prod`, the identity
-`demi-search-prod` runs its indexers as (holds Cosmos Data Reader and Cosmos DB Account Reader on
+App Service plan that hosts `demi-api-prod`, and `eagle-search-identity-prod`, the identity
+`demi-search-prod` runs its indexers as (Cosmos Data Reader and Cosmos DB Account Reader on
 `demi-cosmos-prod`).
 
-**Gone (test).** `eagle-search-api-test`, the `eagle-search-test` AI Search service,
+In test, deleted: `eagle-search-api-test`, the `eagle-search-test` AI Search service,
 `pe-eagle-search-test`, the extractor Function App and its queue, and the sync worker release in
-`6cdc9e-test`. Left in `c4b0a8-test-rg`: `eagle-search-identity-test`, `eagle-search-logs-test`,
-`eagle-search-insights-test`.
+`6cdc9e-test`. `c4b0a8-test-rg` still holds `eagle-search-identity-test`, `eagle-search-logs-test`
+and `eagle-search-insights-test`.
 
-There is no rollback to eagle-search: the index, the service and the sync workers that kept it
-current are all deleted. A revival means unarchiving the repo and rebuilding the estate from
-scratch.
+There is no rollback to eagle-search, because the index, the service and the sync workers are all
+deleted. A revival means unarchiving the repo and rebuilding the estate from scratch.
 
 ## Index schema decisions
 
@@ -73,8 +72,8 @@ link returns `index.html` with a 404 status. Poll; purge fixes neither.
 owned by another identity fails first on the missing index, not on auth. A 404 for
 `The index 'eagle-projects' for service '…' was not found.` means auth worked.
 
-**Private DNS for a freshly created private endpoint arrives by policy, minutes after the deployment returns.**
-Until then the endpoint exists and its name does not resolve. Check with
+**Private DNS for a private endpoint arrives by policy, minutes after the deployment returns.**
+Until then the name does not resolve. Check with
 `az network private-endpoint dns-zone-group list -g <rg> --endpoint-name <pe>`.
 
 **Two counts that are not drift.** The raw index total (`/admin/index-stats`) includes non-public
@@ -83,14 +82,13 @@ number is.
 
 ## Where things went
 
-- Search itself: DEMI (`eagle-demi`). Production search is served by `demi-api-prod`
-  (`SEARCH_API_PATH: /demi-search`). eagle-public has no eagle-api fallback. DEMI derives
-  chunk visibility from the parent document at query time, so `resync.js`, `stamp.js` and
-  `awaitParents` were not ported.
+- Search itself: DEMI (`eagle-demi`), served in prod by `demi-api-prod` (`SEARCH_API_PATH:
+  /demi-search`). DEMI derives chunk visibility from the parent document at query time, so
+  `resync.js`, `stamp.js` and `awaitParents` were not ported.
 - The ACL gate: `eagle-demi/src/scripts/probe-acl.js`, replacing `scripts/check-acl.js`. The
   browser gate (`scripts/check-frontend.py`) has no successor script: check the deployed app in a
   real browser and watch where the search calls go, because curl cannot answer that question.
 - Shared Front Door, UAMI and observability Bicep: `digitalspace/eagle-edge`, including
   `scripts/deploy-infra.sh`, which reads `INGEST_KEY` back instead of blanking it.
-- Extraction: DEMI. The in-repo extractor (`POST /ingest/markdown`, `extract.py`) was never
-  finished. The `eagle-chunks` corpus came out of DEMI's Cosmos.
+- Extraction: DEMI. The in-repo extractor (`POST /ingest/markdown`, `extract.py`) is unfinished.
+  The `eagle-chunks` corpus came out of DEMI's Cosmos.

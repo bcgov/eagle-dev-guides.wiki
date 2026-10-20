@@ -4,7 +4,7 @@ DataBC pulls a CSV of published EPIC projects into the [B.C. Geographic Warehous
 
 ## Direction
 
-BCGW calls EPIC. EPIC does not push, and runs no scheduled job for this export. The schedule lives on the DataBC side and is not visible from EPIC, so a broken export shows up as a stale provincial layer rather than as a failure in any EPIC log.
+BCGW calls EPIC. EPIC does not push and runs no scheduled job for this export. The schedule lives on the DataBC side, so a broken export shows up as a stale provincial layer, not as a failure in any EPIC log.
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ flowchart LR
 | Authentication | None. The route is public. |
 | Response | `text/csv`, `Content-Disposition: attachment; filename=export_bcgw.csv` |
 | Rate limit | 200 requests per 60 seconds, shared with the rest of `/api` |
-| Size | 358 rows, 208,860 bytes (measured 2026-08-27) |
+| Size | 360 rows, 210,425 bytes (measured 2026-10-20) |
 
 `type` is required. Any value other than `bcgw` returns `400`.
 
@@ -55,7 +55,7 @@ Column names are the contract with DataBC. Renaming or reordering one breaks the
 
 The export reads the MongoDB collection `read_only__reports__project_info`, filtered to `published: true`. It never queries the `Project` collection directly, so the CSV is only as fresh as that materialized view.
 
-The view is a hot view, rebuilt by the OpenShift CronJob `eagle-cron-hot` on `*/30 * * * *`. Worst-case staleness is therefore about 30 minutes behind MongoDB, plus whatever interval DataBC polls on.
+The view is a hot view, rebuilt by the OpenShift CronJob `eagle-cron-hot` on `*/30 * * * *`. The CSV lags MongoDB by up to about 30 minutes, plus DataBC's polling interval.
 
 | Piece | Where |
 |---|---|
@@ -66,7 +66,7 @@ The view is a hot view, rebuilt by the OpenShift CronJob `eagle-cron-hot` on `*/
 | View schedule | `eagle-api/helm/eagle-api/values.yaml`, `cronJobs.jobs[eagle-cron-hot]` |
 | Smoke test | `eagle-api/test/smoke/public-other.test.js` |
 
-Each request rebuilds the CSV: it queries the view, writes `/tmp/export-bcgw-<timestamp>.csv`, sends the file and deletes it. Nothing is cached on disk between calls.
+Each request rebuilds the CSV from the view, writes `/tmp/export-bcgw-<timestamp>.csv`, sends the file and deletes it.
 
 ## Monitoring
 
@@ -74,7 +74,9 @@ An Application Insights availability test, `eagle-bcgw-availability-prod`, probe
 
 Alerting is armed only when `AVAILABILITY_ALERT_EMAIL` is set on the eagle-edge `prod` GitHub environment. With it empty the test records results and notifies nobody.
 
-No availability test sees stale data. If `eagle-cron-hot` stops, the export keeps returning 200 with the last built rows and every probe passes. The DEMI admin panel's Uptime screen shows the age of the source view for this reason: it reads `GET /api/materialized-views/status` and reports the export as Current, Stale or Build failed. Check `eagle-cron-hot` in `6cdc9e-prod`, or the `mat_view_hot` document in the `_system_locks` collection, when the data looks old.
+No availability test sees stale data. If `eagle-cron-hot` stops, the export keeps returning 200 with the last built rows and every probe passes. The DEMI admin panel's Uptime screen shows the age of the source view for this reason: it reads `GET /api/materialized-views/status` and reports the export as Current, Stale or Build failed.
+
+When the data looks old, check `eagle-cron-hot` in `6cdc9e-prod` or the `mat_view_hot` document in the `_system_locks` collection.
 
 ## Related
 

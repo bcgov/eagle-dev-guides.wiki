@@ -24,23 +24,11 @@ On test and prod, Azure Front Door is the edge for `projects.eao.gov.bc.ca`. It 
 DEMI and analytics paths to `demi-apim-<env>`. Routes, origins and rewrites are in
 [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
-```mermaid
-graph LR
-    Browser --> AFD["Azure Front Door"]
-    AFD -->|"/api, /eguide"| API["eagle-api:3000"]
-    AFD -->|"/admin"| Admin["eagle-admin (Storage static site)"]
-    AFD -->|"/"| Public["eagle-public (Storage static site)"]
-    AFD -->|"/analytics, /demi-*"| APIM["demi-apim-&lt;env&gt;"]
-    API --> Mongo[(MongoDB)]
-
-    style AFD fill:#e1f5ff
-    style API fill:#fff4e6
-    style Mongo fill:#e8f5e9
-```
-
 Dev has no Front Door of its own and no admin app. On `eagle-dev.apps.silver.devops.gov.bc.ca`,
-Route `eagle-api` sends `/api` to `eagle-api:3000-tcp`. Route `eagle-public` sends `/` to rproxy,
-which proxies to the Front Door test beta site.
+Route `eagle-api` sends `/api` to `eagle-api:3000-tcp`. Route `eagle-api-direct` (host
+`eagle-api-6cdc9e-dev.apps.silver.devops.gov.bc.ca`, no path) also targets `eagle-api:3000-tcp`.
+
+Route `eagle-public` sends `/` to rproxy, which proxies to the Front Door test beta site.
 
 When debugging:
 
@@ -70,18 +58,11 @@ either layer.
 
 ## Read path and write path
 
-Reads go to DEMI. Writes go to eagle-api, which pushes each change to DEMI.
+Reads go to DEMI; writes go to eagle-api, which pushes each change to DEMI. The DEMI routes each
+frontend reads, and the few reads that stay on eagle-api, are in
+[[Architecture Overview|Architecture-Overview]]. The Angular line is in [[Eagle Search|Eagle-Search]].
 
-| Caller | Reads | Writes |
-|---|---|---|
-| eagle-admin | DEMI native routes under `DEMI_API_PATH` (`/demi/api`); eagle-api for `/api/config`, the edit-form project load, the full-project resolver on the project detail and archived detail pages, and document fetch | eagle-api |
-| eagle-public, React line | DEMI native routes under `DEMI_API_PATH`; `/demi-search` for config at boot, recent uploads, single and bulk document downloads, and the test-site gate | eagle-api |
-| eagle-public, Angular prod line | DEMI through `SEARCH_API_PATH` (`/demi-search` when empty) | eagle-api |
-
-eagle-api's own `/api/search` and `/api/public/search` MongoDB queries stay for other callers. See
-[[Eagle Search|Eagle-Search]] for the Angular line and [[Architecture Overview|Architecture-Overview]]
-for the native routes.
-
+eagle-api's own `/api/search` and `/api/public/search` MongoDB queries stay for other callers.
 
 ### Anonymous reads on protected routes
 

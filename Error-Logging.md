@@ -1,6 +1,6 @@
 # Error Logging
 
-How-to guide. Read errors from an EPIC product, or connect a new one to Application Insights.
+How-to guide. Read errors from an EPIC product, or connect a product to Application Insights.
 
 ## Where errors go
 
@@ -9,27 +9,23 @@ Every product reports to one Application Insights component per environment:
 - `eagle-insights-test` — resource group `c4b0a8-test-rg`, subscription `c4b0a8-test`
 - `eagle-insights-prod` — resource group `rg-eagle-public-prod`, subscription `c4b0a8-prod`
 
-Both are backed by a Log Analytics workspace, region `canadacentral`, 30-day retention, daily
-ingestion cap 0.15 GB (test) / 0.25 GB (prod). The workspace is `eagle-logs-test` in test and
-`eagle-logs-prod` in prod, both defined in the eagle-edge repo, `azure/modules/observability.bicep`.
+Both are backed by a Log Analytics workspace (`eagle-logs-test`, `eagle-logs-prod`; region
+`canadacentral`, 30-day retention, daily ingestion cap 0.15 GB test / 0.25 GB prod), defined in
+eagle-edge `azure/modules/observability.bicep`.
 
-`eagle-public`, `eagle-admin`, `eagle-demi-frontend` and `eagle-demi-admin` all report here, on both
-environments. `eagle-api` reports here too, on test and prod, via OpenTelemetry (secret
-`eagle-api-appinsights`); it is not connected on dev. Products are told apart by the `AppRoleName`
-column.
+`eagle-public`, `eagle-admin`, `eagle-demi-frontend` and `eagle-demi-admin` report here on both
+environments. `eagle-api` reports here on test and prod via OpenTelemetry (secret
+`eagle-api-appinsights`), not on dev. The `AppRoleName` column tells products apart.
 
-`eagle-demi` (the API) and `eagle-notify` report to their own components, `demi-insights-<env>` and
-`notify-insights-<env>`, not this one.
+`eagle-demi` (the API) and `eagle-notify` report to `demi-insights-<env>` and `notify-insights-<env>`.
 
 ## Read errors for a product
 
-1. Open the environment's Log Analytics workspace (`eagle-logs-test` or `eagle-logs-prod`,
-   see above) in the Azure portal, or run queries with:
+1. Open the environment's Log Analytics workspace in the Azure portal, or run queries with:
    ```bash
    az monitor log-analytics query -w <workspace customer id> --analytics-query "<kql>"
    ```
-2. Filter every query by `AppRoleName` to isolate one product (`eagle-public`, `eagle-admin`,
-   `eagle-demi-frontend`, `eagle-demi-admin`).
+2. Filter every query by `AppRoleName` to isolate one product.
 
 ### Errors in the last 24 hours, by product
 
@@ -77,34 +73,31 @@ AppExceptions
 
 ## What the browser sends
 
-`eagle-public`, `eagle-admin`, `eagle-demi-frontend` and `eagle-demi-admin` send: uncaught
-exceptions, unhandled promise rejections, failed fetch/XHR requests (URL and status code), and
-render crashes. Query strings are stripped before send. Successful requests and route page views
-are not sent.
+The four frontends send uncaught exceptions, unhandled promise rejections, failed fetch/XHR requests
+(URL and status code) and render crashes. Query strings are stripped before send. Successful
+requests and route page views are not sent.
 
 ## Connect a Node service or Azure Function
 
-1. Read the connection string (it is not a secret):
+1. Read the connection string (not a secret):
    ```bash
    az monitor app-insights component show -g <rg> -a eagle-insights-<env> --query connectionString -o tsv
    ```
 2. Set two app settings on the service: `APPLICATIONINSIGHTS_CONNECTION_STRING` and
    `OTEL_SERVICE_NAME=<product>`.
 3. In the Node code, call `@azure/monitor-opentelemetry`'s `useAzureMonitor` before any other
-   `require`. See `eagle-demi`'s `api/index.js` for the pattern.
+   `require` (pattern: `eagle-demi` `api/index.js`).
 
 ## Connect eagle-public or eagle-admin
 
-The connection string lives in eagle-api's `Config` document, not in an app setting, and eagle-api
-reads it at startup.
+The connection string lives in eagle-api's `Config` document, read at startup, not in an app setting.
 
 1. Read the connection string as above.
 2. Shell into the environment's MongoDB pod:
    ```bash
    oc -n 6cdc9e-<env> rsh deploy/eagle-api-mongodb
    ```
-3. Connect with `mongosh`, using the `MONGODB_USER` / `MONGODB_PASSWORD` values from secret
-   `eagle-api-mongodb`:
+3. Connect with `mongosh`, using `MONGODB_USER` / `MONGODB_PASSWORD` from secret `eagle-api-mongodb`:
    ```bash
    mongosh -u <MONGODB_USER> -p <MONGODB_PASSWORD> --authenticationDatabase admin epic
    ```
@@ -124,8 +117,8 @@ reads it at startup.
    curl -s https://<env host>/api/config | jq .APPINSIGHTS_CONNECTION_STRING
    ```
 
-An empty string turns browser telemetry off. See [[Configuration Management|Configuration-Management]]
-for how `/api/config` serves this key.
+An empty string turns browser telemetry off. [[Configuration Management|Configuration-Management]]
+covers how `/api/config` serves this key.
 
 ## Connect the DEMI frontend or DEMI admin
 
@@ -133,5 +126,5 @@ Set `APPINSIGHTS_CONNECTION_STRING` in the app's `env.js`.
 
 ## Cost
 
-Ingestion costs 3.83 CAD/GB in `canadacentral` (measured 2026-09-02). The workspace daily cap
-stops ingestion for the rest of the UTC day once reached.
+Ingestion costs 3.83 CAD/GB in `canadacentral` (measured 2026-09-02). Reaching the workspace daily
+cap stops ingestion for the rest of the UTC day.

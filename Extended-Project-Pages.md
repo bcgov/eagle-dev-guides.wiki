@@ -1,32 +1,29 @@
 # Extended Project Pages
 
-An extended project page is a project page whose masthead, summary panel, tab strip and tab
-content come from a content file in eagle-public instead of only from the project record. It
-applies to the `react` line of eagle-public. Pacific Link is the one project that has one. Every
-other project keeps the standard page.
+An extended project page takes its masthead, summary panel, tab strip and tab content from a content
+file in eagle-public, not only from the project record. It applies to the `react` line of
+eagle-public. Pacific Link has the one content file.
 
 ## When a project gets one
 
 A project gets an extended page when the runtime config key `EXTENDED_PROJECT_PAGES` maps its id to
-a content key. The key is empty by default, so no project has one. For the key's shape and limits,
-and for the steps that switch a page off, see
-[[Configuration Management|Configuration-Management]].
+a content key. The key is empty by default. For its shape and limits, and for the steps that switch
+a page off, see [[Configuration Management|Configuration-Management]].
 
 A content key that has no entry in `EXTENDED_CONTENT` leaves the project on the standard page.
 
 ## Where content lives
 
-Content is a TypeScript file in eagle-public, edited by a developer:
-`src/app/pages/project/extended/content/<key>.ts`. The file exports one `ExtendedPage` object
-(`types.ts`). The object is plain data: no functions, dates or class instances. Each file is
-registered under its content key in `EXTENDED_CONTENT` in `extended-page.ts`.
+Content is a TypeScript file in eagle-public: `src/app/pages/project/extended/content/<key>.ts`.
+The file exports one `ExtendedPage` object (`types.ts`) of plain data. `extended-page.ts` registers
+each file under its content key in `EXTENDED_CONTENT`.
 
 The project record still supplies the id, the centroid, the documents and a fallback description.
 The Act a project falls under comes from the record, see [[Project Data Models|Project-Data-Models]].
 
 ## Page-level parts
 
-Every part is optional. A part that is absent is not drawn, and the standard piece stays.
+Every part is optional. An absent part is not drawn, and the standard piece stays.
 
 | Part | What it does | Falls back to |
 |------|--------------|---------------|
@@ -48,9 +45,6 @@ Every part is optional. A part that is absent is not drawn, and the standard pie
 
 `currentStep` is an index into `timeline.steps`. A value equal to the number of steps marks every
 step complete.
-
-A project under an Act whose `stages` is `none` has no assessment rail. See
-[[Project Data Models|Project-Data-Models]].
 
 ## Tabs
 
@@ -110,16 +104,13 @@ a card). `RichText` is a string or an array of strings and `{ text, href }` link
 - The page holds anything a JSON round trip would change: `undefined`, a function, a date, a class
   instance or a number that is not finite.
 - `version` is not `1`.
-- `panel.timeline` is set and there is no `timeline`, or `panel.map` is set and there is no `map`.
-- A `routeMap` block is used and the page has no `map`.
+- `panel.timeline` is set without `timeline`, `panel.map` without `map`, or a `routeMap` block is used without `map`.
 - `map.geojsonUrl` is not a path on this site.
 - A map line id is repeated, or the map has more than two lines.
 - `timeline.currentStep` is not an integer from 0 to the number of steps.
-- `tabs` has no `overview` entry, or lists a segment twice.
+- `tabs` breaks a rule in [Tabs](#tabs), or lists a segment twice.
 - A custom segment does not match `^[a-z][a-z0-9-]{0,30}$`, or is already a project route:
   `application`, `certificates`, `amendments`, `project-details`, `commenting` or `cp`.
-- A custom tab has no `main` blocks.
-- A standard tab other than `overview` carries blocks without `replace`.
 - `count: 'updates'` is set and the page has no `updates`.
 - A block id is repeated within a tab.
 - A `band` or `updates` block names a tab that is not in the strip.
@@ -142,17 +133,16 @@ validation.
 ## Give a project an extended page
 
 1. Create `src/app/pages/project/extended/content/<key>.ts`. Export an `ExtendedPage` with
-   `version: 1`. The key uses lower-case letters, digits and `-`.
+   `version: 1`.
 2. Import it in `extended-page.ts` and add `'<key>': <export>` to `EXTENDED_CONTENT`.
-3. Run the tests. The validation spec covers every registered file.
+3. Run the tests.
 4. Add the project id to `EXTENDED_PROJECT_PAGES` for the environment, as described in
    [[Configuration Management|Configuration-Management]].
 
 ### Example
 
-This page leaves the masthead, panel and timeline standard. It adds one block to the standard
-Overview, adds one tab, and leaves Decisions and Compliance out of the strip. It follows
-`fixtures/ordinary-page.ts`.
+This page keeps the masthead, panel and timeline standard, adds one block to Overview and one tab,
+and leaves Decisions and Compliance out of the strip. Source: `fixtures/ordinary-page.ts`.
 
 ```ts
 export const larchCreek: ExtendedPage = {
@@ -174,15 +164,7 @@ export const larchCreek: ExtendedPage = {
       segment: 'community',
       label: 'Community fund',
       title: 'How the community fund works',
-      main: [
-        {
-          type: 'list',
-          id: 'rules',
-          heading: 'Fund rules',
-          style: 'numbered',
-          items: ['One grant per group each year.'],
-        },
-      ],
+      main: [{ type: 'prose', id: 'rules', text: 'One grant per group each year.' }],
     },
     { segment: 'engagement' },
     { segment: 'documents' },

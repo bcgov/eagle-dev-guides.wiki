@@ -1,13 +1,13 @@
 # Angular Patterns
 
 Patterns shared by eagle-public (Angular 21) and eagle-admin (Angular 22). Both use standalone
-components and signals. Where a pattern belongs to one app only, it says so.
+components and signals. A pattern that belongs to one app says so.
 
 ## Fetch in the constructor, not ngOnInit
 
 The constructor runs one change-detection cycle earlier than `ngOnInit`, which removes the
-blank-state flash before data arrives. Pair it with `takeUntilDestroyed`, so there is no
-`ngOnDestroy` and no manual `Subject` to tear down.
+blank-state flash before data arrives. Pair it with `takeUntilDestroyed`, so no `ngOnDestroy` or
+manual `Subject` is needed.
 
 ```typescript
 import { DestroyRef, inject, signal } from '@angular/core';
@@ -36,8 +36,8 @@ Reserve `ngOnInit` for setup that genuinely needs the view rendered, such as
 ## Input-driven fetches — toObservable + switchMap
 
 When a component fetches from a required input, convert the input signal with `toObservable` and
-pipe through `switchMap`. This replaces `ngOnInit` plus scattered `if (!url) return;` guards, and
-re-fetches automatically when the input changes.
+pipe through `switchMap`. This replaces `ngOnInit` plus `if (!url) return;` guards and re-fetches
+when the input changes.
 
 ```typescript
 export class EngageBannerComponent {
@@ -96,8 +96,6 @@ Signals are functions. `@if (loading)` tests whether the function exists, which 
 a spinner never clears. Write `@if (loading())`. The same applies to `signal()`, `computed()`, and
 `toSignal()`, and to interpolation: `{{ count() }}`.
 
-This is the single most common cause of a spinner that never goes away.
-
 ## Loading state — services own it, components read it
 
 `LoadingStateService` is the single source of truth in both apps. Components call
@@ -123,9 +121,9 @@ export class ProjectService {
 }
 ```
 
-`withLoading` wraps the source in `defer()`, so `startLoading` fires on subscription rather than on
-observable construction. Without that, building an observable you never subscribe to leaves a
-spinner running.
+`withLoading` wraps the source in `defer()`, so `startLoading` fires on subscription, not on
+observable construction. Otherwise an observable you build and never subscribe to leaves a spinner
+running.
 
 eagle-public has no `withLoading` operator; its services call `LoadingStateService` directly.
 
@@ -134,10 +132,10 @@ Operation IDs follow `<noun>-<qualifier>`: `projects-full-page-1`, `project-<id>
 
 ## Reused component instances — switchMap plus debounceTime(0)
 
-A component created once and updated through `setInput()` — a Leaflet popup built with
-`viewContainerRef.createComponent()`, for example — never runs `ngOnDestroy` between uses. A
-`takeUntil(destroy$)` guard inside an `effect()` therefore accumulates one live subscription per
-reuse, and eventually freezes the tab.
+A component created once and updated through `setInput()` (a Leaflet popup built with
+`viewContainerRef.createComponent()`, for example) never runs `ngOnDestroy` between uses. A
+`takeUntil(destroy$)` guard inside an `effect()` then accumulates one live subscription per reuse
+and eventually freezes the tab.
 
 Drive one `Subject` from the `effect()` and set the pipeline up once in the constructor. The
 `effect()` must never subscribe itself.
@@ -166,49 +164,20 @@ export class ReusedPopupComponent implements OnDestroy {
 }
 ```
 
-`debounceTime(0)` matters because Angular's reactive graph can emit the same signal several times
-within one change-detection pass, especially while a parent updates a large collection. Without it,
-every intermediate emission starts an HTTP request that `switchMap` immediately cancels, flooding
-the network log.
+`debounceTime(0)` matters because the reactive graph can emit the same signal several times within
+one change-detection pass, especially while a parent updates a large collection. Without it, each
+intermediate emission starts an HTTP request that `switchMap` cancels, flooding the network log.
 
 ## Set a signal once, not in a loop
 
 Every `signal.set()` notifies all consumers synchronously. Calling it inside a loop produces O(n)
-reactive updates and intermediate states that can fire effects prematurely. Build the new value
-first, then set once.
-
-```typescript
-updateVisibilities(updates: Map<string, boolean>): void {
-  const current = new Map(this.items());
-  let changed = false;
-  updates.forEach((visible, id) => {
-    const state = current.get(id);
-    if (state && state.visible !== visible) {
-      current.set(id, { ...state, visible });
-      changed = true;
-    }
-  });
-  if (changed) this.items.set(current);
-}
-```
+reactive updates and intermediate states that can fire effects early. Copy the current value,
+apply every change to the copy, then call `set` once, and only if something changed.
 
 ## input() over @Input()
 
-Prefer `input()` and `input.required()` for components that react to new values. Combine with
-`effect()` and `untracked()` for the side effect:
-
-```typescript
-export class DetailComponent {
-  project = input.required<Project>();
-
-  constructor() {
-    effect(() => {
-      const p = this.project();
-      untracked(() => this.loadExtra(p));
-    });
-  }
-}
-```
+Prefer `input()` and `input.required()` for components that react to new values. Read the input in an
+`effect()` and run the side effect inside `untracked()`, as in the next section.
 
 Drive it from the parent with `componentRef.setInput('project', value)`. Direct property assignment
 bypasses change detection.
@@ -255,21 +224,15 @@ getById(id: string): Observable<Project> {
 }
 ```
 
-The subscriber runs twice. Guard any side effect that must run once:
-
-```typescript
-private initMap(): void {
-  if (this.map) { return; }
-  this.map = L.map(this.mapElement.nativeElement);
-}
-```
+The subscriber runs twice. Guard any side effect that must run once, for example
+`if (this.map) { return; }` at the top of `initMap()`.
 
 ## Chain async dependencies before route params
 
-Document-tab components need config `lists` metadata before they can respond correctly to route
-`queryParamMap` changes. Subscribing to both independently double-fetches: the first fetch runs with
-an empty `lists` array and the wrong query modifiers, then a second fetch runs once lists arrive,
-which shows as a visible pop-in.
+Document-tab components need config `lists` metadata before they can respond to route
+`queryParamMap` changes. Subscribing to both independently double-fetches. The first fetch runs with an
+empty `lists` array and the wrong query modifiers, then a second runs once lists arrive, which shows
+as a visible pop-in.
 
 Chain them with `take(1)` and `switchMap` so the first fetch waits for lists:
 
@@ -307,14 +270,9 @@ Component → DomainService → DemiApiService → ApiService → DEMI (reads)
 
 Components inject domain services, never `ApiService`. List screens also inject `DemiApiService` for reads.
 
-`ToastService` (`src/app/services/toast.service.ts`) provides success and error notifications
-through `ngb-toast`, with one `<app-toast-container>` in the root component.
-
-```typescript
-private toast = inject(ToastService);
-this.toast.success('Document published');
-this.toast.error('Upload failed');
-```
+`ToastService` (`src/app/services/toast.service.ts`) shows success and error notifications through
+`ngb-toast`, with one `<app-toast-container>` in the root component. Call `toast.success(message)`
+or `toast.error(message)`.
 
 ## Related pages
 

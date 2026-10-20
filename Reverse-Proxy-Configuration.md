@@ -28,7 +28,6 @@ graph LR
 | Path | nginx match | Upstream variable | Notes |
 |------|-------------|-------------------|-------|
 | `/` | prefix | `NGINX__EPIC__PROXY__ROOT` | Public frontend. Strips the basic-auth header before proxying |
-| `/admin`, `/admin/` | prefix | `NGINX__EPIC__PROXY__ADMIN` | `eagle-admin:8080` |
 | `/api/config` | exact | `NGINX__EPIC__PROXY__API` | Cached, and serves stale on a backend error |
 | `/api/v2/projects`, `/api/v2/projects/<id>` | exact, regex | `NGINX__EPIC__PROXY__API` | Cached; cache bypassed when an `Authorization` header is present |
 | `/api` | prefix | `NGINX__EPIC__PROXY__API` | Everything else on the API |
@@ -55,7 +54,7 @@ A second `server` block redirects `ajax.projects.eao.gov.bc.ca` to a fixed path 
 | Variable | Dev | Test | Prod |
 |---|---|---|---|
 | `ROOT` | `http://eagle-public:8080` | Front Door `eagle-public-test-…a02.azurefd.net` | Front Door `eagle-public-prod-…a01.azurefd.net` |
-| `API`, `ADMIN`, `EGUIDE` | in-cluster Services | in-cluster Services | in-cluster Services |
+| `API`, `EGUIDE` | in-cluster Services | in-cluster Services | in-cluster Services |
 | `ANALYTICS` | `https://demi-apim-test.azure-api.net` (dev shares the test estate) | `https://demi-apim-test.azure-api.net` | `https://demi-apim-prod.azure-api.net` |
 | `SEARCH` | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel | `http://localhost:9999` sentinel |
 | `DEMI` | `http://localhost:9999` sentinel | `https://demi-apim-test.azure-api.net` | `https://demi-apim-prod.azure-api.net` |
@@ -64,9 +63,8 @@ The `localhost:9999` sentinel means no upstream is configured; that location 502
 names are read back from Azure, never composed by hand — the zone code (`a01`, `a02`) resolves
 through a wildcard when wrong and returns 404 on every page instead of failing the rollout.
 
-On test and prod, Front Door serves `/admin/` from a storage static website and does not use rproxy for it;
-dev has no admin app, so the `ADMIN` upstream has no backend. See
-[[Front Door Per-App Split|Front-Door-Per-App-Split]].
+rproxy has no `/admin` location. On test and prod, Front Door serves `/admin/` from a storage static website.
+See [[Front Door Per-App Split|Front-Door-Per-App-Split]].
 
 To move prod's `/` back to the in-cluster pods:
 
@@ -99,7 +97,7 @@ nginx:
     proxy:
       root: "http://eagle-public:8080"
       api: "http://eagle-api:3000"
-      admin: "http://eagle-admin:8080"
+      admin: "http://eagle-admin:8080"   # the template ignores it; the chart still sets it for older image tags
       analytics: "https://demi-apim-test.azure-api.net"
 
 httpBasic:

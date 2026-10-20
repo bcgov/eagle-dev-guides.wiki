@@ -42,8 +42,8 @@ The redirect from `/admin` to `/admin/` is the Front Door rule `adminslash` in r
 
 ### Migration job fails or Helm upgrade hangs
 
-Migrations are disabled by default — the existing set has already run everywhere. This only applies
-when `migrations.enabled=true`.
+The `pre-upgrade` migration Job runs on every deploy, because the chart sets `migrations.enabled: true`
+by default. See [[Helm Charts|Helm-Charts#database-migrations]].
 
 ```bash
 oc get jobs -n 6cdc9e-{env} -l app.kubernetes.io/component=migration
@@ -53,7 +53,7 @@ oc logs -n 6cdc9e-{env} -l app.kubernetes.io/component=migration
 Usual causes: MongoDB unreachable (check `MONGODB_SERVICE_HOST` and the MongoDB pod), a JavaScript
 error in the new migration, or two migrations sharing a timestamp.
 
-Delete the failed job before retrying, then set `migrations.enabled=false` once it succeeds:
+Delete the failed job before retrying:
 
 ```bash
 oc delete job -n 6cdc9e-{env} -l app.kubernetes.io/component=migration
@@ -144,14 +144,6 @@ oc get cronjob eagle-api-mongodb-backup -n 6cdc9e-{env} \
   -o jsonpath='{.spec.jobTemplate.spec.template.metadata.labels}'
 ```
 
-## Retired services
-
-penguin-analytics and the standalone `metabase` Helm release are uninstalled from
-`6cdc9e-dev`, `6cdc9e-test` and `6cdc9e-prod`. eagle-analytics replaces both — see [[Analytics
-Architecture|Analytics-Architecture]]. Final `pg_dump` files for penguin's database and Metabase's
-own Postgres sit on the ops box under `/root/backups/penguin/`. epic-engage keeps its own copy of
-penguin-analytics, including the GC Notify webhook; that copy belongs to the Engage team.
-
 ## Frontends
 
 ### Every staff user lands on "Email for access"
@@ -189,6 +181,53 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/demi-search/config
 ```
 
 Either eagle-api is down, its Service has no endpoints, or the Route or Front Door origin for `/api` is wrong (see "Edge and routing" above).
+
+### Config not updating
+
+1. Check you are editing the `Config` document in the right namespace's MongoDB. OpenShift
+   ConfigMaps do not feed `/api/config`.
+2. Wait up to two minutes for the `max-age=60` caches, then hard refresh (Ctrl+Shift+R) to bypass the
+   browser copy.
+
+### Did config reach the app?
+
+In eagle-public the fetch fails silently, so a rendered page is not evidence. Check for a key only
+the server sends. `LOG_LEVEL` is uppercase in the payload and appears in no `env.js`:
+
+```javascript
+// browser console
+'LOG_LEVEL' in window.__configService.config()   // true = the merge ran
+```
+
+`ENVIRONMENT` is a poor check: several build pipelines bake it in, so it reads the same either way.
+
+In eagle-admin a failed fetch fails the boot, so a rendered console is itself the evidence. When it
+fails there is no `window.__configService` to inspect, only the alert sentence and the error in the
+browser console. See
+[[Configuration Management|Configuration-Management#the-two-frontends-handle-failure-differently]].
+
+### env.js caching
+
+`env.js` is runtime config served as a static `.js` file. Under the general `.js` rule it is cached
+for a year (`max-age=31536000, immutable`), so clients keep old values across deployments.
+
+eagle-public carries a no-cache block for it in its nginx config:
+
+```nginx
+# eagle-public — served at the root, so the request path is /env.js
+location = /env.js {
+    expires -1;
+    add_header Cache-Control "no-cache, no-store, must-revalidate";
+}
+```
+
+`/admin/env.js` is a blob in `$web/admin/` on test and prod. The upload sets
+`no-cache, no-store, must-revalidate` on it ([[Deployment Pipeline|Deployment-Pipeline]]). eagle-admin
+has no nginx config; its `Dockerfile` is retired.
+
+```bash
+curl -sI https://<host>/admin/env.js   # no-store correct; max-age=31536000 means the upload headers are wrong
+```
 
 ### Public site is blank or a list is empty
 
@@ -267,12 +306,22 @@ oc get secret -n 6cdc9e-{env} | grep pull
 ### Pods CrashLoopBackOff
 
 ```bash
+oc get pods -n 6cdc9e-{env} -l app.kubernetes.io/name=<name>
 oc logs -n 6cdc9e-{env} deployment/<name> --previous
 oc describe pod -n 6cdc9e-{env} -l app.kubernetes.io/name=<name>
 ```
 
 Usually a missing environment variable, a health check pointing at the wrong path or firing too
 early, or OOMKilled against a low memory limit.
+
+### Pods are not created or stay Pending
+
+Check the namespace quota and limit range:
+
+```bash
+oc describe quota -n 6cdc9e-{env}
+oc describe limitrange -n 6cdc9e-{env}
+```
 
 ### Release job skipped, "Tag already exists"
 

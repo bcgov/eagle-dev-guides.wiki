@@ -69,28 +69,14 @@ The `route` Route is named `eagle-api`, has `path: /api` and points at the `eagl
 `eagle-api-direct`, has no path, and gives Azure Front Door a host to reach eagle-api directly.
 Prod renders no `route` Route; see below.
 
-| | Dev | Test |
-|---|---|---|
-| `eagle-api` `directRoute.host` | `eagle-api-6cdc9e-dev.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` |
-
-Prod does not set `directRoute`; it stays disabled, same as `route`.
-
-MongoDB ships inside the eagle-api chart and is enabled in all three environments:
-
-```yaml
-mongodb:
-  enabled: true
-  existingSecret: eagle-api-mongodb
-  persistence:
-    existingClaim: eagle-api-mongodb-data
-  wiredTigerCacheSizeGB: 1.0        # explicit; leaves room for connections and threads
-```
-
-Its health probes use `tcpSocket`, not `exec`, so failed checks cannot leave zombie processes.
+MongoDB ships inside the eagle-api chart and is enabled in all three environments. The chart reads
+credentials from Secret `eagle-api-mongodb`. `wiredTigerCacheSizeGB` is 1.0 on test, 1.5 on prod and
+unset on dev. Its health probes use `tcpSocket`, not `exec`, so failed checks cannot leave zombie
+processes.
 
 ## Why prod renders no Route
 
-`eagle-api` sets `route.enabled: false` in `values-prod.yaml`, and the chart default is off so prod does not have to remember to opt out. Two independent reasons.
+`values-prod.yaml` sets `route.enabled: false`, and the chart default is also off, so prod does not have to opt out. Two independent reasons apply.
 
 **The certificate.** `prod-external` holds the Entrust certificate for `projects.eao.gov.bc.ca`. These chart templates set no `tls.certificate`. A second Route for
 the same host is admitted — `path: /api` differs from `prod-external`'s empty path as a
@@ -104,23 +90,20 @@ Error: UPGRADE FAILED: Unable to continue with update: Route "eagle-api" in name
 "6cdc9e-prod" exists and cannot be imported into the current release: invalid ownership metadata
 ```
 
-That failure is half-silent, which is the part worth remembering. These Deployments carry an
-OpenShift image trigger:
+The failure is half-silent. The Deployments carry an OpenShift image trigger:
 
 ```
 image.openshift.io/triggers: [{"from":{"kind":"ImageStreamTag","name":"eagle-api:prod", ...}}]
 ```
 
 so the workflow's `oc tag eagle-api:<version> eagle-api:prod` rolls production onto the tagged image even when
-`helm upgrade` aborts. The run reports failure and production changed anyway — and because the chart
-never applied, its `pre-upgrade` migration hook never ran either.
+`helm upgrade` aborts. The run reports failure while production changes, and the `pre-upgrade`
+migration hook never runs because the chart never applied.
 
 **After a failed prod deploy, check the Deployment's image and any hook Jobs, not the workflow's
 exit code.**
 
-`host` and `path` are absent from the prod values too, not just `enabled`. Leaving them behind would
-mean flipping one key silently re-creates the certless Route; re-enabling has to be a deliberate act
-that supplies a host and a certificate.
+`host` and `path` are also absent from the prod values. Leaving them would let one flipped key re-create the certless Route, so re-enabling must supply a host and a certificate.
 
 ## Operations
 
@@ -146,30 +129,10 @@ helm rollback eagle-api -n 6cdc9e-dev        # or: helm rollback eagle-api 3 -n 
 
 ## Adopting existing resources
 
-A Service or Route that exists outside Helm blocks the first install:
-
-```
-Error: Unable to continue with install: Service "eagle-api" in namespace
-"6cdc9e-dev" exists and cannot be imported into the current release:
-invalid ownership metadata; label validation error: missing key
-"app.kubernetes.io/managed-by": must be set to "Helm"
-```
-
-Annotate and label it, then install:
-
-```bash
-oc annotate service eagle-api -n 6cdc9e-dev \
-  meta.helm.sh/release-name=eagle-api \
-  meta.helm.sh/release-namespace=6cdc9e-dev --overwrite
-
-oc label service eagle-api -n 6cdc9e-dev \
-  app.kubernetes.io/managed-by=Helm \
-  app.kubernetes.io/name=eagle-api \
-  app.kubernetes.io/instance=eagle-api --overwrite
-```
-
-Repeat for the Route if one exists. Delete any legacy `DeploymentConfig` once the Helm deploy is
-verified.
+A Service or Route that exists outside Helm blocks the first install with an "invalid ownership
+metadata" error. The annotate and label fix is in
+[[Helm cannot import an existing Service or Route|Troubleshooting#helm-cannot-import-an-existing-service-or-route]].
+Delete any legacy `DeploymentConfig` once the Helm deploy is verified.
 
 ## Secrets
 
@@ -197,22 +160,12 @@ the API Deployment: `MONGODB_USERNAME`, `MONGODB_PASSWORD`, `MONGODB_SERVICE_HOS
 
 ### Running them
 
-**Helm pre-upgrade hook** — preferred for deployments. Off by default; turn it on for a release that
-carries unapplied migrations, and always pin the migration image to the same tag as the app:
-
-```bash
-helm upgrade --install eagle-api ./helm/eagle-api \
-  --namespace 6cdc9e-dev \
-  --values ./helm/eagle-api/values-dev.yaml \
-  --set image.tag=dev \
-  --set migrations.enabled=true \
-  --set migrations.image.tag=dev \
-  --wait --timeout=10m
-```
+**Helm pre-upgrade hook** runs on every `helm upgrade`, because `migrations.enabled` defaults to
+`true` in `values.yaml`. `migrations.image.tag` is unset, so the Job runs the app's `image.tag` and
+applies the migrations that ship with the code being deployed. Pass `--set migrations.enabled=false`
+to skip it.
 
 The Job deletes itself on success. On failure the pods stay in Error and the upgrade is blocked.
-`migrations.image.tag` falls back to `image.tag` when unset, and the chart default pins an old
-release — set it explicitly rather than relying on either.
 
 **`oc exec` on the API pod** — simplest for a one-off. The running pod already has MongoDB network
 access and credentials:
@@ -234,7 +187,7 @@ Defined in `helm/eagle-api/templates/migration-job.yaml`.
 | Setting | Value |
 |---------|-------|
 | Hook | `pre-upgrade`, weight `-5` |
-| Image | same repository as the API, tag from `migrations.image.tag` |
+| Image | same repository as the API, tag from `migrations.image.tag`, else `image.tag` |
 | Command | `node run_migration.js` |
 | Pod label | `role: api-eagle-epic` — the `eagle-epic-allow-services-to-database` NetworkPolicy needs it to reach MongoDB on 27017 |
 | Env | `envFrom` the API's ConfigMap, plus MongoDB credentials from the Secret |
@@ -277,20 +230,7 @@ Every index needs `collation: { locale: 'en', strength: 2 }` — see
 
 ## Troubleshooting
 
-```bash
-# Pods
-oc get pods -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-api
-oc logs -n 6cdc9e-dev deployment/eagle-api
-oc describe pod -n 6cdc9e-dev -l app.kubernetes.io/name=eagle-api
-
-# Image pull failures
-oc get imagestreamtag -n 6cdc9e-tools eagle-api:dev
-oc get secrets -n 6cdc9e-dev | grep pull
-
-# Quota
-oc describe quota -n 6cdc9e-dev
-oc describe limitrange -n 6cdc9e-dev
-```
+`oc` commands for pods, image pulls and quota: [[Deployments|Troubleshooting#deployments]].
 
 ## Related Documentation
 

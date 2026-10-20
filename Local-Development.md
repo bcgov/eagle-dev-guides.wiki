@@ -154,17 +154,17 @@ The React `react` line routes four prefixes in `vite.config.ts` (`server.proxy`)
 `/notify-api` keeps the subscribe form's POST same-origin, because eagle-notify's API is a different
 origin in every environment and would need a CORS grant.
 
-The `/demi` rules exist because `SEARCH_API_PATH` from `/demi-search/config` and `DEMI_API_PATH` are
-relative: the gateway supplies the `/api` on the far side. `/demi/api` serves the React line's reads;
-`/demi-search` serves the Angular line and, on the React line, config at boot, recent uploads, single and bulk document downloads, and the test-site gate. Without a rule those requests hit `localhost:4200` and 404
-while every other call succeeds, which reads as "search is broken" rather than "the proxy is short a
-line".
+The `/demi` rules exist because `SEARCH_API_PATH` and `DEMI_API_PATH` are relative paths, so the dev
+server must send them somewhere.
 
-The `/demi` paths go straight to the `demi-apim-test` gateway rather than through `API_LOCATION`
-because the gateway answers anonymously and the test site answers them with basic auth. When the
-`API_LOCATION` environment variable is set, `/demi-search` follows it instead; `/demi/api` always
-goes to the gateway. The environment
-variable wins over `env.js`.
+The `/demi/api` rule serves the React line's reads. The `/demi-search` rule serves the Angular line and, on the React line, config at boot, recent uploads, single
+and bulk document downloads, and the test-site gate. Without a rule those requests hit
+`localhost:4200` and 404 while every other call succeeds, which reads as "search is broken".
+
+The `/demi` paths go straight to the `demi-apim-test` gateway rather than through `API_LOCATION`,
+because the gateway answers them anonymously (`/api/config/public` returned 200, measured 2026-10-20).
+On the React line, an `API_LOCATION` environment variable makes `/demi-search` follow it instead and
+wins over `env.js`. `/demi/api` always goes to the gateway.
 
 Do not work around a missing rule by adding `http://localhost:4200` to the search API's CORS
 allowlist. `siteConfig.cors` is a whole-collection PUT on a live API, so that is a standing
@@ -190,14 +190,13 @@ so when `/demi-search/config` sets `EAGLE_ANALYTICS_URL` to `/api/usage`, the Vi
 the analytics posts with 404. A rule pointed at `API_LOCATION` would not help, because eagle-api does
 not serve that path.
 
-eagle-admin's `/analytics` rule (`proxy.conf.js:30`) forwards to `API_LOCATION`. The `API_LOCATION`
+eagle-admin's `/analytics` rule in `proxy.conf.js` forwards to `API_LOCATION`. The `API_LOCATION`
 hosts (`eagle-dev` and `eagle-test` under `apps.silver.devops.gov.bc.ca`) have no analytics route:
-`/analytics` returns 404 on dev and 503 on test (measured 2026-10-13). eagle-admin's committed
-`env.js` leaves `EAGLE_ANALYTICS_URL` empty (`env.js:32`), which turns its analytics client off.
+`/analytics` returns 410 on dev and 503 on test (measured 2026-10-20). eagle-admin's committed
+`env.js` leaves `EAGLE_ANALYTICS_URL` empty, which turns its analytics client off.
 
 eagle-demi-admin has no analytics proxy rule. It calls the absolute `ANALYTICS_API_URL`
-(`src/api/analytics.ts:146`) directly, and an empty value turns the analytics screens off
-(`analytics.ts:136`).
+(`src/api/analytics.ts`) directly, and an empty value turns the analytics screens off.
 
 See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the routes and [[Analytics
 Architecture|Analytics-Architecture]] for what eagle-analytics does with the traffic.

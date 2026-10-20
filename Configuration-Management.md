@@ -9,12 +9,8 @@ arrives at runtime.
 
 ## Where the payload comes from
 
-```
-MongoDB `Config` document → eagle-api GET /api/config → Front Door → frontend fetch on startup
-```
-
-eagle-api serves `/api/config` in dev, test and prod. A config change is an edit to one Mongo
-document, not a Helm deploy.
+eagle-api serves `/api/config` in dev, test and prod from one `Config` document in MongoDB. A config
+change is an edit to that document, not a Helm deploy.
 
 ```mermaid
 graph LR
@@ -77,7 +73,7 @@ means `/demi-search/config`, and the deploy workflows set it to that value.
 MongoDB `Config` document → eagle-api GET /api/config
   → PUT /eagle/config/public (eagle-api mirrors on change)
   → DEMI Cosmos `config` container, item `public`
-  → GET /config/public → Front Door /demi-search/config → eagle-public
+  → GET /api/config/public → Front Door /demi-search/config → eagle-public
 ```
 
 Fetch order in `fetchRemoteConfig()` (`src/app/services/config.service.ts` on `develop`):
@@ -98,14 +94,15 @@ attempt, no error — when `DEMI_API_BASE` or `DEMI_APIM_KEY` is unset.
 
 `DEMI_PUSH_OPT_IN_KINDS` is a separate eagle-api setting for record pushes. It is a comma-separated
 list of DEMI route segments (`users`, `groups`, `inspections`, `inspection-elements`,
-`inspection-items`) and is unset by default. It turns on the push after a write for each listed
-kind. See `Eagle-DEMI`, Eagle push contract.
+`inspection-items`), unset by default, that turns on the push after a write for each listed kind.
+See [[Eagle DEMI|Eagle-DEMI]], Eagle push contract.
 
-Editing the Mongo `Config` document needs no follow-up step: the next `GET /api/config` (from a
-frontend, a health check, or `curl`) carries the change to DEMI. `npm run db:seed-public-config` in
-eagle-demi still exists, for bootstrapping the document before the first push and for forcing it
-back to eagle-api's live payload. See eagle-demi wiki `Seeding` for the command and `Eagle-DEMI`
-below for the endpoint.
+Editing the Mongo `Config` document needs no follow-up step. The next read of `/api/config`
+carries the change to DEMI, whether from a frontend, a health check or `curl`.
+
+`npm run db:seed-public-config` in eagle-demi bootstraps the document before the first push and forces
+it back to eagle-api's live payload. The command is in the eagle-demi wiki `Seeding` page; the
+endpoint is in [[Eagle DEMI|Eagle-DEMI]].
 
 A missing or unseeded document answers `503` with `Cache-Control: no-store` rather than a default
 payload, so a hole in DEMI closes the access curtain instead of opening it. eagle-public shows the
@@ -211,9 +208,9 @@ paint.
 
 In **eagle-public** a timeout or non-2xx is caught, logged, and `env.js` defaults stand. `init()`
 resolves and the app renders. Public is unauthenticated and its `env.js` defaults are relative paths
-that stay correct, so a config outage costs a stale banner rather than a blank page. It also means a
-rendered page proves nothing about whether config arrived — see [Did config reach the
-app?](#did-config-reach-the-app).
+that stay correct, so a config outage costs a stale banner rather than a blank page. A rendered page
+therefore proves nothing about whether config arrived; see
+[[Did config reach the app?|Troubleshooting#did-config-reach-the-app]].
 
 In **eagle-admin** the same failure throws, `init()` rejects, `bootstrapApplication` never
 completes, and the page shows one `role="alert"` sentence. Admin cannot fall back safely: its
@@ -237,52 +234,7 @@ in [[Local Development|Local-Development]].
 
 ## Troubleshooting
 
-### Config not updating
-
-1. Check you are editing the `Config` document in the right namespace's MongoDB. Editing
-   OpenShift ConfigMaps do not feed `/api/config`.
-2. Wait up to two minutes: `max-age=60`, honoured by the browser.
-3. Hard refresh (Ctrl+Shift+R) to bypass the browser copy.
-
-### Did config reach the app?
-
-In eagle-public the fetch fails silently, so a rendered page is not evidence. Check for a key only
-the server sends — `LOG_LEVEL` is uppercase in the payload and appears in no `env.js`:
-
-```javascript
-// browser console
-'LOG_LEVEL' in window.__configService.config()   // true = the merge ran
-```
-
-`ENVIRONMENT` is a poor check: several build pipelines bake it in, so it reads the same either way.
-
-In eagle-admin the question does not arise. A failed fetch fails the boot, so a rendered console is
-itself the evidence — and when it fails there is no `window.__configService` to inspect, only the
-alert sentence and the error in the browser console.
-
-### env.js caching
-
-`env.js` is runtime config served as a static `.js` file. Left to the
-general `.js` rule it is cached for a year (`max-age=31536000, immutable`), so clients keep old
-values across deployments.
-
-eagle-public carries a no-cache block for it in its nginx config:
-
-```nginx
-# eagle-public — served at the root, so the request path is /env.js
-location = /env.js {
-    expires -1;
-    add_header Cache-Control "no-cache, no-store, must-revalidate";
-}
-```
-
-`/admin/env.js` is a blob in `$web/admin/` on test and prod. The upload sets
-`no-cache, no-store, must-revalidate` on it ([[Deployment Pipeline|Deployment-Pipeline]]). eagle-admin
-has no nginx config; its `Dockerfile` is retired.
-
-```bash
-curl -sI https://<host>/admin/env.js   # no-store correct; max-age=31536000 means the upload headers are wrong
-```
+Symptoms and fixes: [[Config not updating|Troubleshooting#config-not-updating]], [[Did config reach the app?|Troubleshooting#did-config-reach-the-app]] and [[env.js caching|Troubleshooting#envjs-caching]].
 
 ## Related Pages
 

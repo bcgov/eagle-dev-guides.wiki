@@ -1,14 +1,12 @@
 # Eagle Notify
 
-How EPIC sends project update emails. The service is
-[eagle-notify](https://github.com/digitalspace/eagle-notify). Citizens subscribe to project updates
-by email and manage their subscriptions from links in those emails. Staff sign in with IDIR through
-Keycloak to manage email templates and campaigns.
+[eagle-notify](https://github.com/digitalspace/eagle-notify) sends EPIC project update
+emails. Citizens subscribe to project updates by email and manage their subscriptions from links in
+those emails. Staff manage email templates and campaigns.
 
 Local setup and publishing steps are in the repo
 [README](https://github.com/digitalspace/eagle-notify/blob/main/README.md). Open work is in the repo
-[TODO.md](https://github.com/digitalspace/eagle-notify/blob/main/TODO.md). This page covers how the
-service fits into EPIC.
+[TODO.md](https://github.com/digitalspace/eagle-notify/blob/main/TODO.md).
 
 ## Flow
 
@@ -39,7 +37,6 @@ route puts both on one origin, so the API keeps a CORS allow-list of the fronten
 | Web | `web/` | React 19 and Vite 8, built with Node 24. Public subscribe and manage screens plus the staff screens. Its own package, not part of the root Yarn workspace. |
 | Infrastructure | `azure/` | Bicep: Cosmos account, Function App, static site, identity. Email is a separate deployment, `azure/email.bicep`. |
 | CI and deploy | `.github/workflows/` | `pr.yaml` and `deploy-staging.yaml`. |
-| Decisions | `docs/adr/` | Architecture decision records. |
 
 ## How it works
 
@@ -61,22 +58,21 @@ listed in the setting `SEND_CLIENTS`, and attributes the send to that entry's id
 
 An unlisted client gets 401. A listed client with another user gets 403.
 
-Mail goes out in three ways.
+Mail goes out in three ways:
 
 - Campaigns: staff write an email template and start a campaign. A timer (`campaignSlice`) runs every
   5 minutes, except during the 14:00 UTC hour, and sends the campaign in slices.
 - Daily digest: a timer (`dailyDigest`) runs at 14:00 UTC. It sends each subscriber one message that
   covers the previous UTC day's events for every service they follow.
 - Transactional mail from ENGAGE: met-api and met-cron post one email per request to
-  `POST /api/messages`. The API sends it and returns 202.
+  `POST /api/messages`.
 
 ENGAGE sends these emails through eagle-notify: engagement access link, subscription confirmation,
 comment rejected, feedback receipt, staff access request, close-out, `closing soon` and published. GC
 Notify is unavailable from 1 December 2026.
 
 ENGAGE keeps one send function. When its config key `EAGLE_NOTIFY_EMAIL_ENDPOINT` is set, it posts
-the payload to eagle-notify. When the key is empty, it sends through GC Notify, which acts as a kill
-switch.
+to eagle-notify. When the key is empty, it sends through GC Notify (kill switch).
 
 `POST /api/messages` takes a JSON body. The contract is in the README section
 [Service senders](https://github.com/digitalspace/eagle-notify#service-senders).
@@ -122,35 +118,26 @@ Every send that ACS accepts is counted in the send log, the Cosmos container `se
 
 A delivery failure report moves one count on the day row from sent to failed, once.
 
-A caller is the
-Keycloak client id of the staff sender, or the sender id from `SEND_CLIENTS` for an external sender.
+A caller is the Keycloak client id of the staff sender, or the sender id from `SEND_CLIENTS` for an
+external sender. The setting `NOTIFY_APPS` maps callers to applications and lists EPIC.public and
+EPIC.engage; its format is in
+[docs/api/stats.md](https://github.com/digitalspace/eagle-notify/blob/main/docs/api/stats.md).
 
-Two fixed callers also exist: `anonymous` for subscribe and
-unsubscribe mail, and `events` for campaigns made from events. The setting `NOTIFY_APPS` maps client
-ids to an application: a name, a colour, the roles that may see it, and the extra callers it owns.
-Counting starts on the day the log is deployed; earlier days are zero.
-
-`NOTIFY_APPS` lists EPIC.public and EPIC.engage.
-
-The EPIC.engage entry has `callers: ['engage-mail']`
-and a `templates` map of ENGAGE template ids to labels. Each ENGAGE template shows as its own row
-under the EPIC.engage toggle. A send with an external template id counts under an `ext-<id>` day row.
+The EPIC.engage entry has `callers: ['engage-mail']` and a `templates` map of ENGAGE template ids to
+labels. Each ENGAGE template shows as its own row under the EPIC.engage toggle. A send with an
+external template id counts under an `ext-<id>` day row.
 
 ## Web app
 
-- React 19 and Vite 8, with react-router 7 in hash-router mode. The hash router is deliberate: the
-  static site has no rewrite rule, and the subscriber code in an email link sits after the `#`, so it
-  never reaches a server log.
+- react-router 7 runs in hash-router mode. The static site has no rewrite rule, and the subscriber
+  code in an email link sits after the `#`, so it never reaches a server log.
 - Staff screens are lazy-loaded, so a citizen who opens an unsubscribe link downloads no staff code.
-- TanStack Query holds staff data.
-- Styling vendors the eagle-design-kit CSS. The header and footer follow the design shared with
-  eagle-public, with Notify's own name in the header. Screens change with no animation.
+- Styling vendors the eagle-design-kit CSS.
 - The staff landing page is the Dashboard. It shows emails sent and failed for Today, the last 7 days
   and the last 30 days, the hourly send limit (one meter shared by all applications), the templates
   used, and a monthly view of the fiscal year (April to March).
 - The staff sidebar lists Dashboard, Campaigns and Templates. Superusers also see Recipient report,
   marked as not built.
-- Which applications and tools a user sees comes from `GET /api/staff/me` (`apps`, `tools`).
 - The Dashboard reads `GET /api/staff/stats?period=today|7d|30d&year=`. Fields, errors and settings
   are in
   [docs/api/stats.md](https://github.com/digitalspace/eagle-notify/blob/main/docs/api/stats.md). The
@@ -186,20 +173,14 @@ compile and a contrast check (`pr.yaml`).
 | Question | Look at |
 |----------|---------|
 | Local setup, publishing, operations notes | `README.md` |
-| Open work | `TODO.md` |
 | Why Functions and Cosmos, and why not listmonk | `docs/adr/0001-runtime-and-datastore.md` |
 | Subscriber routes | `api/functions/subscriptions.js` |
 | Staff routes | `api/functions/staff.js` |
 | Event ingest and daily digest | `api/functions/events.js` |
 | External sends | `api/functions/messages.js`, `api/src/messages.js`, `README.md` (Service senders) |
-| Staff token checks | `api/src/auth.js` |
-| Send log | `api/src/send-log.js` |
-| Dashboard numbers and `NOTIFY_APPS` | `docs/api/stats.md` |
 | Bicep | `azure/main.bicep`, `azure/modules/` |
 | Web routes | `web/src/router.tsx` |
 
 ## Related
 
 - [[Architecture Overview|Architecture-Overview]]
-- [[Eagle DEMI|Eagle-DEMI]] - the event push contract
-- [[Keycloak Configuration|Keycloak-Configuration]]

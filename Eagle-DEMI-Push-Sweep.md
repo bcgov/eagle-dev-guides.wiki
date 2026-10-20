@@ -1,6 +1,6 @@
 # Eagle DEMI Push Sweep
 
-The `demi-push-sweep` worker (`worker/demi-push-sweep.js`) retries eagle-api pushes to DEMI that failed. It handles two kinds of leftover: flagged rows and tombstones. For the push itself and the write response, see [[Eagle DEMI|Eagle-DEMI]].
+The `demi-push-sweep` worker (`worker/demi-push-sweep.js`) retries eagle-api pushes to DEMI that failed. For the push itself and the write response, see [[Eagle DEMI|Eagle-DEMI]].
 
 ## Schedule
 
@@ -14,7 +14,7 @@ Kind order, parents first: `project`, `projectNotification`, `organization`, `gr
 `commentPeriod`, `recentActivity` (updates), `inspection`, `inspectionElement`, `inspectionItem`,
 `user`, `comment`.
 
-It pushes one row at a time, 400 ms between starts (about 150 a minute), at most 100 rows per kind
+It pushes one row at a time, 400 ms between starts, at most 100 rows per kind
 at startup and 500 per cron run.
 
 A whole-row push is safe after a DEMI takedown (`levelHeldAt`). Unflagged rows:
@@ -33,7 +33,7 @@ A hard delete leaves no row to flag. When its push fails, eagle-api writes a row
 | `body` | The body the controller pushed |
 | `createdAt` | Time the tombstone was written |
 
-After the flagged-row pass, the sweep drains the tombstones, parents first, oldest first, up to the per-kind limit above. It re-sends the kept `body` with `isDeleted: true` through the same push function.
+After the flagged-row pass, the sweep drains the tombstones, parents first, oldest first, up to the per-kind limit above. It re-sends the kept `body` with `isDeleted: true`.
 
 - A landed resend deletes the tombstone.
 - A failed resend updates `failedAt` and `error`.

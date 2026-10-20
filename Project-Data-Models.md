@@ -8,7 +8,6 @@ How a project is modelled in each of the three systems that hold one: Track, Eag
 | Eagle (`eagle-api`) | MongoDB, shared `epic` collection | `_id` (ObjectId) | EA process history |
 | DEMI (`eagle-demi`) | Cosmos DB for NoSQL | `id` (Track id as string) | Central data store, merge of both |
 
-
 ---
 
 ## Track
@@ -51,8 +50,7 @@ keys to code tables (`types`, `sub_types`, `proponents`, `regions` twice, `proje
 
 ### Gotchas
 
-- Deletes are soft. `is_deleted` everywhere, filtered in `find_all_projects()`. One real
-  `ON DELETE CASCADE` exists in the project graph.
+- Deletes are soft. `is_deleted` everywhere, filtered in `find_all_projects()`.
 - Three integer columns look like foreign keys and are not: `works.current_work_phase_id`,
   `event_configurations.parent_id`, `work_calendar_events.source_event_id`. Nothing stops them
   dangling.
@@ -74,8 +72,8 @@ keys to code tables (`types`, `sub_types`, `proponents`, `regions` twice, `proje
 One MongoDB document per project in the shared `epic` collection, discriminated by
 `_schemaName: 'Project'`.
 
-The defining feature: nearly every descriptive field lives inside near-identical
-sub-documents, one per Act, and `currentLegislationYear` names the live one.
+Nearly every descriptive field lives inside near-identical sub-documents, one per Act.
+`currentLegislationYear` names the live one.
 
 ```
 Project
@@ -92,21 +90,22 @@ Project
 
 A `$switch` on `currentLegislationYear` in `eagle-api/api/helpers/utils.js` merges the active block
 to the top level at query time. The stored shape is not the API shape. Anything querying MongoDB
-directly must pick the block itself or it reads nothing. This is the single biggest trap in the
-model.
+directly must pick the block itself or it reads nothing.
 
 ### Legislation registry
 
 `LEGISLATIONS` in `eagle-api/api/helpers/constants.js` lists every Act, keyed by year. The project
-schema, the `$switch`, the centroid check on save and the POST and PUT year handling all read it.
-`LEGISLATION_KEYS`, `DEFAULT_LEGISLATION_YEAR` and `LOCKED_KEYS` are derived from it.
+schema, the `$switch`, the centroid check on save and the POST and PUT year handling read it.
+`LEGISLATION_KEYS`, `DEFAULT_LEGISLATION_YEAR` and `LOCKED_KEYS` derive from it.
 
-| Year | Block | `label` | Flags |
-|------|-------|---------|-------|
-| 1996 | `legislation_1996` | `1996 Environmental Assessment Act` | |
-| 2002 | `legislation_2002` | `2002 Environmental Assessment Act` | `isDefault` |
-| 2018 | `legislation_2018` | `2018 Environmental Assessment Act` | |
-| 2025 | `legislation_2025` | `Building Canada Act` | `locked` |
+| Year | `label` | Flags |
+|------|---------|-------|
+| 1996 | `1996 Environmental Assessment Act` | |
+| 2002 | `2002 Environmental Assessment Act` | `isDefault` |
+| 2018 | `2018 Environmental Assessment Act` | |
+| 2025 | `Building Canada Act` | `locked` |
+
+The block for a year is `legislation_<year>`.
 
 | Property | Effect |
 |----------|--------|
@@ -121,11 +120,9 @@ locked Act. eagle-api refuses and writes nothing:
 
 | Call | Refused when | Status |
 |------|--------------|--------|
-| `PUT /api/project/{id}` | The project's current Act is locked and `legislationYear` names another year | 409 |
-| `PUT /api/project/{id}/publish` | The project's current Act is locked and `legislationYear` names another year | 409 |
+| `PUT /api/project/{id}` and `/publish` | The project's current Act is locked and `legislationYear` names another year | 409 |
 | `PUT /api/project/{id}/publish` | `legislationYear` is not the current year and the project has no content under it (year missing from `legislationYearList`, or the block has no `name`) | 409 |
-| `PUT /api/project/{id}` | `legislationYear` is not in the registry | 404 |
-| `PUT /api/project/{id}/publish` | `legislationYear` is not in the registry | 404 |
+| `PUT /api/project/{id}` and `/publish` | `legislationYear` is not in the registry | 404 |
 
 A request that omits `legislationYear`, or names the current year, is not refused. The check runs
 again at write time, so a project that moves under a locked Act between the read and the write is
@@ -144,9 +141,9 @@ also refused. POST with an unknown `legislationYear` answers `400`.
    - `phaseRowsYear`, optional: the year of the `List` phase rows to use when the Act has none of
      its own.
 
-   `detailed` is built for the 2018 stages only: `DETAILED_STAGES` and `DETAILED_PHASES` in
-   `src/app/pages/project/assessment-stages.ts` are the 2018 model. Another B.C. Act that needs a
-   to-scale view needs its own stage model there. Without one, use `phases`.
+   `detailed` fits the 2018 stages only (`DETAILED_STAGES` and `DETAILED_PHASES` in
+   `src/app/pages/project/assessment-stages.ts`). Another B.C. Act that needs a to-scale view needs its
+   own stage model there; without one, use `phases`.
 4. `eagle-demi`: nothing. The merge finds blocks by the pattern `legislation_YYYY`. See eagle-demi
    wiki `Sync-Architecture`.
 5. Check the index count on the shared collection. Each Act block adds 5 indexes and MongoDB
@@ -166,11 +163,12 @@ eagle-admin has per-year forms and is not covered by the registry.
 - Every model shares one collection. A query without `_schemaName` crosses types.
 - People are denormalised. `projectLead` (string) sits beside `projectLeadId` (ObjectId) and can
   drift.
-- `projectLeadId` and `responsibleEPDId` are optional on `POST /project` and `PUT /project/{projId}`.
-  A missing, null or empty value is stored as null. A value that is not a valid id answers 400 and
-  nothing is written. Clearing an id on update also clears its name string (`projectLead` or
-  `responsibleEPD`). `proponent` is still required on create. eagle-admin cannot open a project
-  where exactly one of the two ids is null; both null works.
+- `projectLeadId` and `responsibleEPDId` are optional on `POST /project` and `PUT /project/{projId}`:
+  - A missing, null or empty value is stored as null. A value that is not a valid id answers 400 and
+    nothing is written.
+  - Clearing an id on update also clears its name string (`projectLead` or `responsibleEPD`).
+  - `proponent` is required on create.
+  - eagle-admin cannot open a project where exactly one of the two ids is null; both null works.
 - `trackProjectId` is declared with a unique sparse index but is unpopulated in practice. The
   Track–Eagle link runs the other way, through Track's `epic_guid`.
 
@@ -181,8 +179,7 @@ eagle-admin has per-year forms and is not covered by the registry.
 A DEMI project is a merge, computed in `src/merge/project.js` and written to Cosmos.
 
 ```
-Track  src/data/track_projects_enriched.json — checked in, 382 records, 13 fields
-   │                                            NOT an API call. A static file.
+Track  src/data/track_projects_enriched.json — checked in, 382 records, 13 fields, no API call
    │  join on track.epic_guid = eagle._id
 Eagle  raw project document, from the seed or from the eagle-api push
    ▼
@@ -207,18 +204,17 @@ follow-up.
 
 ### Gotchas
 
-- `isPublished` mirrors the ACL. It is never an independent signal, in either merge path.
 - An empty or blank-only `read[]` on an Eagle record is stored as `['sysadmin']`. A missing one is
   stored at level 2 (`staff`). Neither becomes public. See [[Eagle DEMI|Eagle-DEMI]] for the ladder.
 - Nothing refreshes the Track snapshot. No cron, no webhook and no script regenerates
   `track_projects_enriched.json`; it moves only when someone commits a new one.
 - The snapshot carries 13 of Track's 28 columns. `capital_investment`, `ea_certificate`, the EAC
   dates, FTE counts, both region ids and the audit columns were dropped at capture.
-- `sources` holds the raw upstream payloads for re-merge traceability: `track`, `eagle`, and a
-  `wildfire` aggregate patched in by the wildfire sync. Only allowlisted keys are served through the
-  API. The eagle-api push preserves every block it does not itself rebuild.
-- Field sets are ragged. Every Track-precedence and Eagle-only field is copied only when the source
-  has a value, so two projects rarely carry the same key set.
+- `sources` holds the raw upstream payloads: `track`, `eagle`, and a `wildfire` aggregate patched in
+  by the wildfire sync. Only allowlisted keys are served through the API. The eagle-api push
+  preserves every block it does not itself rebuild.
+- Field sets are ragged. Each Track-precedence and Eagle-only field is copied only when the source has
+  a value, so two projects rarely carry the same keys.
 - `updatedAt` is merge time. It records when DEMI last rebuilt or last accepted a push, not when the
   project changed upstream.
 - Seven of the 382 Track records carry a positive longitude — a dropped minus sign, handled at merge
@@ -230,8 +226,6 @@ follow-up.
 
 | What | Value | Source |
 |------|-------|--------|
-| Track projects in the snapshot | 382 | `src/data/track_projects_enriched.json` |
-| Snapshot records with an empty `epic_guid` | 28 | same file |
 | Public Eagle projects, prod | 358 | `GET /api/public/search?dataset=Project`, measured 2026-08-26 |
 | Snapshot `epic_guid` against prod Eagle | 348 matched, 28 unlinked, 6 dangling | measured 2026-08-26 |
 

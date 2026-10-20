@@ -9,20 +9,23 @@ EPIC runs two products in separate OpenShift namespaces:
 
 Engagements flow ENGAGE to DEMI to EAGLE. ENGAGE pushes each engagement to DEMI with
 `PUT /engage/engagements/:engagementId` through APIM (subscription `engage`). DEMI owns those
-rows. DEMI's sync-out (Storage queue `sync-out`, a worker, and an Eagle consumer) writes them into
-EAGLE as comment periods marked `isMet: true`, through eagle-api's protected `/api/commentperiod`
-endpoints. The consumer signs in with Keycloak client `demi-sync-out` (client credentials, realm
-role `staff`). Nothing writes EAGLE's MongoDB directly. eagle-api mirrors every comment period
-write back to DEMI, and for an ENGAGE-owned row DEMI accepts only the Eagle-owned fields. The
-Eagle consumer is removed when eagle-public's Angular line retires.
+rows.
 
-Traffic from ENGAGE is one-way: EAGLE never calls ENGAGE. For the sync-out worker see the DEMI
-wiki pages `Sync-Architecture` and `ADR-014-Sync-Out`.
+DEMI's sync-out (Storage queue `sync-out`, a worker, and an Eagle consumer) writes them into EAGLE as
+comment periods marked `isMet: true`, through eagle-api's protected `/api/commentperiod` endpoints.
+The consumer signs in with Keycloak client `demi-sync-out` (client credentials, realm role `staff`).
+Nothing writes EAGLE's MongoDB directly.
+
+eagle-api mirrors every comment period write back to DEMI. For an ENGAGE-owned row DEMI accepts only
+the Eagle-owned fields.
+
+EAGLE never calls ENGAGE. For the sync-out worker see the DEMI wiki pages `Sync-Architecture` and
+`ADR-014-Sync-Out`.
 
 ## Sync target
 
 `EPIC_SYNC_TARGET` in `met-api` and `met-cron` selects where ENGAGE pushes. The sections below
-describe the payload and calls for the `eagle` path, a direct push to eagle-api.
+describe the `eagle` path, a direct push to eagle-api.
 
 | Value | ENGAGE pushes to |
 |-------|------------------|
@@ -69,23 +72,22 @@ sequenceDiagram
     end
 ```
 
-`project_tracking_id` is stored on `EngagementMetadataModel` after the first successful POST, and
-every later call uses it to build the PUT or DELETE URL. If it is absent, the next sync creates a
-new comment period with a POST.
+`project_tracking_id` is stored on `EngagementMetadataModel` after the first successful POST. Every
+later call uses it to build the PUT or DELETE URL.
 
 ## Sync triggers
 
 Every one of these calls `ProjectService.update_project_info()`, except the last:
 
-| Event | ENGAGE code | eagle-api call |
-|-------|------------|----------------|
-| Engagement created | `engagement_service.create_engagement()` | POST |
-| Engagement edited, published or unpublished | `engagement_service.edit_engagement()` | PUT |
-| Scheduled auto-publish | `engagement_service.publish_scheduled_engagements()` | PUT |
-| Engagement closed when due | `engagement_service.close_engagements_due()` | PUT |
-| Engagement slug changed | `engagement_slug_service.update_engagement_slug()` | PUT |
-| Engagement metadata created or updated | `engagement_metadata_service.create_metadata()`, `update_metadata()` | POST or PUT |
-| Engagement deleted | `engagement_service.delete()` → `delete_from_epic()` | DELETE |
+| Event | eagle-api call |
+|-------|----------------|
+| Engagement created | POST |
+| Engagement edited, published or unpublished | PUT |
+| Scheduled auto-publish | PUT |
+| Engagement closed when due | PUT |
+| Engagement slug changed | PUT |
+| Engagement metadata created or updated | POST or PUT |
+| Engagement deleted (`delete_from_epic()`) | DELETE |
 
 ## Payload
 
@@ -102,44 +104,34 @@ Built by `ProjectService._construct_epic_payload()`.
 | `dateCompleted` | ISO date | Engagement end, UTC |
 | `instructions` | string | Engagement description |
 | `informationLabel` | string | Engagement name |
-| `commentTip` | string | Always empty |
+| `commentTip`, `openHouse`, `relatedDocuments` | string | Always empty |
 | `milestone` | ObjectId | From the `EPIC_MILESTONE` setting |
-| `openHouse` | string | Always empty |
-| `relatedDocuments` | string | Always empty |
 | `project` | ObjectId | eagle-api Project `_id` |
 
-ENGAGE sends `openHouse`; eagle-api reads `openHouses`. The value is always empty, so nothing is
-lost, but the two names do not match.
+ENGAGE sends `openHouse`; eagle-api reads `openHouses`. The value is always empty, so the mismatch
+loses nothing.
 
 ## Visibility
 
-eagle-api stores `isPublished` on the CommentPeriod document and derives the `read` array from it
-on both POST and PUT:
+eagle-api stores `isPublished` on the CommentPeriod and derives `read` from it on POST and PUT:
 
-- `isPublished: true` → `read` is `['public', 'staff', 'sysadmin']`, so citizens see the comment
-  period in eagle-public.
+- `isPublished: true` → `read` is `['public', 'staff', 'sysadmin']`: citizens see the comment period.
 - `isPublished: false` → `read` is `['staff', 'sysadmin']`, staff only.
 
 If a caller omits `isPublished`, eagle-api falls back to whether the incoming `read` array contains
 `'public'`.
 
-ENGAGE derives the flag from engagement status:
-
-| ENGAGE status | `isPublished` sent | Publicly visible |
-|---------------|--------------------|------------------|
-| Draft | `false` | No |
-| Scheduled | `true` | Yes, as pending |
-| Published | `true` | Yes, as open |
-| Closed | `true` | Yes, as closed |
-| Unpublished | `false` | No |
+ENGAGE derives the flag from engagement status (see the `isPublished` row above). Scheduled,
+Published and Closed engagements are visible, as pending, open and closed. Draft and Unpublished
+are not.
 
 ## Project notifications
 
-A project notification has no separate CommentPeriod document. ENGAGE writes the commenting fields
-onto the `ProjectNotification` document instead.
+A project notification has no CommentPeriod document. ENGAGE writes the commenting fields onto the
+`ProjectNotification` document.
 
-ENGAGE first probes `GET /api/project/{id}`; a non-200 means the id is a project notification and
-`GET /api/projectNotification/{id}` is used instead. The update is
+ENGAGE first probes `GET /api/project/{id}`; a non-200 means the id is a project notification, read
+with `GET /api/projectNotification/{id}`. The update is
 `PUT /api/projectNotification/{id}?publish={true|false}` carrying `dateStarted`, `dateCompleted`,
 `isMet`, `metURL` and a `pcp` state derived from the current time against the engagement dates:
 
@@ -160,27 +152,27 @@ grant. Credentials live in the `epic-keycloak-details` Secret in the `c72cba` na
 `EPIC_KC_CLIENT_ID`, `EPIC_KEYCLOAK_SERVICE_ACCOUNT_ID`, `EPIC_KEYCLOAK_SERVICE_ACCOUNT_SECRET` and
 `EPIC_JWT_OIDC_ISSUER`.
 
-`EPIC_URL` in the `met-api` ConfigMap holds the target environment's `/api/commentperiod` URL and is
-what points a given ENGAGE namespace at the matching EAGLE namespace. The project-notification calls
-derive their base URL by stripping the last path segment from it.
+`EPIC_URL` in the `met-api` ConfigMap holds the target environment's `/api/commentperiod` URL, which
+points an ENGAGE namespace at the matching EAGLE namespace. Project-notification calls strip the last
+path segment from it for their base URL.
 
 ## eagle-admin behaviour
 
-Clicking an `isMet` comment period that has a `metURLAdmin` — in the comment period table or in the
-project banner — opens that ENGAGE admin URL in a new tab instead of navigating to the eagle-admin
-detail page. That redirect is what keeps ENGAGE-managed periods out of eagle-admin's editor;
-eagle-admin's own create, edit and delete calls are generic and carry no `isMet` check.
+Clicking an `isMet` comment period with a `metURLAdmin`, in the comment period table or the project
+banner, opens that ENGAGE admin URL in a new tab instead of the eagle-admin detail page. That keeps
+ENGAGE-managed periods out of eagle-admin's editor; its create, edit and delete calls carry no
+`isMet` check.
 
 Publish and unpublish stay available through `PUT /api/commentperiod/{id}/publish` and
 `PUT /api/commentperiod/{id}/unpublish`.
 
 ## eagle-public behaviour
 
-eagle-public (Angular line) reads comment period data from DEMI and makes no ENGAGE API call at
-runtime. The site is read-only: it has no comment form, file upload or CAC sign-up. Comments are
-taken in ENGAGE only. A comment period with `isMet` and an http or https `metURL` shows a link to
-ENGAGE that opens in a new tab. Legacy comments are stored in DEMI and read through
-`/demi-search/search?dataset=Comment`.
+eagle-public (Angular line) reads comment period data from DEMI and makes no ENGAGE API call. The
+site is read-only: no comment form, file upload or CAC sign-up. Comments are taken in ENGAGE only.
+
+A comment period with `isMet` and an http or https `metURL` shows a link to ENGAGE that opens in a
+new tab. Legacy comments are stored in DEMI and read through `/demi-search/search?dataset=Comment`.
 
 ## Related
 

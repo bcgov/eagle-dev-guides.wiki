@@ -16,11 +16,9 @@ gh workflow run "Deploy eagle-public to Azure production (LIVE SITE)" --repo bcg
 
 ## eagle-admin on test and prod
 
-Test and prod serve `/admin/` from a storage static website. The OpenShift `eagle-admin` hosting
-is retired: the Helm release, Deployment, Service and Routes in `6cdc9e-dev` and `6cdc9e-test`
-are removed, and dev has no admin app. Prod keeps Deployment `eagle-admin` (0 replicas), Service,
-Route `eagle-admin-direct`, ConfigMap `eagle-admin-env-js` and the `6cdc9e-tools` image streams and
-build configs, for the rollback below only. `helm rollback` does not apply.
+Test and prod serve `/admin/` from a storage static website, and dev has no admin app. Prod keeps
+the OpenShift objects listed in [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the
+rollback below only. `helm rollback` does not apply.
 
 To return to an earlier tag, run `Deploy to Azure Test` or `Deploy to Azure Production` with that
 tag as `version` ([[Deployment Pipeline|Deployment-Pipeline]]).
@@ -39,8 +37,8 @@ Test has no OpenShift fallback; its objects are removed. Use the tag redeploy ab
 2. Set `adminOrigin = 'openshift'` in `azure/main.prod.bicepparam` in `eagle-edge` and deploy by
    tag. A deploy from the old param file points the route at storage again.
 
-The switch takes about 20 minutes to reach every edge location. During that time users can get 404
-for hashed assets, because the two origins carry different builds.
+The switch takes about 20 minutes to reach every edge location, and users can get 404 for hashed
+assets meanwhile because the origins carry different builds.
 
 The methods below are for the other OpenShift repos.
 
@@ -74,14 +72,6 @@ What the workflows do with an existing tag:
 An image tag exists only for versions that went through `Deploy to Test`. To go back to a version
 that has no image, run `Deploy to Test` with that tag first.
 
-```mermaid
-flowchart LR
-    A[version=v1.1.0] --> B{Git tag exists?}
-    B -->|Yes| C[Verify image v1.1.0]
-    C --> D[Tag v1.1.0 → prod]
-    D --> E[helm upgrade at tag]
-```
-
 ## Method 2: `helm rollback`
 
 Fastest for "the previous release worked". Rolls back the whole release, image and values.
@@ -99,9 +89,9 @@ right tag or fix forward.
 
 ## Front Door edge
 
-Front Door routes each app straight to its origin; the `rproxy` proxy is retired (see
-[[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]). There is no in-cluster eagle-public
-to fall back to. If Front Door is down, fix or redeploy the Azure side.
+Front Door routes each app straight to its origin, and rproxy is retired (see
+[[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]). No in-cluster eagle-public exists to
+fall back to, so if Front Door is down, fix or redeploy the Azure side.
 
 To put rproxy back in the path:
 
@@ -109,8 +99,9 @@ To put rproxy back in the path:
    `oc scale deploy rproxy -n 6cdc9e-prod --replicas=2`.
 2. Test has no `rproxy` release. Restore it in `6cdc9e-test` with `helm rollback rproxy 59`.
 3. Where the Deployment is deleted, redeploy the `eao-nginx` chart from the archived repo.
-4. Revert the edge routes as described in the `eagle-edge` README. Scaling rproxy up does not
-   move Front Door traffic. See also [[Front Door Per-App Split|Front-Door-Per-App-Split]].
+4. Send `api-passthrough` back to rproxy: empty the per-app origin params, or set `legacyBackend`
+   true, and deploy the edge (steps in the `eagle-edge` README, "To roll back from the split to the
+   pass-through"). Scaling rproxy up does not move Front Door traffic.
 
 DNS rollback for `projects.eao.gov.bc.ca` is the A record `142.34.194.118`. It works only while
 the prod-external Route and its Entrust certificate exist.

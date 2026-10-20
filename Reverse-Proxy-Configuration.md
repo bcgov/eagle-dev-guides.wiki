@@ -2,7 +2,6 @@
 
 **Retired.** `rproxy` is the nginx reverse proxy in the `eao-nginx` repo (archived). Azure Front
 Door routes the public hostnames to each app directly, so rproxy carries no public app traffic on test and prod.
-Dev still runs rproxy behind the `eagle-public` Route at `/`.
 
 See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for routes and patterns, and
 [[Azure Hosting|Azure-Hosting-Cutover]] for the profile. This page maps each nginx function to
@@ -40,16 +39,15 @@ Route. Prod sets `route.enabled: false`, so the chart renders no `eagle-api` Rou
 eagle-public has no OpenShift objects of its own; the dev Route above is the one rproxy serves.
 Edge rollback steps are in [[Rollback Procedures|Rollback-Procedures]].
 
-eagle-admin has no OpenShift objects in dev or test. It is served from Azure storage on test and
-prod, and dev has no admin app. Prod keeps the `eagle-admin` Deployment at 0 replicas for rollback
-only.
+eagle-admin has no OpenShift objects in dev or test; see
+[[Front Door Per-App Split|Front-Door-Per-App-Split]] for its origin and the prod rollback objects.
 
 ## rproxy per environment
 
 | Environment | State |
 |---|---|
-| Dev | 1 replica, in use. Route `eagle-public` on the dev host sends `/` to rproxy, which proxies to the Front Door test beta site |
-| Test | Helm release uninstalled, no Route. Restore with `helm rollback rproxy 59` |
+| Dev | 1 replica (measured 2026-10-20). Route `eagle-public` on the dev host sends `/` to rproxy, which proxies to the Front Door test beta site |
+| Test | Helm release uninstalled, no Deployment or Route (measured 2026-10-20). Restore with `helm rollback rproxy 59` |
 | Prod | Deployment at 0 replicas, scaled on the cluster outside Helm. The Helm release still has `replicaCount: 2` |
 
 Never point a new Route at rproxy.

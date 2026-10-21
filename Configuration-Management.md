@@ -24,7 +24,7 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, which the bro
 
 ## Keys served
 
-`GET /api/config` returns up to 18 keys. Seventeen are listed as `PUBLIC_KEYS` in
+`GET /api/config` returns up to 19 keys. Eighteen are listed as `PUBLIC_KEYS` in
 `eagle-api/api/controllers/config.js`; `ANALYTICS_API_URL` is added by the controller.
 `EXTENDED_PROJECT_PAGES` is present only when it is set.
 
@@ -43,6 +43,7 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, which the bro
 | `KEYCLOAK_ENABLED` | boolean | Enable authentication |
 | `ANALYTICS_API_URL` | string | Always empty string. Retirement shim: keeps the retired penguin-analytics client off in frontends whose `env.js` still bakes in `/analytics`. Goes away once eagle-public reaches v3.0.0 |
 | `EAGLE_ANALYTICS_URL` | string | eagle-analytics endpoint, `/api/usage` on deployed environments |
+| `CENTRE_API_URL` | string | EPIC.centre API base URL. eagle-admin records a signed-in IDIR user's last access there. Empty default, eagle-admin makes no call |
 | `SURVEY_URL` | string | External survey link |
 | `SHOW_SURVEY_BANNER` | boolean | Display the survey banner |
 | `APPINSIGHTS_CONNECTION_STRING` | string | Application Insights connection string, loaded by eagle-public and eagle-admin browser telemetry. Empty default turns telemetry off. See [[Error Logging|Error-Logging]] |

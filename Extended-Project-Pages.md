@@ -30,7 +30,7 @@ Every part is optional. An absent part is not drawn, and the standard piece stay
 | `version` | Must be `1`. Required | |
 | `displayName` | Replaces the project name in the masthead, breadcrumb and tab strip | Record name |
 | `masthead.badge` | Gold pill above the title | No pill |
-| `masthead.subLine` | Lines joined with " · " under the title | Proponent and location from the record |
+| `masthead.subLine` | Lines joined with " · " under the title | Proponent, town and region from the record |
 | `masthead.actions` | External links shown after Subscribe, in order | The Short link action |
 | `panel.timeline` | Draws the page's `timeline` in the progress slot of the summary panel. Needs `timeline` | Assessment rail |
 | `panel.facts` | Label and value rows in the summary panel. `statusDot` puts a dot before a value | Status, EA decision, Type, Location and Proponent from the record |

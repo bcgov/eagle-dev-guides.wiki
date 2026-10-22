@@ -33,7 +33,7 @@ route puts both on one origin, so the API keeps a CORS allow-list of the fronten
 
 | Part | Where | What it is |
 |------|-------|-----------|
-| API | `api/` | Azure Functions v4, Node 22. HTTP routes for the subscriber flow, event ingest, external sends, health and staff screens. An Event Grid trigger handles delivery reports. Two timers send mail. |
+| API | `api/` | Azure Functions v4, Node 22. HTTP routes for the subscriber flow, event ingest, external sends, health and staff screens. An Event Grid trigger handles delivery reports. One timer, `campaignSlice`, sends mail. |
 | Web | `web/` | React 19 and Vite 8, built with Node 24. Public subscribe and manage screens plus the staff screens. Its own package, not part of the root Yarn workspace. |
 | Infrastructure | `azure/` | Bicep: Cosmos account, Function App, static site, identity. Email is a separate deployment, `azure/email.bicep`. |
 | CI and deploy | `.github/workflows/` | `pr.yaml` and `deploy-staging.yaml`. |
@@ -58,12 +58,10 @@ listed in the setting `SEND_CLIENTS`, and attributes the send to that entry's id
 
 An unlisted client gets 401. A listed client with another user gets 403.
 
-Mail goes out in three ways:
+Mail goes out in two ways:
 
 - Campaigns: staff write an email template and start a campaign. A timer (`campaignSlice`) runs every
-  5 minutes, except during the 14:00 UTC hour, and sends the campaign in slices.
-- Daily digest: a timer (`dailyDigest`) runs at 14:00 UTC. It sends each subscriber one message that
-  covers the previous UTC day's events for every service they follow.
+  5 minutes and sends the campaign in slices.
 - Transactional mail from ENGAGE: met-api and met-cron post one email per request to
   `POST /api/messages`.
 
@@ -176,7 +174,7 @@ compile and a contrast check (`pr.yaml`).
 | Why Functions and Cosmos, and why not listmonk | `docs/adr/0001-runtime-and-datastore.md` |
 | Subscriber routes | `api/functions/subscriptions.js` |
 | Staff routes | `api/functions/staff.js` |
-| Event ingest and daily digest | `api/functions/events.js` |
+| Event ingest | `api/functions/events.js` |
 | External sends | `api/functions/messages.js`, `api/src/messages.js`, `README.md` (Service senders) |
 | Bicep | `azure/main.bicep`, `azure/modules/` |
 | Web routes | `web/src/router.tsx` |

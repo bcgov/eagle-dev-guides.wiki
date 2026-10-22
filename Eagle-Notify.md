@@ -100,9 +100,14 @@ Subscriber confirmations keep the last slots.
 Events come from DEMI. When an update is published, demi-api posts it to `POST /api/events` with a
 function key. The payload and retry rules are in [[Eagle DEMI|Eagle-DEMI]].
 
-Staff edit emails in a block editor in the browser. The server stores MJML and compiles it to HTML,
-with Handlebars filling in the variables. The plain-text part is derived from that HTML. Nothing the
-browser produces is sent as is.
+Staff write the message in a text box, in a small markup with `((field))` placeholders. The server
+turns the markup into MJML and compiles it to HTML, and Handlebars fills in the fields. The
+plain-text part is derived from that HTML.
+
+Nothing the browser produces is sent as is.
+
+Each save keeps the replaced version, and staff can view, restore or delete a template. The markup
+and the field list are in the eagle-notify README.
 
 Azure Communication Services reports delivery results through Event Grid. The API records bounces
 against the subscriber.

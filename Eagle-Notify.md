@@ -109,6 +109,37 @@ Nothing the browser produces is sent as is.
 Each save keeps the replaced version, and staff can view, restore or delete a template. The markup
 and the field list are in the eagle-notify README.
 
+Markup link rules: a link must start with `https://`, and its address cannot hold `(`, `)` or `@`
+before the path. A line that holds only a yes/no condition, such as `((has_profanity??text))`,
+disappears when the field is false. It leaves no empty bullet or blank line.
+
+The templates list has three buttons: New folder, Copy template and Create template. Copy template
+opens a panel, "Copy an existing template", with a search box. Each row has a Copy button. It opens
+the editor at `#/admin/templates/new?copy=<id>` with the name "Copy of <name>" and the other fields
+filled in. Nothing is saved until the user saves. A template saved by the old MJML editor has no
+markup, so it cannot be copied until someone opens it and saves it once.
+
+Saving a new template returns to the list with the message `Template "<name>" saved`. Saving an
+existing one stays in the editor and shows "Changes saved".
+
+A user who does not cover every application cannot edit, delete or restore an "All applications"
+template. The API answers a delete with `403 forbidden_application` and a save with `422`.
+
+Limits:
+
+| What | Limit |
+|------|-------|
+| Name, subject | 200 characters each |
+| Message markup | 128 KiB |
+| Save request | 256 KiB |
+| Finished message (HTML) | 512 KiB |
+| Saves | 60 per user per 10 minutes |
+| Previews | 180 per user per 10 minutes |
+
+The editor shows its own message for too many saves (`429`) and for a save that is too large
+(`413`). The preview leaves out a logo that is not an uploaded or built-in one, and lists the
+problem "Use an uploaded logo".
+
 Azure Communication Services reports delivery results through Event Grid. The API records bounces
 against the subscriber.
 

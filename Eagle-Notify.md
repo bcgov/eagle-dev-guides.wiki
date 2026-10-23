@@ -12,7 +12,7 @@ Local setup and publishing steps are in the repo
 
 ```mermaid
 flowchart LR
-    Citizen["Citizen"] -->|"email links"| Pages["Storage static site<br/>React app"]
+    Citizen["Citizen"] -->|"email links"| Pages["Front Door<br/>React app"]
     Citizen -->|"subscribe form on project pages"| API
     Pages --> API["notify-api-&lt;env&gt;<br/>Azure Functions"]
     Staff["Staff (IDIR)"] --> Pages
@@ -25,9 +25,10 @@ flowchart LR
     ACS -.->|"delivery reports<br/>(Event Grid)"| API
 ```
 
-The service has two parts on two hostnames: a static React site and a Function App. No Front Door
-route puts both on one origin, so the API keeps a CORS allow-list of the frontends that call it
-(`frontendHostNames` in `azure/main.test.bicepparam`).
+The service has two parts: a static React site and a Function App. In test, both sit behind one Azure
+Front Door host, `notify-web-test-baamfngugpgmg5hg.a02.azurefd.net` (profile `eagle-edge-test`, site
+`notify-web`). The route `/*` goes to the storage `$web` origin and `/api/*` goes to `notify-api-test`.
+The browser calls the API on the same origin, so no CORS entry is needed.
 
 ## Parts
 
@@ -48,7 +49,9 @@ not a scheduled job.
 Staff sign in with Keycloak. The React app starts the IDIR sign-in only on the staff routes. The API
 checks every staff request itself (`api/src/auth.js`): it verifies the token signature against the
 realm keys, then checks the issuer, the client the token was issued to, and a staff role. See
-[[Keycloak Configuration|Keycloak-Configuration]] for the realm.
+[[Keycloak Configuration|Keycloak-Configuration]] for the realm. In test, the `epic-notify` client lists the
+Front Door host in its redirect URIs and web origins, and `/admin/signin` on that host as the
+post-logout URI.
 
 The staff routes accept the clients in `SSO_ALLOWED_CLIENTS` and the roles in `STAFF_ROLES`.
 
@@ -115,7 +118,7 @@ disappears when the field is false. It leaves no empty bullet or blank line.
 
 The templates list has three buttons: New folder, Copy template and Create template. Copy template
 opens a panel, "Copy an existing template", with a search box. Each row has a Copy button. It opens
-the editor at `#/admin/templates/new?copy=<id>` with the name "Copy of <name>" and the other fields
+the editor at `/admin/templates/new?copy=<id>` with the name "Copy of <name>" and the other fields
 filled in. Nothing is saved until the user saves. A template saved by the old MJML editor has no
 markup, so it cannot be copied until someone opens it and saves it once.
 
@@ -163,8 +166,12 @@ external template id counts under an `ext-<id>` day row.
 
 ## Web app
 
-- react-router 7 runs in hash-router mode. The static site has no rewrite rule, and the subscriber
-  code in an email link sits after the `#`, so it never reaches a server log.
+- react-router 7 uses path routes (`createBrowserRouter`). Email links look like
+  `${SITE_BASE_URL}${route}#${query}`. The subscriber code stays in the `#` fragment, so it never
+  reaches a server log. Manage calls `POST /api/subscriptions/manage`.
+  The SPA turns an old `#/` hash link into the matching path route.
+- The runtime config file `env.js` holds `SITE_URL`. API calls use the same origin, so there is no
+  API URL setting.
 - Staff screens are lazy-loaded, so a citizen who opens an unsubscribe link downloads no staff code.
 - Styling vendors the eagle-design-kit CSS.
 - The staff landing page is the Dashboard. It shows emails sent and failed for Today, the last 7 days
@@ -181,7 +188,7 @@ external template id counts under an `ext-<id>` day row.
 
 | Environment | State |
 |-------------|-------|
-| test (staging) | API at `notify-api-test.azurewebsites.net`. Pages on the storage account's static site. Cosmos account `notify-cosmos-test`. Email through an Azure Communication Services resource. |
+| test (staging) | Site at `https://notify-web-test-baamfngugpgmg5hg.a02.azurefd.net`. API at `notify-api-test.azurewebsites.net`, reached through the site's `/api/*` route. The Function App setting `SITE_BASE_URL` is the Front Door URL, set from `siteBaseUrl` in `azure/main.test.bicepparam`. The storage static site is only the Front Door origin. Cosmos account `notify-cosmos-test`. Email through an Azure Communication Services resource. |
 | prod | None. |
 
 Staging is spelled `test` in Azure and in the GitHub environment name.

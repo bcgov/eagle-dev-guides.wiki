@@ -54,13 +54,14 @@ no dev estate: each Azure repo has a staging workflow and a tag-driven prod work
 | WAF / security policy | `eagleedgetestwaf` / `sp-test` | `eagleedgeprodwaf` / `sp-prod` |
 | Shared identity, Log Analytics, App Insights | `eagle-search-identity-test`, `eagle-search-logs-test`, `eagle-search-insights-test` (misnamed, shared with demi-api and eagle-search-api — never rename) | none (another subscription); prod's own Log Analytics/App Insights pair belongs to the availability test |
 
-Storage `$web` behind Front Door hosts both bundles because Azure Static Web Apps is ruled out: the
+Storage `$web` behind Front Door hosts the eagle-public bundle, the eagle-admin bundle and the
+eagle-notify web app (each in its own storage account) because Azure Static Web Apps is ruled out: the
 Resource-Locations policy on `bcgov-managed-lz-live` has no region in common with the `staticSites`
 region list.
 
 Endpoint hostnames are `<name>-<hash>.<zone>.azurefd.net`, with the hash and the zone assigned by
-Azure at deploy time (this profile got `a02` and `a01`). Read them from the `edgeEndpointHostNames` deployment output or `epic_azure_status`,
-never compose one. A wrong zone code still resolves through that zone's wildcard and returns 404 for
+Azure at deploy time (the test profile got `a02`, the prod profile `a01`). Read them from the `edgeEndpointHostNames`
+deployment output or `epic_azure_status`, never compose one. A wrong zone code still resolves through that zone's wildcard and returns 404 for
 every page even though the deployment reports success.
 
 ## Custom domains and WAF

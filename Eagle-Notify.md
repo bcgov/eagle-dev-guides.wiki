@@ -25,12 +25,13 @@ flowchart LR
     ACS -.->|"delivery reports<br/>(Event Grid)"| API
 ```
 
-The service has two parts: a static React site and a Function App. In test, both sit behind one Azure
-Front Door host, `notify-web-test-baamfngugpgmg5hg.a02.azurefd.net` (profile `eagle-edge-test`, site
-`notify-web`). The route `/*` goes to the storage `$web` origin and `/api/*` goes to `notify-api-test`.
-The site calls the API on the same origin, so it needs no CORS entry. The other frontends that call
-the API (the DEMI frontend, DEMI admin, eagle-public-next, test.projects and its project-page
-subscribe form) stay in the CORS allow-list, `frontendHostNames` in `azure/main.test.bicepparam`.
+The service has two parts: a static React site and a Function App. In test, both sit behind one
+Azure Front Door host, `notify-web-test-baamfngugpgmg5hg.a02.azurefd.net` (profile
+`eagle-edge-test`, site `notify-web`). The route `/*` goes to the storage `$web` origin and
+`/api/*` goes to `notify-api-test`. The site calls the API on the same origin, so it needs no CORS
+entry. The other frontends that call the API are in the CORS allow-list, `frontendHostNames` in
+`azure/main.test.bicepparam`: the DEMI frontend, DEMI admin, eagle-public-next and test.projects
+(the project-page subscribe form on eagle-public-next and test.projects).
 
 ## Parts
 
@@ -168,17 +169,19 @@ external template id counts under an `ext-<id>` day row.
 
 ## Web app
 
-- react-router 7 uses path routes (`createBrowserRouter`). The `notify-web` Front Door site has an SPA
-  fallback, so a deep path answers 200. The bare storage host has no rewrite.
+- react-router 7 uses path routes (`createBrowserRouter`). The `notify-web` Front Door site has an
+  SPA fallback, so a deep path answers 200. The storage host answers a deep path with 404 and its
+  404 document, `index.html`, which is how the SPA there can redirect (`legacy-url.ts`).
 - Manage and unsubscribe links are site links: `siteLink()` in `api/src/mail.js` builds
   `${SITE_BASE_URL}${route}#${query}`, so the subscriber code stays in the `#` fragment and never
-  reaches a server log. Confirm and undo links are API links on `PUBLIC_BASE_URL`, with the code in
-  the query string. Manage calls `POST /api/subscriptions/manage`.
+  reaches a server log. Confirm and undo links, and the RFC 8058 one-click `List-Unsubscribe` header
+  link, are API links on `PUBLIC_BASE_URL`, with the code in the query string. Manage calls
+  `POST /api/subscriptions/manage`.
 - The SPA turns a `#/` link into the matching path route. On the storage host it redirects the link
   to `SITE_URL` (`web/src/core/legacy-url.ts`).
-- The runtime config file `env.js` holds `SITE_URL`, `ENVIRONMENT` and the `KEYCLOAK_*` keys. It sets
-  no API URL: calls go to the same origin, and `web/src/core/config.ts` still reads `NOTIFY_API` as an
-  optional base.
+- The runtime config file `env.js` holds `SITE_URL`, `ENVIRONMENT` and the `KEYCLOAK_*` keys. It
+  sets no API URL: calls go to the same origin, and `web/src/core/config.ts` reads `NOTIFY_API` as
+  an optional base.
 - Staff screens are lazy-loaded, so a citizen who opens an unsubscribe link downloads no staff code.
 - Styling vendors the eagle-design-kit CSS.
 - The staff landing page is the Dashboard. It shows emails sent and failed for Today, the last 7 days
@@ -195,7 +198,7 @@ external template id counts under an `ext-<id>` day row.
 
 | Environment | State |
 |-------------|-------|
-| test (staging) | Site at `https://notify-web-test-baamfngugpgmg5hg.a02.azurefd.net`, which reaches the API through `/api/*`. `SITE_BASE_URL` on the Function App is that URL, set from `siteBaseUrl` in `azure/main.test.bicepparam`. `PUBLIC_BASE_URL` stays `https://notify-api-test.azurewebsites.net`: confirm and undo links in mail, the project-page subscribe form, DEMI and ENGAGE call that host directly. The storage static site is the Front Door origin. Links in mail already sent still land there and are redirected to `SITE_URL`. Cosmos account `notify-cosmos-test`. Email through an Azure Communication Services resource. |
+| test (staging) | Site at `https://notify-web-test-baamfngugpgmg5hg.a02.azurefd.net`, which reaches the API through `/api/*`. `SITE_BASE_URL` on the Function App is that URL, set from `siteBaseUrl` in `azure/main.test.bicepparam`. `PUBLIC_BASE_URL` is `https://notify-api-test.azurewebsites.net`: confirm and undo links in mail, the one-click `List-Unsubscribe` header URL, the project-page subscribe form, DEMI and ENGAGE call that host directly. The storage static site is the Front Door origin. Links in mail already sent still land there and are redirected to `SITE_URL`. Cosmos account `notify-cosmos-test`. Email through an Azure Communication Services resource. |
 | prod | None. |
 
 Staging is spelled `test` in Azure and in the GitHub environment name.

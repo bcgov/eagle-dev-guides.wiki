@@ -48,21 +48,21 @@ no dev estate: each Azure repo has a staging workflow and a tag-driven prod work
 | eagle-public endpoint | `eagle-public-test-dbg8ghh8gjd0bscx.a02.azurefd.net` | `eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net` |
 | Storage (`$web`) | `eaglepubtestvymaysch2agd` | `eaglepubprodrhj3zycszo6j` (`.z9.web.core.windows.net`) |
 | eagle-admin storage (`$web/admin/`) | `eagleadmtestvymaysch2agd` | `eagleadmprodrhj3zycszo6j` |
-| Also on this profile | DEMI frontend + DEMI admin endpoints (own storage, own CSP); eagle-notify `notify-web` endpoint (`/*` to its `$web` storage, `/api/*` to `notify-api-test`) and `notify-assets` (email images) | nothing else |
+| Also on this profile | DEMI frontend + DEMI admin endpoints (own storage, own CSP); eagle-notify endpoints `notify-web-test` (site `notify-web`: `/*` to its `$web` storage, `/api/*` to `notify-api-test`) and `notify-assets-test` (email images) | nothing else |
 | Backend origin | per-app origins, see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] | per-app origins, see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] |
 | Custom domains | `test.projects.eao.gov.bc.ca`, `www.test.projects.eao.gov.bc.ca` | `projects.eao.gov.bc.ca`, `www.projects.eao.gov.bc.ca` |
 | WAF / security policy | `eagleedgetestwaf` / `sp-test` | `eagleedgeprodwaf` / `sp-prod` |
 | Shared identity, Log Analytics, App Insights | `eagle-search-identity-test`, `eagle-search-logs-test`, `eagle-search-insights-test` (misnamed, shared with demi-api and eagle-search-api — never rename) | none (another subscription); prod's own Log Analytics/App Insights pair belongs to the availability test |
 
-Storage `$web` behind Front Door hosts the eagle-public bundle, the eagle-admin bundle and the
-eagle-notify web app (each in its own storage account) because Azure Static Web Apps is ruled out: the
-Resource-Locations policy on `bcgov-managed-lz-live` has no region in common with the `staticSites`
-region list.
+Storage `$web` behind Front Door hosts each bundle in its own storage account because Azure Static
+Web Apps is ruled out: the Resource-Locations policy on `bcgov-managed-lz-live` has no region in
+common with the `staticSites` region list.
 
 Endpoint hostnames are `<name>-<hash>.<zone>.azurefd.net`, with the hash and the zone assigned by
-Azure at deploy time (the test profile got `a02`, the prod profile `a01`). Read them from the `edgeEndpointHostNames`
-deployment output or `epic_azure_status`, never compose one. A wrong zone code still resolves through that zone's wildcard and returns 404 for
-every page even though the deployment reports success.
+Azure at deploy time (the test profile got `a02`, the prod profile `a01`). Read them from the
+`edgeEndpointHostNames` deployment output or `epic_azure_status`, never compose one. A wrong zone
+code still resolves through that zone's wildcard and returns 404 for every page even though the
+deployment reports success.
 
 ## Custom domains and WAF
 

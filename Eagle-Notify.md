@@ -106,11 +106,23 @@ Subscriber confirmations keep the last slots.
 Events come from DEMI. When an update is published, demi-api posts it to `POST /api/events` with a
 function key. The payload and retry rules are in [[Eagle DEMI|Eagle-DEMI]].
 
-Staff write the message in a text box, in a small markup with `((field))` placeholders. The server
-turns the markup into MJML and compiles it to HTML, and Handlebars fills in the fields. The
-plain-text part is derived from that HTML.
+Staff write each template in one of two modes. In markup mode they type the message in a text box,
+in a small markup with `((field))` placeholders. In design mode they build it in a visual editor
+that saves MJML.
 
-Nothing the browser produces is sent as is.
+The server turns markup into MJML, compiles the MJML to HTML, and Handlebars fills in the fields.
+The plain-text part is derived from that HTML. Nothing the browser produces is sent as is.
+
+A new template starts with a choice: "Write a message" for markup mode, or "Design in visual
+editor" for design mode. A copy and an existing template keep their mode. A template stored as MJML
+opens in design mode.
+
+In design mode the server rebuilds the compiled HTML from a checked copy before Handlebars reads it.
+It may drop HTML comments, and it stops a build that runs over 5 seconds.
+
+The server refuses a design that holds an image that is not an upload, a link that is not
+`https://`, a web font, or an element a mail cannot hold. It also refuses a field outside text or a
+whole link address. The rules and size caps are in the eagle-notify README, "Design mode".
 
 Each save keeps the replaced version, and staff can view, restore or delete a template. The markup
 and the field list are in the eagle-notify README.
@@ -120,10 +132,10 @@ before the path. A line that holds only a yes/no condition, such as `((has_profa
 disappears when the field is false. It leaves no empty bullet or blank line.
 
 The templates list has three buttons: New folder, Copy template and Create template. Copy template
-opens a panel, "Copy an existing template", with a search box. Each row has a Copy button. It opens
-the editor at `/admin/templates/new?copy=<id>` with the name "Copy of <name>" and the other fields
-filled in. Nothing is saved until the user saves. A template saved by the old MJML editor has no
-markup, so it cannot be copied until someone opens it and saves it once.
+opens a panel, "Copy an existing template", with a search box. Each row has a Copy button.
+
+The Copy button opens the editor at `/admin/templates/new?copy=<id>` with the name "Copy of <name>" and the other fields
+filled in. Nothing is saved until the user saves.
 
 Saving a new template returns to the list with the message `Template "<name>" saved`. Saving an
 existing one stays in the editor and shows "Changes saved".
@@ -136,7 +148,7 @@ Limits:
 | What | Limit |
 |------|-------|
 | Name, subject | 200 characters each |
-| Message markup | 128 KiB |
+| Message markup or design (MJML) | 128 KiB |
 | Save request | 256 KiB |
 | Finished message (HTML) | 512 KiB |
 | Saves | 60 per user per 10 minutes |

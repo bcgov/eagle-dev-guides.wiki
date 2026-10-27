@@ -23,7 +23,7 @@ flowchart LR
     Store[("NRS object store")]
     Public["eagle-public"]
 
-    Track -->|"static snapshot, checked in"| DEMI
+    Track -->|"GET /api/v1/projects, polled"| DEMI
     EagleAPI -->|"PUT /api/eagle/* on every write"| DEMI
     DEMI --> Cosmos
     DEMI --> Search

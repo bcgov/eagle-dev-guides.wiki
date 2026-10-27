@@ -179,7 +179,7 @@ eagle-admin has per-year forms and is not covered by the registry.
 A DEMI project is a merge, computed in `src/merge/project.js` and written to Cosmos.
 
 ```
-Track  src/data/track_projects_enriched.json — checked in, 382 records, 13 fields, no API call
+Track  GET /api/v1/projects, polled every five minutes; works and phases in the nightly run
    │  join on track.epic_guid = eagle._id
 Eagle  raw project document, from the seed or from the eagle-api push
    ▼
@@ -187,14 +187,16 @@ merged project
    ├── identity     id · trackProjectId · eagleId · sourceSystem · updatedAt
    ├── visibility   read[] resolved from Eagle's ACL
    │                isPublished = read.includes('public')
-   ├── 9 fields     Track wins, but only where Track has a value
-   ├── 31 fields    Eagle only — EA process, contacts, CAC
+   ├── 12 fields    Track wins, but only where Track has a value
+   ├── Eagle only   EA process, contacts, CAC
+   ├── Track only   phases · works · legislationTransitions
    ├── centroid     GeoJSON Point, from Track lat/lng or Eagle centroid
    └── sources{}    raw upstream payloads, not API surface
 ```
 
 Track wins for `name`, `description`, `projectType`, `projectSubType`, `proponentName`,
-`projectState`, `abbreviation`, `address` and `isActive` (`TRACK_PRECEDENCE`). Written as an
+`projectState`, `abbreviation`, `address`, `isActive`, `eaCertificate`, `eacSigned` and `eacExpires`
+(`TRACK_PRECEDENCE`). The last three have no Eagle counterpart. Written as an
 explicit map, not a spread — `{...eagle, ...track}` would let an empty Track field blank a populated
 Eagle one.
 
@@ -206,10 +208,11 @@ follow-up.
 
 - An empty or blank-only `read[]` on an Eagle record is stored as `['sysadmin']`. A missing one is
   stored at level 2 (`staff`). Neither becomes public. See [[Eagle DEMI|Eagle-DEMI]] for the ladder.
-- Nothing refreshes the Track snapshot. No cron, no webhook and no script regenerates
-  `track_projects_enriched.json`; it moves only when someone commits a new one.
-- The snapshot carries 13 of Track's 28 columns. `capital_investment`, `ea_certificate`, the EAC
-  dates, FTE counts, both region ids and the audit columns were dropped at capture.
+- The nightly Track sync writes `phases` and `works`. `works` is off unless `TRACK_WORKS_SYNC` is
+  `true`. What a work row holds, and how an Eagle push treats both fields:
+  [Sync Architecture](https://github.com/digitalspace/eagle-demi/wiki/Sync-Architecture).
+- The merge stores an Eagle date field earlier than the year 1971 as null. Eagle keeps a cleared
+  date as epoch zero in Pacific time, which no assessment record is old enough to match.
 - `sources` holds the raw upstream payloads: `track`, `eagle`, and a `wildfire` aggregate patched in
   by the wildfire sync. Only allowlisted keys are served through the API. The eagle-api push
   preserves every block it does not itself rebuild.

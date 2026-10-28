@@ -181,9 +181,19 @@ that holds a day row without the `deliveredCounted` flag.
 
 Each email also gets a row in the Cosmos container `deliveries` (`api/src/recipient-log.js`). The
 row holds the recipient's address, the caller, the template, the send time and the delivery status.
-It has no TTL, so the rows are kept indefinitely, and the retention period is not decided.
+
+Campaign, Update and transactional rows have no TTL, because the addresses are kept for audit.
+Confirmation and unsubscribe-notice rows expire after 31 days, because the person never became, or
+stopped being, a subscriber.
 
 Only the superuser route `POST /api/staff/recipient-report` reads it.
+
+Each read writes one row to the Cosmos container `audit`, with the filters as flags, the page and
+the row count, and never the search text or an address. The row has no TTL. When the write fails,
+the route returns `503` and shows no rows.
+
+An email that ACS accepted counts as sent, and as pending until its delivery report lands, even
+when the status check after the send failed.
 
 A caller is the Keycloak client id of the staff sender, or the sender id from `SEND_CLIENTS` for an
 external sender. The setting `NOTIFY_APPS` maps callers to applications and lists EPIC.public and
@@ -214,6 +224,9 @@ external template id counts under an `ext-<id>` day row.
 - The staff landing page is the Dashboard. It shows emails sent and failed for Today, the last 7 days
   and the last 30 days, the hourly send limit (one meter shared by all applications), the templates
   used, and a monthly view of the fiscal year (April to March).
+- The "Emails sent" figure splits into delivered, failed, waiting for a report, and no report after 3
+  days. The Sign-ups block shows confirmation emails sent, confirmed, not confirmed and the rate.
+  Confirmed counts emails, not people, on the day each email was sent.
 - The staff sidebar lists Dashboard, Campaigns and Templates. Superusers also see Recipient report.
 - Recipient report lists one row per email for the last 7 or 30 days: address, application,
   template, sent time and status. Only users with a role in `SUPERUSER_ROLES` (default `sysadmin`)

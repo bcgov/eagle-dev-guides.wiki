@@ -58,8 +58,11 @@ the post-logout URI.
 
 The staff routes accept the clients in `SSO_ALLOWED_CLIENTS` and the roles in `STAFF_ROLES`.
 
-ENGAGE (met-api and met-cron) sends mail through `POST /api/messages`. It sends a Keycloak
-service-account bearer token. The API accepts only an exact (`azp`, `preferred_username`) pair
+ENGAGE (met-api and met-cron) sends mail through `POST /api/messages` on test, from the epic-engage
+branch `feat-eagle-notify-mail`. The branch is not merged: epic-engage `main` (0aba7501) has no call
+to eagle-notify, and prod ENGAGE sends through GC Notify.
+
+The call sends a Keycloak service-account bearer token. The API accepts only an exact (`azp`, `preferred_username`) pair
 listed in the setting `SEND_CLIENTS`, and attributes the send to that entry's id (`engage-mail`).
 
 An unlisted client gets 401. A listed client with another user gets 403.
@@ -71,7 +74,7 @@ Mail goes out in two ways:
 - Transactional mail from ENGAGE: met-api and met-cron post one email per request to
   `POST /api/messages`.
 
-ENGAGE sends these emails through eagle-notify: engagement access link, subscription confirmation,
+The branch sends these emails through eagle-notify: engagement access link, subscription confirmation,
 comment rejected, feedback receipt, staff access request, close-out, `closing soon` and published. GC
 Notify is unavailable from 1 December 2026.
 
@@ -164,11 +167,23 @@ against the subscriber.
 Every send that ACS accepts is counted in the send log, the Cosmos container `sends`
 (`api/src/send-log.js`). It holds three kinds of row:
 
-- A day row per day, caller and template.
+- A day row per day, caller and template. It holds `sent`, `failed` and `delivered` counts.
 - An hour row per UTC hour and caller, kept 2 hours. It feeds the hourly limit meter.
 - A message row that maps the ACS message id to its day row, kept 7 days.
 
-A delivery failure report moves one count on the day row from sent to failed, once.
+The send path writes the message row first and bumps the day row second. A `Delivered` report adds
+one to `delivered` on the day row, once. A failure report moves one count from `sent` to `failed`,
+once, and takes one off `delivered` if the email was already delivered.
+
+A report can arrive before the send is recorded. It leaves a marker message row, and the send path
+counts the email as the marker says. The stats response reports `delivered` as `null` for a period
+that holds a day row without the `deliveredCounted` flag.
+
+Each email also gets a row in the Cosmos container `deliveries` (`api/src/recipient-log.js`). The
+row holds the recipient's address, the caller, the template, the send time and the delivery status.
+It has no TTL, so the rows are kept indefinitely, and the retention period is not decided.
+
+Only the superuser route `POST /api/staff/recipient-report` reads it.
 
 A caller is the Keycloak client id of the staff sender, or the sender id from `SEND_CLIENTS` for an
 external sender. The setting `NOTIFY_APPS` maps callers to applications and lists EPIC.public and
@@ -199,8 +214,12 @@ external template id counts under an `ext-<id>` day row.
 - The staff landing page is the Dashboard. It shows emails sent and failed for Today, the last 7 days
   and the last 30 days, the hourly send limit (one meter shared by all applications), the templates
   used, and a monthly view of the fiscal year (April to March).
-- The staff sidebar lists Dashboard, Campaigns and Templates. Superusers also see Recipient report,
-  marked as not built.
+- The staff sidebar lists Dashboard, Campaigns and Templates. Superusers also see Recipient report.
+- Recipient report lists one row per email for the last 7 or 30 days: address, application,
+  template, sent time and status. Only users with a role in `SUPERUSER_ROLES` (default `sysadmin`)
+  can open it. A `pending` email with no delivery report after 72 hours shows as `no-report`.
+- The page reads `POST /api/staff/recipient-report`. Body, errors and failure codes are in
+  [docs/api/stats.md](https://github.com/digitalspace/eagle-notify/blob/main/docs/api/stats.md).
 - The Dashboard reads `GET /api/staff/stats?period=today|7d|30d&year=`. Fields, errors and settings
   are in
   [docs/api/stats.md](https://github.com/digitalspace/eagle-notify/blob/main/docs/api/stats.md). The

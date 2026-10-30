@@ -18,7 +18,7 @@ eagle-admin from `og-eagle-admin-static` (`adminOrigin = 'static'` in both `main
 | `og-demi` | `demi`, `demi-cached`, `demi-documents` | `/demi-search/*`, `/demi-projects/*`, `/s/*`, `/demi/api/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept; `demi-documents`: `/demi-search/documents/*`, cached per query string) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
 | `og-analytics` | `usage`, `analytics` | `/api/usage/*`, `/api/analytics`, `/analytics`, `/analytics/*` | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | — |
 
-On `/demi/api/*` the `demi` rule set allows only `GET`, `HEAD` and `OPTIONS`, and only the read prefixes `projects`, `documents`, `users`, `groups`, `inspections`, `lists`, `organizations`, `comment-periods`, `comments`, `updates`, `notifications`, `counts` and `me` under `/demi/api/`; other requests go to `/edge-blocked` (`azure/modules/front-door.bicep`, eagle-edge).
+On `/demi/api/*` the `demi` rule set allows only `GET`, `HEAD` and `OPTIONS`, and only the read prefixes `projects`, `documents`, `users`, `groups`, `inspections`, `lists`, `organizations`, `comment-periods`, `comments`, `updates`, `notifications`, `counts`, `config` and `reports` under `/demi/api/`. `/demi/api/me` and `/demi/api/suggest` are matched exactly by their own rule (22). Other requests go to `/edge-blocked` (`azure/modules/front-door.bicep`, eagle-edge).
 
 Front Door rule sets carry the path rewrites for these routes: `rulesdemi` rewrites
 `/demi-search/search` to `/api/search`, `/demi-projects/<id>` to `/api/projects/<id>`, and `/s/` to

@@ -269,9 +269,7 @@ eagle-admin starts loading its List rows from DEMI at the end of `init()`, in th
 
 ## Local development
 
-Locally eagle-admin reads `env.js` directly, and `proxy.conf.js` reads `API_LOCATION` out of the
-same file to build the dev-server proxy rules. eagle-public (React) proxies in `vite.config.ts` and
-ignores `API_LOCATION` in `env.js`. Full setup is in [[Local Development|Local-Development]].
+The dev-server proxy targets come from `.env.local`, test by default. Full setup is in [[Local Development|Local-Development]].
 
 ## Troubleshooting
 

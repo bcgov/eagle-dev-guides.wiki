@@ -31,6 +31,8 @@ yarn --version
 
 eagle-api, eagle-admin and eagle-public live under `bcgov`. The other repos live under `digitalspace`.
 
+To sign in against another realm or call a deployed API, copy a frontend's `.env.example` to `.env.local` ([[Frontend Environment Targets|Frontend-Environment-Targets]]).
+
 ### eagle-public
 
 ```bash
@@ -168,7 +170,7 @@ yarn dev
 
 The app runs on http://localhost:4200 only (`strictPort`). Keycloak accepts sign-in redirects to that port only, so run one of eagle-admin, eagle-demi-admin or the eagle-notify web app at a time.
 
-The dev server sends `/api` to `demi-apim-test` and `/notify-api` to `notify-api-test`. `GET /api/config` sets the test Keycloak realm, so you sign in with a test IDIR account. You do not edit `public/env.js`.
+The dev server sends `/api` to `demi-apim-test` and `/notify-api` to `notify-api-test`. It sets Keycloak from `.env.local` (test by default) and ignores the Keycloak keys in DEMI `/config`, so you sign in with a test IDIR account. You do not edit `public/env.js`.
 
 To run without sign-in, set both `configEndpoint = false` and `KEYCLOAK_ENABLED = false` in `public/env.js`. Do not commit the change; `KEYCLOAK_ENABLED = false` alone does nothing.
 
@@ -256,56 +258,25 @@ API_HOSTNAME=eagle-dev.apps.silver.devops.gov.bc.ca yarn migrate
 
 For deployed environments see [[Helm Charts — Database Migrations|Helm-Charts#database-migrations]].
 
-## Pointing eagle-admin at an API
+## Point a frontend at another environment
 
-`src/env.js` is the only file to edit. The dev server reads `API_LOCATION` out of it at startup and builds the proxy rules in `proxy.conf.js`. The app calls relative paths and never `API_LOCATION` directly.
+A frontend dev server uses the test environment unless `.env.local` says otherwise.
 
-Restart the dev server after any `env.js` change.
+Copy `.env.example` to `.env.local` in the product you run, edit the lines you need and restart the dev server. For eagle-notify the file is `web/.env.example`. [[Frontend Environment Targets|Frontend-Environment-Targets]] lists the variables, hosts and proxy rules.
 
-| Target | `configEndpoint` | `API_LOCATION` |
-|--------|------------------|----------------|
-| Deployed test (shipped default) | `true` | `https://eagle-test.apps.silver.devops.gov.bc.ca` |
-| Deployed dev | `true` | `https://eagle-dev.apps.silver.devops.gov.bc.ca` |
-| Local eagle-api | `false` | `http://localhost:3000` |
-
-With `configEndpoint = true` eagle-admin fetches its config from DEMI and those values win over `env.js`. With `false` it uses `env.js` alone. Under `ng serve` the config service drops `EAGLE_ANALYTICS_URL` and `APPINSIGHTS_CONNECTION_STRING` from the DEMI answer, so `env.js` keeps its empty values.
-
-### eagle-admin proxy rules
-
-`/api` and `/analytics`, both to `API_LOCATION`, with a 350-second socket timeout on each so the dev server does not cut off long document extraction calls.
-
-`/demi/api` goes to `https://demi-apim-test.azure-api.net`, rewritten to `/api`, whatever `API_LOCATION` says. eagle-admin list and detail reads use it, except the reads that stay on eagle-api (see [[Architecture Overview|Architecture-Overview]]); DEMI has no dev instance.
-
-### eagle-public proxy rules
-
-The React line routes four prefixes in `vite.config.ts` (`server.proxy`). `API_LOCATION` in `src/env.js` does not change any target, and nothing proxies `/api`.
-
-| Prefix | Target |
-|--------|--------|
-| `/notify-api` | `https://notify-api-test.azurewebsites.net`, prefix removed |
-| `/demi-projects` | `https://demi-apim-test.azure-api.net`, rewritten to `/api/projects` |
-| `/demi/api` | `https://demi-apim-test.azure-api.net`, rewritten to `/api` |
-| `/demi-search` | `https://demi-apim-test.azure-api.net`, rewritten to `/api`; `/demi-search/config` is rewritten to `/api/config/public` |
-
-The `/demi` paths go straight to the `demi-apim-test` gateway, because the gateway answers them anonymously (`/api/config/public` returned 200, measured 2026-10-20). Without a rule those requests hit `localhost:4200` and 404 while every other call succeeds.
-
-To send `/demi-search` to one deployed host, set `API_LOCATION` in the shell and restart: `API_LOCATION=https://<host> yarn start`. The shell variable wins over `env.js`, and `/demi/api` always goes to the gateway.
-
-Do not add `http://localhost:4200` to the search API's CORS allowlist to work around a missing rule. `siteConfig.cors` is a whole-collection PUT on a live API. The entry would let anything on any developer's machine call it.
-
-### Analytics locally
+## Analytics locally
 
 eagle-analytics has no local upstream. On deployed hosts, Front Door routes `/api/usage/*` and `/analytics*` to the eagle-analytics APIM gateway and rewrites `/api/usage/` to `/analytics/`.
 
 eagle-public's dev server does not reach the gateway. Its `vite.config.ts` has no `/api/usage` rule, so when `/demi-search/config` sets `EAGLE_ANALYTICS_URL` to `/api/usage`, the Vite dev server answers the analytics posts with 404.
 
-eagle-admin's `/analytics` rule forwards to `API_LOCATION`. The `eagle-dev` and `eagle-test` hosts have no analytics route: `/analytics` returns 410 on dev and 503 on test (measured 2026-10-20). eagle-admin's committed `env.js` leaves `EAGLE_ANALYTICS_URL` empty, which turns its analytics client off.
+eagle-admin's `/analytics` rule forwards to `EAGLE_API_TARGET` ([[Frontend Environment Targets|Frontend-Environment-Targets]]). The `eagle-dev` and `eagle-test` hosts have no analytics route: `/analytics` returns 410 on dev and 503 on test (measured 2026-10-20). eagle-admin's committed `env.js` leaves `EAGLE_ANALYTICS_URL` empty, which turns its analytics client off.
 
 eagle-demi-admin has no analytics proxy rule. It calls the absolute `ANALYTICS_API_URL` (`src/api/analytics.ts`) directly, and an empty value turns the analytics screens off.
 
 See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the routes and [[Analytics Architecture|Analytics-Architecture]] for what eagle-analytics does with the traffic.
 
-### If search returns nothing
+## If search returns nothing
 
 On the Angular eagle-public line, check `SEARCH_API_PATH` first. Empty means `/demi-search`, not "no search". Read the served value:
 

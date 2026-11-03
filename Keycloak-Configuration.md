@@ -37,9 +37,12 @@ When `keycloak.enabled` is true, `helm/eagle-api/templates/deployment.yaml` sets
 
 ## eagle-admin
 
-`KEYCLOAK_URL`, `KEYCLOAK_REALM` and `KEYCLOAK_ENABLED` come from `/api/config` at startup. The
-served key set has no `KEYCLOAK_CLIENT_ID`, so eagle-admin keeps the value its own `env.js` carries
-and merges everything else over it (`eagle-admin/src/app/services/config.service.ts`).
+Deployed, `KEYCLOAK_URL` and `KEYCLOAK_REALM` come from `/api/config` at startup. The served key set
+includes `KEYCLOAK_CLIENT_ID`, but eagle-admin picks only the URL and realm from it. It keeps the
+client id its own `env.js` carries (`eagle-admin/src/app/services/config.service.ts`).
+
+Under `ng serve` eagle-admin keeps the `env.js` and `.env.local` values and skips the fetch. Deployed
+builds are unchanged. See [[Frontend Environment Targets|Frontend-Environment-Targets]].
 
 eagle-admin rejects a `/api/config` response with no `KEYCLOAK_URL` or `KEYCLOAK_REALM`, and a
 rejected fetch fails the boot rather than falling back. See

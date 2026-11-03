@@ -2,10 +2,11 @@
 
 Runtime configuration for the EPIC frontends. Reference page.
 
-`eagle-admin` fetches its settings from `/api/config` at startup. `eagle-public` fetches the same
-payload from `/demi-search/config` (see [Public config via DEMI](#public-config-via-demi)). One
-build works in every environment: the build bakes in only enough to reach the API, and the rest
-arrives at runtime.
+`eagle-admin` reads its Keycloak settings from DEMI `/demi/api/config` and its site settings from
+`/demi/api/config/public` (see [eagle-admin config via DEMI](#eagle-admin-config-via-demi)).
+`eagle-public` fetches the public payload from `/demi-search/config` (see
+[Public config via DEMI](#public-config-via-demi)). One build works in every environment: the build
+bakes in only enough to reach the API, and the rest arrives at runtime.
 
 ## Where the payload comes from
 
@@ -16,13 +17,15 @@ change is an edit to that document, not a Helm deploy.
 graph LR
     Mongo[("MongoDB<br/>_schemaName: Config")] --> API["eagle-api<br/>GET /api/config"]
     API --> Edge["Front Door<br/>route eagle-api, /api/*"]
-    Edge --> Admin["eagle-admin"]
     Edge --> Public["eagle-public"]
 ```
 
 Propagation takes up to two minutes. eagle-api sends `max-age=60`, which the browser honours.
 
 ## Keys served
+
+eagle-admin does not read this payload; its keys are in
+[eagle-admin config via DEMI](#eagle-admin-config-via-demi).
 
 `GET /api/config` returns up to 19 keys. Eighteen are listed as `PUBLIC_KEYS` in
 `eagle-api/api/controllers/config.js`; `ANALYTICS_API_URL` is added by the controller.
@@ -33,20 +36,20 @@ Propagation takes up to two minutes. eagle-api sends `max-age=60`, which the bro
 | `ENVIRONMENT` | string | `dev`, `test`, `prod` |
 | `BANNER_COLOUR` | string | CSS class: `red`, `orange`, `yellow`, `green`, `purple`, or empty |
 | `LOG_LEVEL` | number | 0 All, 1 Debug, 2 Info, 3 Warn, 4 Error |
-| `API_PATH` | string | eagle-admin API route prefix, default `/api` |
+| `API_PATH` | string | API route prefix, default `/api`. eagle-admin does not take it from the payload |
 | `SEARCH_API_PATH` | string | eagle-public base path for every public read. Empty means `/demi-search` |
 | `ADMIN_PATH` | string | Admin frontend path, default `/admin/` |
 | `CONTENT_SEARCH` | boolean | Gates eagle-public's Document Content tab. No default, so absent unless a Config row sets it |
-| `ACCESS_GATE` | boolean | Tells eagle-admin and eagle-public to show a password curtain before the app. See [Access gate](#access-gate) below |
+| `ACCESS_GATE` | boolean | Tells eagle-public to show a password curtain before the app. See [Access gate](#access-gate) below |
 | `KEYCLOAK_URL` | string | Keycloak server URL |
 | `KEYCLOAK_REALM` | string | Keycloak realm, `eao-epic` |
 | `KEYCLOAK_ENABLED` | boolean | Enable authentication |
 | `ANALYTICS_API_URL` | string | Always empty string. Retirement shim: keeps the retired penguin-analytics client off in frontends whose `env.js` still bakes in `/analytics`. Goes away once eagle-public reaches v3.0.0 |
 | `EAGLE_ANALYTICS_URL` | string | eagle-analytics endpoint, `/api/usage` on deployed environments |
-| `CENTRE_API_URL` | string | EPIC.centre API base URL. eagle-admin records a signed-in IDIR user's last access there. Empty default, eagle-admin makes no call |
+| `CENTRE_API_URL` | string | EPIC.centre API base URL. eagle-admin takes its own from `env.js`, stamped per environment, and records a signed-in IDIR user's last access there. Empty means no call |
 | `SURVEY_URL` | string | External survey link |
 | `SHOW_SURVEY_BANNER` | boolean | Display the survey banner |
-| `APPINSIGHTS_CONNECTION_STRING` | string | Application Insights connection string, loaded by eagle-public and eagle-admin browser telemetry. Empty default turns telemetry off. See [[Error Logging|Error-Logging]] |
+| `APPINSIGHTS_CONNECTION_STRING` | string | Application Insights connection string, loaded by eagle-public and eagle-admin browser telemetry (eagle-admin reads it from DEMI `/config/public`). Empty default turns telemetry off. See [[Error Logging|Error-Logging]] |
 | `DEMI_PROJECTS_PATH` | string | Base path for DEMI project phases, short URL, and EA certificate lookups, `<path>/<projectId>`. Empty default, eagle-public issues no request |
 | `EXTENDED_PROJECT_PAGES` | object | Turns on an extended project page on the public site. Shape `{ "<24 lower-case hex project id>": "<content key>" }`, at most 50 entries. Content keys use `a-z`, `0-9` and `-`, 1 to 40 characters. Absent or `{}` means no project has one. A malformed value is dropped, so the page stays off, and eagle-api logs a warning. The site bundles the page content and picks it by content key. The value is served without sign-in, so list only projects that are already published |
 
@@ -109,11 +112,44 @@ A missing or unseeded document answers `503` with `Cache-Control: no-store` rath
 payload, so a hole in DEMI closes the access curtain instead of opening it. eagle-public shows the
 unavailable page until the document exists.
 
+## eagle-admin config via DEMI
+
+eagle-admin merges three sources, later ones winning: `src/env.js`, DEMI `/demi/api/config/public`,
+DEMI `/demi/api/config`. `DEMI_API_PATH` in `env.js` (`/demi/api`) is the base. Only the keys below
+are taken from each DEMI answer; everything else in it is ignored.
+
+| Key | Source |
+|-----|--------|
+| `KEYCLOAK_URL`, `KEYCLOAK_REALM` | DEMI `/demi/api/config` |
+| `BANNER_COLOUR`, `EAGLE_ANALYTICS_URL`, `APPINSIGHTS_CONNECTION_STRING` | DEMI `/demi/api/config/public` |
+| `ENVIRONMENT`, `logLevel`, `CENTRE_API_URL` | `env.js` only, stamped per environment |
+| `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_ENABLED`, `DEMI_API_PATH` | `env.js` only |
+
+`BANNER_COLOUR` is also stamped into `env.js`. That value shows when `/config/public` is down.
+
+`scripts/azure-static.sh stamp <test|prod>` runs before `yarn build`. It sets `configEndpoint` to
+`true` and writes the per-environment lines from `stamped_lines`:
+
+| Line | test | prod |
+|------|------|------|
+| `logLevel` | 0 | 4 |
+| `BANNER_COLOUR` | `orange` | empty |
+| `CENTRE_API_URL` | the test centre-api URL | empty, no call |
+
+`scripts/azure-static.sh smoke <test|prod>` reads `/demi/api/config` on the live site. It fails when
+`KEYCLOAK_URL` or `KEYCLOAK_REALM` is missing, or when `KEYCLOAK_URL` is not the environment's
+(`https://test.loginproxy.gov.bc.ca/auth` on test, `https://loginproxy.gov.bc.ca/auth` on prod). It
+also fails when `/demi/api/config/public` lacks a non-null `BANNER_COLOUR`, `EAGLE_ANALYTICS_URL` or
+`APPINSIGHTS_CONNECTION_STRING`.
+
+There is no login page. When the user is not signed in, the auth guard starts a Keycloak login with
+the IDIR hint.
+
 ## Access gate
 
-`ACCESS_GATE: true` makes eagle-admin and eagle-public render a password curtain instead of the
-app until a gate endpoint accepts a password: eagle-admin posts to eagle-api `POST /api/public/gate`,
-eagle-public to `POST /demi-search/gate`. The eagle-api endpoint compares the posted password to
+`ACCESS_GATE: true` makes eagle-public render a password curtain instead of the app until a gate
+endpoint accepts a password: eagle-public posts to `POST /demi-search/gate`. eagle-admin has no
+curtain. The eagle-api endpoint `POST /api/public/gate` compares the posted password to
 `ACCESS_GATE_PASSWORD` (an environment variable, never served in the config payload) and returns
 204 on match, 401 on mismatch, 404 if `ACCESS_GATE_PASSWORD` is unset — so the route's existence
 is not advertised on prod, which runs no gate. The endpoint carries no `security` block; the global
@@ -162,7 +198,8 @@ Removing the key from the document has the same effect.
 
 1. `eagle-api` — add it to the schema in `api/helpers/models/config.js` **and** to `PUBLIC_KEYS` in
    `api/controllers/config.js`.
-2. `eagle-admin` — add it to the `EnvConfig` interface in `config.service.ts`.
+2. `eagle-admin` — only if admin should read it: add it to the `EnvConfig` interface and to
+   `SITE_KEYS` in `config.service.ts`. It then arrives from DEMI `/config/public`.
 3. `eagle-public` — add it to the `EnvConfig` interface in `config.service.ts`.
 4. Update this page.
 
@@ -178,7 +215,7 @@ careless default overwrites whatever the build baked in.
 
 ## ConfigService
 
-Both frontends load config in two phases.
+Both frontends load config in two phases. The phase 2 source differs.
 
 Phase 1, `env.js`, synchronous — the values a `<script>` tag already put on `window`:
 
@@ -186,7 +223,7 @@ Phase 1, `env.js`, synchronous — the values a `<script>` tag already put on `w
 this._config.set({ ...(window.__env || {}) });
 ```
 
-Phase 2, `/api/config` (eagle-admin) or `/demi-search/config` (eagle-public), awaited, and only when the build turned it on:
+Phase 2, DEMI `/demi/api/config` and `/demi/api/config/public` (eagle-admin) or `/demi-search/config` (eagle-public), awaited, and only when the build turned it on:
 
 ```typescript
 if (this._config().configEndpoint === true) {
@@ -194,11 +231,14 @@ if (this._config().configEndpoint === true) {
 }
 ```
 
-The Dockerfile flips `configEndpoint` at build time:
+The build flips `configEndpoint`. For eagle-public the Dockerfile does it:
 
 ```dockerfile
 RUN sed -i 's/configEndpoint = false/configEndpoint = true/' src/env.js
 ```
+
+For eagle-admin, `azure-static.sh stamp` does it, as in
+[eagle-admin config via DEMI](#eagle-admin-config-via-demi).
 
 `init()` is `async` and the app initializer awaits it, so this blocks bootstrap. That is deliberate:
 analytics and Keycloak have to start with the environment's real values rather than the build's
@@ -213,19 +253,17 @@ that stay correct, so a config outage costs a stale banner rather than a blank p
 therefore proves nothing about whether config arrived; see
 [[Did config reach the app?|Troubleshooting#did-config-reach-the-app]].
 
-In **eagle-admin** the same failure throws, `init()` rejects, `bootstrapApplication` never
-completes, and the page shows one `role="alert"` sentence. Admin cannot fall back safely: its
-`env.js` carries a dev `KEYCLOAK_URL`, so a swallowed failure in production would send staff to the
-dev identity provider, decide the `sysadmin` check against dev's role assignments, and leave the
-banner reading "dev" while the console writes to prod. A failed boot is the cheaper outcome.
-eagle-admin also rejects a 200 whose payload has no `KEYCLOAK_URL` or `KEYCLOAK_REALM` — the model
-defaults both to `null`, so a partly seeded document is a valid 200 that would otherwise construct
-Keycloak with `url: null`.
+In **eagle-admin** the two requests fail differently. A failed `/demi/api/config` (timeout, non-2xx,
+or a 200 with no `KEYCLOAK_URL` or `KEYCLOAK_REALM`) throws, `init()` rejects, `bootstrapApplication`
+never completes, and the page shows one `role="alert"` sentence. Admin cannot fall back safely: its
+`env.js` carries the dev `KEYCLOAK_URL`, so a swallowed failure would boot on the dev identity
+provider. A failed `/demi/api/config/public` is logged and the stamped `env.js` values stand, so
+the banner and telemetry fall back and the app still boots.
 
 eagle-admin preserves its own `KEYCLOAK_CLIENT_ID` from `env.js` rather than accepting the server's.
 See [[Keycloak Configuration|Keycloak-Configuration]].
 
-Filter dropdown lists are lazy-loaded on first subscription, not during `init()`.
+eagle-admin starts loading its List rows from DEMI at the end of `init()`, in the background, while Keycloak initialises.
 
 ## Local development
 

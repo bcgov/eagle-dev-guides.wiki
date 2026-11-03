@@ -49,7 +49,9 @@ Test has the access gate on. Run this once in the browser console on http://loca
 
 ```js
 localStorage.setItem('eagle-gate', '1');
-``` The Angular line reads `sessionStorage` instead. Never type or store the gate password.
+```
+
+The Angular line reads `sessionStorage` instead. Never type or store the gate password.
 
 ### eagle-admin
 

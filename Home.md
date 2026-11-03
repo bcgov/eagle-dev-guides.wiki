@@ -50,6 +50,7 @@ See [[Architecture Overview|Architecture-Overview]] for the components, the requ
 - [[Configuration Management|Configuration-Management]] - `/api/config` and environment settings
 - [[Keycloak Configuration|Keycloak-Configuration]] - Authentication
 - [[Local Development|Local-Development]] - Development environment setup
+- [[Frontend Environment Targets|Frontend-Environment-Targets]] - Which hosts the dev servers proxy to, set in `.env.local`
 
 ### Help
 - [[Troubleshooting]] - Symptoms, causes, fixes

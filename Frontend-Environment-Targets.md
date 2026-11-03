@@ -75,7 +75,7 @@ Each dev server sends the paths below to the matching target.
 | eagle-public | `/notify-api` | `NOTIFY_API_TARGET` | prefix removed |
 | eagle-public | `/demi-projects` | `DEMI_API_TARGET` | to `/api/projects` |
 | eagle-public | `/demi/api` | `DEMI_API_TARGET` | to `/api` |
-| eagle-public | `/demi-search` | `DEMI_API_TARGET`, or `API_LOCATION` when set | to `/api`; `/demi-search/config` to `/api/config/public` |
+| eagle-public | `/demi-search` | `DEMI_API_TARGET`, or `API_LOCATION` when set | with `API_LOCATION`: none. With `DEMI_API_TARGET`: to `/api`; `/demi-search/config` to `/api/config/public` |
 
 The eagle-public `/demi` paths go straight to the gateway, because it answers them anonymously. `API_LOCATION` in `src/env.js` changes no proxy target, and nothing proxies `/api`.
 

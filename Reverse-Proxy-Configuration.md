@@ -1,7 +1,7 @@
 # Reverse Proxy Configuration
 
-**Retired.** `rproxy` is the nginx reverse proxy in the `eao-nginx` repo (archived). Azure Front
-Door routes the public hostnames to each app directly, so rproxy carries no public app traffic on test and prod.
+`rproxy` is the nginx reverse proxy in the `eao-nginx` repo. It runs on the dev namespace only, with 1 replica, and carries no test or prod traffic. Azure Front
+Door routes the public hostnames to each app directly. rproxy plays no part in local development.
 
 See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for routes and patterns, and
 [[Azure Hosting|Azure-Hosting-Cutover]] for the profile. This page maps each nginx function to

@@ -127,11 +127,13 @@ are taken from each DEMI answer; everything else in it is ignored.
 
 `BANNER_COLOUR` is also stamped into `env.js`. That value shows when `/config/public` is down.
 
-`scripts/azure-static.sh stamp <test|prod>` runs before `yarn build`. It sets `configEndpoint` to
-`true` and writes the per-environment lines from `stamped_lines`:
+`scripts/azure-static.sh stamp <test|prod>` runs before `yarn build`. It writes the per-environment
+lines from `stamped_lines`. The committed `env.js` already holds `configEndpoint = true`, so the step
+does not set it, and `ENVIRONMENT` is already `test`:
 
 | Line | test | prod |
 |------|------|------|
+| `ENVIRONMENT` | `test` | `prod` |
 | `logLevel` | 0 | 4 |
 | `BANNER_COLOUR` | `orange` | empty |
 | `CENTRE_API_URL` | the test centre-api URL | empty, no call |
@@ -267,9 +269,9 @@ eagle-admin starts loading its List rows from DEMI at the end of `init()`, in th
 
 ## Local development
 
-Locally the frontends read `env.js` directly and `proxy.conf.js` reads `API_LOCATION` out of the
-same file to build the dev-server proxy rules, so `env.js` is the only file to edit. Full setup is
-in [[Local Development|Local-Development]].
+Locally eagle-admin reads `env.js` directly, and `proxy.conf.js` reads `API_LOCATION` out of the
+same file to build the dev-server proxy rules. eagle-public (React) proxies in `vite.config.ts` and
+ignores `API_LOCATION` in `env.js`. Full setup is in [[Local Development|Local-Development]].
 
 ## Troubleshooting
 

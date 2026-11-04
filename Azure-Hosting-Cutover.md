@@ -188,8 +188,7 @@ writes over the public internet and there is no AMPLS; `Disabled` fails silently
 
 ## Rollback
 
-See [[Rollback Procedures|Rollback-Procedures]] § Front Door edge for putting rproxy back in the
-path and for the DNS rollback.
+Prod has no rproxy to roll back to. See [[Rollback Procedures|Rollback-Procedures]] § Front Door edge.
 
 ## Related
 

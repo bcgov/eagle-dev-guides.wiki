@@ -89,22 +89,9 @@ right tag or fix forward.
 
 ## Front Door edge
 
-Front Door routes each app straight to its origin, and rproxy is retired (see
-[[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]). No in-cluster eagle-public exists to
-fall back to, so if Front Door is down, fix or redeploy the Azure side.
-
-To put rproxy back in the path:
-
-1. Prod keeps the `rproxy` Deployment at 0 replicas. Scale it up:
-   `oc scale deploy rproxy -n 6cdc9e-prod --replicas=2`.
-2. Test has no `rproxy` release. Restore it in `6cdc9e-test` with `helm rollback rproxy 59`.
-3. Where the Deployment is deleted, redeploy the `eao-nginx` chart from the archived repo.
-4. Send `api-passthrough` back to rproxy: empty the per-app origin params, or set `legacyBackend`
-   true, and deploy the edge (steps in the `eagle-edge` README, "To roll back from the split to the
-   pass-through"). Scaling rproxy up does not move Front Door traffic.
-
-DNS rollback for `projects.eao.gov.bc.ca` is the A record `142.34.194.118`. It works only while
-the prod-external Route and its Entrust certificate exist.
+Front Door routes each app straight to its origin. Prod has no rproxy and no in-cluster
+eagle-public to fall back to (see [[Reverse Proxy Configuration|Reverse-Proxy-Configuration]]), so if
+Front Door is down, fix or redeploy the Azure side.
 
 ## Dev
 

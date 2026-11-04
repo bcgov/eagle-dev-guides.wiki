@@ -148,5 +148,4 @@ eagle-public ships `public/robots.txt` on both release lines. It sits at the `$w
 
 ## Rollback
 
-Rollback steps, including putting rproxy back in the path, are in
-[[Rollback Procedures|Rollback-Procedures]] § Front Door edge.
+Rollback steps are in [[Rollback Procedures|Rollback-Procedures]] § Front Door edge.

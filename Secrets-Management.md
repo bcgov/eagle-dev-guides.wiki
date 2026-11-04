@@ -1,14 +1,15 @@
 # Secrets Management
 
 Every EPIC secret lives in an Azure Key Vault. Azure apps read it through a managed identity.
-A sync job writes a copy for OpenShift workloads; nobody edits an OpenShift secret by hand.
+In dev and test a sync job writes a copy for OpenShift workloads; nobody edits those by hand. Prod
+OpenShift secrets are set by hand.
 
 ## Where secrets live
 
 | Vault | Resource group | Serves |
 |---|---|---|
 | `demi-kv-test` | `c4b0a8-test-rg` | OpenShift `6cdc9e-dev` and `6cdc9e-test`, and the Azure test apps |
-| `demi-kv-prod` | `rg-demi-prod` | OpenShift `6cdc9e-prod`, and the Azure prod apps |
+| `demi-kv-prod` | `rg-demi-prod` | The Azure prod apps only; OpenShift `6cdc9e-prod` is not synced |
 
 There is no dev vault: entries meant for `6cdc9e-dev` carry a `dev-` prefix in the sync mapping.
 
@@ -44,8 +45,8 @@ answers only inside the VNet. Function app `demi-secret-sync-<env>` bridges the 
 vault's VNet. It reads the secrets it is told to sync, writes each into the OpenShift `Secret` that
 consumes it, then restarts the Deployments and CronJobs that read it.
 
-- `demi-secret-sync-test` owns `6cdc9e-dev` and `6cdc9e-test`. `demi-secret-sync-prod` owns
-  `6cdc9e-prod`.
+- `demi-secret-sync-test` owns `6cdc9e-dev` and `6cdc9e-test`. There is no prod sync app: the prod
+  spoke has no route to the OpenShift API, so `6cdc9e-prod` secrets are set by hand in the cluster.
 - Triggers: an Event Grid subscription on the vault (`SecretNewVersionCreated`, filtered to the
   mapped names), plus a daily timer for drift. Both run the same reconcile logic.
 - **The mapping file** lists names only, never values: which vault secret feeds which key of

@@ -40,7 +40,7 @@ eagle-public has no OpenShift objects of its own; the dev Route above is the one
 Edge rollback steps are in [[Rollback Procedures|Rollback-Procedures]].
 
 eagle-admin has no OpenShift objects in dev or test; see
-[[Front Door Per-App Split|Front-Door-Per-App-Split]] for its origin and the prod rollback objects.
+[[Front Door Per-App Split|Front-Door-Per-App-Split]] for its origin.
 
 ## rproxy per environment
 

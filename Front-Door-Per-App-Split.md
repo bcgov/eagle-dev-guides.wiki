@@ -7,13 +7,12 @@ See [[Azure Hosting|Azure-Hosting-Cutover]] for the profile-wide setup.
 
 Front Door holds one origin group per app on both estates and matches on `UrlPath`. Test and prod
 share the same routes and patterns; only the origin hostname differs. The `admin` route serves
-eagle-admin from `og-eagle-admin-static` (`adminOrigin = 'static'` in both `main.*.bicepparam`):
+eagle-admin from `og-eagle-admin-static`:
 
 | Origin group | Route(s) | Pattern | Test origin | Prod origin | Probe |
 |---|---|---|---|---|---|
 | `og-eagle-public` | `default` | `/*` | Storage static website | Storage static website | — |
 | `og-eagle-api` | `eagle-api` | `/api`, `/api/*`, `/eguide`, `/eguide/*` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-api-direct`) | `GET /api/health` |
-| `og-eagle-admin` | `admin` | `/admin`, `/admin/*` | `eagle-admin-6cdc9e-test.apps.silver.devops.gov.bc.ca`, unused; the OpenShift objects are retired | `eagle-admin-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-admin-direct`), unused while `adminOrigin = static`; kept for rollback only | `HEAD /admin/` |
 | `og-eagle-admin-static` | `admin` | `/admin`, `/admin/*` | Storage static website `eagleadmtestvymaysch2agd` | Storage static website `eagleadmprodrhj3zycszo6j` | — |
 | `og-demi` | `demi`, `demi-cached`, `demi-documents` | `/demi-search/*`, `/demi-projects/*`, `/s/*`, `/demi/api/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept; `demi-documents`: `/demi-search/documents/*`, cached per query string) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
 | `og-analytics` | `usage`, `analytics` | `/api/usage/*`, `/api/analytics`, `/analytics`, `/analytics/*` | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | — |
@@ -32,25 +31,21 @@ redirect rule, both carried over from the retired `rulesbackend` set (source:
 
 ## eagle-admin origin
 
-The `admin` route has two origin groups: `og-eagle-admin` (OpenShift Route, rollback only) and
-`og-eagle-admin-static` (storage web endpoint). Bicep param `adminOrigin` in
-`azure/main.<env>.bicepparam` picks one:
+The `admin` route has one origin group, `og-eagle-admin-static` (storage web endpoint):
 
-| Env | `adminOrigin` | Serves `/admin/` from |
-|---|---|---|
-| Test | `static` | Storage static website `eagleadmtestvymaysch2agd`, resource group `c4b0a8-test-rg`, profile `eagle-edge-test` |
-| Prod | `static` | Storage static website `eagleadmprodrhj3zycszo6j`, resource group `rg-eagle-public-prod`, profile `eagle-edge-prod`, endpoint `eagle-public-prod` |
+| Env | Serves `/admin/` from |
+|---|---|
+| Test | Storage static website `eagleadmtestvymaysch2agd`, resource group `c4b0a8-test-rg`, profile `eagle-edge-test` |
+| Prod | Storage static website `eagleadmprodrhj3zycszo6j`, resource group `rg-eagle-public-prod`, profile `eagle-edge-prod`, endpoint `eagle-public-prod` |
 
-Dev has no admin app: the OpenShift `eagle-admin` objects in `6cdc9e-dev` and `6cdc9e-test` are
-retired (Helm release uninstalled, Routes `eagle-admin` and `eagle-admin-direct` deleted) and there
-is no Azure dev edge. Prod keeps Deployment `eagle-admin` (0 replicas), its Service, Route
-`eagle-admin-direct` and ConfigMap `eagle-admin-env-js` in `6cdc9e-prod`, and the
-`6cdc9e-tools` image streams and build configs, for rollback only
-([[Rollback Procedures|Rollback-Procedures]]).
+Dev has no admin app and no Azure dev edge. The OpenShift `eagle-admin` objects in `6cdc9e-dev` and
+`6cdc9e-test` are retired. Prod still holds Deployment `eagle-admin` (0 replicas), its Service, Route
+`eagle-admin-direct` and ConfigMap `eagle-admin-env-js` in `6cdc9e-prod`, but no edge path reaches them.
+The retired `og-eagle-admin` origin group is deleted by hand on each profile (eagle-edge `README.md`).
 
-`deployAdminSite` creates the storage account, `og-eagle-admin-static` and the extra `rulesadmin`
-rules. `adminUploaderPrincipalId` is the object id of the CI identity `eagle-admin-cicd-<env>`;
-it grants that identity its roles on the account and the profile.
+The template creates the storage account, `og-eagle-admin-static` and the `rulesadmin` rules.
+`adminUploaderPrincipalId` is the object id of the CI identity `eagle-admin-cicd-<env>`; it grants
+that identity its roles on the account and the profile.
 
 Rule set `rulesadmin`:
 
@@ -66,9 +61,6 @@ route on the same host; eagle-api runs on OpenShift.
 
 Front Door drops a leading slash from request-path condition values, so a RegEx value must not
 start with `/`.
-
-A route switch between the two origin groups takes about 20 minutes to reach every edge location.
-The origins carry different builds, so during that window users can get 404 for hashed assets.
 
 Rollback for test and prod: [[Rollback Procedures|Rollback-Procedures]]. Full parameter notes: "eagle-admin
 static origin" in the `eagle-edge` README.

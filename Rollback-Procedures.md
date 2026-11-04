@@ -16,29 +16,14 @@ gh workflow run "Deploy eagle-public to Azure production (LIVE SITE)" --repo bcg
 
 ## eagle-admin on test and prod
 
-Test and prod serve `/admin/` from a storage static website, and dev has no admin app. Prod keeps
-the OpenShift objects listed in [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the
-rollback below only. `helm rollback` does not apply.
+Test and prod serve `/admin/` from a storage static website, and dev has no admin app. Front Door has
+no OpenShift origin for `/admin`, so `helm rollback` and scaling the prod `eagle-admin` Deployment
+(0 replicas) do not change what users see.
 
-To return to an earlier tag, run `Deploy to Azure Test` or `Deploy to Azure Production` with that
-tag as `version` ([[Deployment Pipeline|Deployment-Pipeline]]).
-
-### Prod: serve `/admin/` from OpenShift
-
-Test has no OpenShift fallback; its objects are removed. Use the tag redeploy above.
-
-1. Scale the Deployment up and wait for the rollout:
-
-   ```bash
-   oc scale deploy/eagle-admin -n 6cdc9e-prod --replicas=2
-   oc rollout status deploy/eagle-admin -n 6cdc9e-prod
-   ```
-
-2. Set `adminOrigin = 'openshift'` in `azure/main.prod.bicepparam` in `eagle-edge` and deploy by
-   tag. A deploy from the old param file points the route at storage again.
-
-The switch takes about 20 minutes to reach every edge location, and users can get 404 for hashed
-assets meanwhile because the origins carry different builds.
+To return to an earlier build, run `Deploy to Azure Test` or `Deploy to Azure Production` with that
+tag as `version`. The workflow uploads that build to the storage account
+([[Deployment Pipeline|Deployment-Pipeline]]; the CI is described in the
+[eagle-demi wiki](https://github.com/digitalspace/eagle-demi/wiki/CI-Admin-Frontend-Workflows)).
 
 The methods below are for the other OpenShift repos.
 

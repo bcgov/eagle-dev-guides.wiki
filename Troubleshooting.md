@@ -288,8 +288,7 @@ oc label service eagle-api -n 6cdc9e-{env} \
   app.kubernetes.io/instance=eagle-api --overwrite
 ```
 
-One exception: `Route/eagle-api` in prod is owned by nothing Helm recognises and must be left alone.
-Do not "fix" prod to match dev and test.
+Do not "fix" prod to match dev and test: prod renders no `route` Route.
 
 ### ImagePullBackOff or ErrImagePull
 

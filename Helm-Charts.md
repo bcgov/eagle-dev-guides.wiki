@@ -76,34 +76,23 @@ processes.
 
 ## Why prod renders no Route
 
-`values-prod.yaml` sets `route.enabled: false`, and the chart default is also off, so prod does not have to opt out. Two independent reasons apply.
+Prod renders no `route` Route. `values-prod.yaml` sets `route.enabled: false`, and the chart default is also off.
 
-**The certificate.** `prod-external` holds the Entrust certificate for `projects.eao.gov.bc.ca`. These chart templates set no `tls.certificate`. A second Route for
-the same host is admitted — `path: /api` differs from `prod-external`'s empty path as a
-string — and the public site's HTTPS can then be served with the router's default certificate.
+Route `prod-external` holds the Entrust certificate for `projects.eao.gov.bc.ca`. It exists outside Helm and has no working backend. Front Door serves the hostname and reaches eagle-api through `eagle-api-direct`, so the API needs no other Route.
 
-**Ownership.** `6cdc9e-prod` holds a `Route/eagle-api` with no `meta.helm.sh/release-name`
-annotation, so Helm refuses to import it:
+Turning `route.enabled` on in prod would create a new Route for `projects.eao.gov.bc.ca` with no certificate. `host` and `path` are absent from the prod values, so re-enabling must supply a host and a certificate.
 
-```
-Error: UPGRADE FAILED: Unable to continue with update: Route "eagle-api" in namespace
-"6cdc9e-prod" exists and cannot be imported into the current release: invalid ownership metadata
-```
-
-The failure is half-silent. The Deployments carry an OpenShift image trigger:
+The Deployments carry an OpenShift image trigger:
 
 ```
 image.openshift.io/triggers: [{"from":{"kind":"ImageStreamTag","name":"eagle-api:prod", ...}}]
 ```
 
-so the workflow's `oc tag eagle-api:<version> eagle-api:prod` rolls production onto the tagged image even when
-`helm upgrade` aborts. The run reports failure while production changes, and the `pre-upgrade`
-migration hook never runs because the chart never applied.
+The workflow's `oc tag eagle-api:<version> eagle-api:prod` rolls production onto the tagged image even when
+`helm upgrade` aborts. The `pre-upgrade` migration hook does not run when the chart is not applied.
 
 **After a failed prod deploy, check the Deployment's image and any hook Jobs, not the workflow's
 exit code.**
-
-`host` and `path` are also absent from the prod values. Leaving them would let one flipped key re-create the certless Route, so re-enabling must supply a host and a certificate.
 
 ## Operations
 

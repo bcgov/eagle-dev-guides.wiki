@@ -70,15 +70,13 @@ Trigger: `workflow_dispatch`, input `version`. Concurrency group `deploy-prod`.
 6. Smoke test, then publish the draft release (`gh release edit --draft=false`).
 
 Prod charts render no Route. `route.enabled: false` in every `values-prod.yaml`; `prod-external`
-(`projects.eao.gov.bc.ca`, Entrust certificate) and `Route/eagle-api` exist outside Helm. Turning
-`route.enabled` on in prod makes `helm upgrade` fail with `invalid ownership metadata`.
+(`projects.eao.gov.bc.ca`, Entrust certificate) exists outside Helm and has no working backend.
 
 The OpenShift login retries 10 times; `dial tcp 142.34.194.119:6443: i/o timeout` from GitHub
 runners is transient. `gh run rerun <id> --failed` fixes it.
 
-The `eao-nginx` prod chart is retired. `helm/rproxy/values-prod.yaml` on `master` has `replicaCount: 0`.
-Tags `v2.7.38`, `v2.7.39` and `v2.7.40` still have `replicaCount: 2`. `Deploy to Prod` checks out the
-tag it is given, so running it for an existing tag scales prod rproxy back up. Do not run it.
+The `eao-nginx` prod chart is retired and prod has no rproxy release. `Deploy to Prod` in `eao-nginx` runs
+`helm upgrade --install`, so running it recreates the release. Do not run it.
 
 ```mermaid
 flowchart LR

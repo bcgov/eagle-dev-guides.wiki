@@ -46,7 +46,7 @@ DEMI has no dev instance, so eagle-admin cannot run fully on dev. Its `/demi/api
 
 Prod is live data, and writes are real. A prod token with prod targets edits real DEMI records and sends real notify mail.
 
-The prod `eagle-admin-console` client, shared by eagle-admin and eagle-demi-admin, lists no localhost redirect. Sign-in from a dev server fails until a Keycloak admin adds `http://localhost:4200/*` to it. The prod realm has no `epic-notify` client. The dev and test `eagle-admin-console` clients accept `http://localhost:4200/*`.
+The prod `eagle-admin-console` client, shared by eagle-admin and eagle-demi-admin, lists no localhost redirect. Sign-in from a dev server fails until a Keycloak admin adds `http://localhost:4200/*` to it. The prod `epic-notify` client lists no localhost redirect either. The dev and test `eagle-admin-console` clients accept `http://localhost:4200/*`.
 
 Every `.env.example` carries the prod lines commented out.
 

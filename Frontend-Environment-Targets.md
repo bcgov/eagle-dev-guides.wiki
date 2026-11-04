@@ -34,19 +34,21 @@ The Keycloak client id is not a variable. It stays in `env.js` because it does n
 
 Pick every line from one column. The Keycloak realm is `eao-epic` in every environment.
 
-| Variable | dev | test | prod (unverified) |
+| Variable | dev | test | prod |
 |----------|-----|------|-------------------|
 | `KEYCLOAK_URL` | `https://dev.loginproxy.gov.bc.ca/auth` | `https://test.loginproxy.gov.bc.ca/auth` | `https://loginproxy.gov.bc.ca/auth` |
 | `DEMI_API_TARGET` | none | `https://demi-apim-test.azure-api.net` | `https://demi-apim-prod.azure-api.net` |
-| `NOTIFY_API_TARGET` | none, dev uses the test host | `https://notify-api-test.azurewebsites.net` | `https://epic-notify-api-prod.azurewebsites.net`, planned, not deployed |
-| `EAGLE_API_TARGET` | `https://eagle-dev.apps.silver.devops.gov.bc.ca` | `https://eagle-test.apps.silver.devops.gov.bc.ca` | unknown |
+| `NOTIFY_API_TARGET` | none, dev uses the test host | `https://notify-api-test.azurewebsites.net` | `https://epic-notify-api-prod.azurewebsites.net`, Function App exists, no API deployed |
+| `EAGLE_API_TARGET` | `https://eagle-dev.apps.silver.devops.gov.bc.ca` | `https://eagle-test.apps.silver.devops.gov.bc.ca` | `https://eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` |
 | `API_LOCATION` | none | `https://test.projects.eao.gov.bc.ca` | `https://projects.eao.gov.bc.ca` |
 
 DEMI has no dev instance, so eagle-admin cannot run fully on dev. Its `/demi/api` has no dev target, and dev tokens get 401 from DEMI test.
 
 Prod is live data, and writes are real. A prod token with prod targets edits real DEMI records and sends real notify mail.
 
-Prod hosts come from source and have not been probed. Prod Keycloak clients do not list a localhost redirect, so sign-in from a dev server fails there. The `epic-notify` client does not exist in the prod realm.
+The prod `eagle-admin-console` client, shared by eagle-admin and eagle-demi-admin, lists no localhost redirect. Sign-in from a dev server fails until a Keycloak admin adds `http://localhost:4200/*` to it. The prod realm has no `epic-notify` client. The dev and test `eagle-admin-console` clients accept `http://localhost:4200/*`.
+
+Every `.env.example` carries the prod lines commented out.
 
 ## Match Keycloak and API
 

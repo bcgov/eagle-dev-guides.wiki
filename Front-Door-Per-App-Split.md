@@ -14,7 +14,7 @@ eagle-admin from `og-eagle-admin-static`:
 | `og-eagle-public` | `default` | `/*` | Storage static website | Storage static website | — |
 | `og-eagle-api` | `eagle-api` | `/api`, `/api/*`, `/eguide`, `/eguide/*` | `eagle-api-6cdc9e-test.apps.silver.devops.gov.bc.ca` | `eagle-api-6cdc9e-prod.apps.silver.devops.gov.bc.ca` (Route `eagle-api-direct`) | `GET /api/health` |
 | `og-eagle-admin-static` | `admin` | `/admin`, `/admin/*` | Storage static website `eagleadmtestvymaysch2agd` | Storage static website `eagleadmprodrhj3zycszo6j` | — |
-| `og-demi` | `demi`, `demi-cached`, `demi-documents` | `/demi-search/*`, `/demi-projects/*`, `/s/*`, `/demi/api/*` (`demi-cached`: `/demi-search/documents/recent-uploads` only, cached, query string kept; `demi-documents`: `/demi-search/documents/*`, cached per query string) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
+| `og-demi` | `demi`, `demi-cached`, `demi-documents` | `/demi-search/*`, `/demi-projects/*`, `/s/*`, `/demi/api/*` (`demi-cached`: `/demi-search/documents/recent-uploads` and `/demi-search/config` only, cached, query string kept; `demi-documents`: `/demi-search/documents/*`, cached per query string) | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | none — APIM Consumption bills per call |
 | `og-analytics` | `usage`, `analytics` | `/api/usage/*`, `/api/analytics`, `/analytics`, `/analytics/*` | `demi-apim-test.azure-api.net` | `demi-apim-prod.azure-api.net` | — |
 
 On `/demi/api/*` the `rulesdemi` rule set lets `GET`, `HEAD` and `OPTIONS` through on the read prefixes `projects`, `project-records`, `documents`, `users`, `groups`, `inspections`, `lists`, `organizations`, `comment-periods`, `comments`, `updates`, `notifications`, `counts`, `config` and `reports` under `/demi/api/`. `/demi/api/me` and `/demi/api/suggest` are matched exactly by their own rule (`demiapime`, order 24). Other requests go to `/edge-blocked` (`azure/modules/front-door.bicep`, eagle-edge).
@@ -41,7 +41,7 @@ The `admin` route has one origin group, `og-eagle-admin-static` (storage web end
 Dev has no admin app and no Azure dev edge. The OpenShift `eagle-admin` objects in `6cdc9e-dev` and
 `6cdc9e-test` are retired. Prod still holds Deployment `eagle-admin` (0 replicas), its Service, Route
 `eagle-admin-direct` and ConfigMap `eagle-admin-env-js` in `6cdc9e-prod`, but no edge path reaches them.
-The retired `og-eagle-admin` origin group is deleted by hand on each profile (eagle-edge `README.md`).
+Delete the retired `og-eagle-admin` origin group by hand on each profile; the steps are in the eagle-edge `README.md`.
 
 The template creates the storage account, `og-eagle-admin-static` and the `rulesadmin` rules.
 `adminUploaderPrincipalId` is the object id of the CI identity `eagle-admin-cicd-<env>`; it grants

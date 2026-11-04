@@ -21,9 +21,9 @@ no OpenShift origin for `/admin`, so `helm rollback` and scaling the prod `eagle
 (0 replicas) do not change what users see.
 
 To return to an earlier build, run `Deploy to Azure Test` or `Deploy to Azure Production` with that
-tag as `version`. The workflow uploads that build to the storage account
-([[Deployment Pipeline|Deployment-Pipeline]]; the CI is described in the
-[eagle-demi wiki](https://github.com/digitalspace/eagle-demi/wiki/CI-Admin-Frontend-Workflows)).
+tag as `version`. The workflow uploads that build to the storage account. The workflows are
+`deploy-azure-test.yaml` and `deploy-azure-prod.yaml` under `.github/workflows` in the `eagle-admin`
+repo ([[Deployment Pipeline|Deployment-Pipeline]]).
 
 The methods below are for the other OpenShift repos.
 

@@ -69,8 +69,7 @@ Trigger: `workflow_dispatch`, input `version`. Concurrency group `deploy-prod`.
 5. `helm upgrade --install` with `values-prod.yaml`.
 6. Smoke test, then publish the draft release (`gh release edit --draft=false`).
 
-Prod charts render no Route. `route.enabled: false` in every `values-prod.yaml`; `prod-external`
-(`projects.eao.gov.bc.ca`, Entrust certificate) exists outside Helm and has no working backend.
+Prod charts render no Route. `route.enabled: false` in every `values-prod.yaml`.
 
 The OpenShift login retries 10 times; `dial tcp 142.34.194.119:6443: i/o timeout` from GitHub
 runners is transient. `gh run rerun <id> --failed` fixes it.

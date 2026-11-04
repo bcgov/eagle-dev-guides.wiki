@@ -78,7 +78,7 @@ processes.
 
 Prod renders no `route` Route. `values-prod.yaml` sets `route.enabled: false`, and the chart default is also off.
 
-Route `prod-external` holds the Entrust certificate for `projects.eao.gov.bc.ca`. It exists outside Helm and has no working backend. Front Door serves the hostname and reaches eagle-api through `eagle-api-direct`, so the API needs no other Route.
+Front Door serves `projects.eao.gov.bc.ca` and reaches eagle-api through `eagle-api-direct`, so the API needs no Route.
 
 Turning `route.enabled` on in prod would create a new Route for `projects.eao.gov.bc.ca` with no certificate. `host` and `path` are absent from the prod values, so re-enabling must supply a host and a certificate.
 

@@ -48,7 +48,7 @@ eagle-admin has no OpenShift objects in dev or test; see
 |---|---|
 | Dev | 1 replica (measured 2026-10-20). Route `eagle-public` on the dev host sends `/` to rproxy, which proxies to the Front Door test beta site |
 | Test | Helm release uninstalled, no Deployment or Route (measured 2026-10-20). Restore with `helm rollback rproxy 59` |
-| Prod | Removed: no Helm release, ConfigMap, Secret, Deployment or Service. Route `prod-external` (`projects.eao.gov.bc.ca`, Entrust certificate) still targets the deleted Service and serves nothing. DNS for `projects.eao.gov.bc.ca` and `www.projects.eao.gov.bc.ca` resolves to the prod Front Door endpoint. There is no rollback to rproxy |
+| Prod | Removed: no Helm release, ConfigMap, Secret, Deployment, Service or Route. DNS for `projects.eao.gov.bc.ca` and `www.projects.eao.gov.bc.ca` resolves to the prod Front Door endpoint. There is no rollback to rproxy |
 
 Never point a new Route at rproxy.
 

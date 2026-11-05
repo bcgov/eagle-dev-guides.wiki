@@ -123,13 +123,15 @@ configuration from `/api/config`. Comment periods that ENGAGE owns are read-only
 Every list and detail read goes to DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when
 empty), through `DemiApiService`. That includes the full-project resolver on the project detail,
 archived detail and edit pages. The released tags write to eagle-api, which pushes the record to
-DEMI, and load the project for the edit form from eagle-api.
+DEMI, except pins and organizations (tag v2.5.38), which write to DEMI. They load the project for
+the edit form from eagle-api.
 
-On `develop`, project edit, project create, project level changes and extension writes go to DEMI
-(`PUT /projects/:id`, `POST /projects`, `PUT /projects/:id/level`, `/projects/:id/extensions`), and
-the edit form loads the project from DEMI. A create takes its id from DEMI, so a new project needs
-no Track id. Documents and project groups still write to eagle-api. No test or prod tag includes
-this change.
+On `develop`, every write except documents goes to DEMI: project edit, create and level changes
+(`PUT /projects/:id`, `POST /projects`, `PUT /projects/:id/level`), extensions, pins, organizations,
+comment periods, comments, updates, users, project groups and project notifications. The edit form
+loads the project from DEMI. A create takes its id from DEMI, so a new project needs no Track id.
+Documents, and the attachments uploaded with a comment, still write to eagle-api. No test or prod
+tag includes the changes after v2.5.38.
 
 The remaining eagle-api reads are:
 

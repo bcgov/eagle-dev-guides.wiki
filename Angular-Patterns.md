@@ -268,9 +268,9 @@ Component → DomainService → DemiApiService → ApiService → DEMI (reads)
          LoadingStateService / ToastService
 ```
 
-The diagram shows the released tags. On `develop`, `ProjectService` also writes project edits, project
-creates and extensions to DEMI through `DemiApiService` (`create`, `update`, `remove`, `action`). Document
-and project group writes stay on eagle-api.
+The diagram shows the released tags. On `develop`, the domain services write projects, extensions, pins,
+organizations, comment periods, comments, updates, users, groups and project notifications to DEMI
+through `DemiApiService` (`create`, `update`, `remove`, `action`). Document writes stay on eagle-api.
 
 Components inject domain services, never `ApiService`. List screens also inject `DemiApiService` for reads.
 

@@ -131,8 +131,8 @@ project detail, archived detail and edit pages. v2.5.32 has no DEMI code and rea
 | v2.5.32 | none | every write; eagle-api pushes the record to DEMI |
 | v2.5.38 | pins, organizations | every other write |
 | v2.5.39 | projects, extensions, pins, organizations, comment periods, comments, updates, users, project groups, project notifications | documents, and the attachments uploaded with a comment |
-| v2.5.40 | as v2.5.39; the edit page lists extensions and suspensions, and a save leaves out the fields the form did not change | as v2.5.39 |
-| v2.5.41 and later | as v2.5.40; a save with no change leaves stored values alone | as v2.5.39 |
+| v2.5.40 | as v2.5.39; the edit page lists extensions and suspensions, and a save keeps the default map point, type, dates and fields outside the saving tab | as v2.5.39 |
+| v2.5.41 and later | as v2.5.40; a save also keeps unchanged List picks, the stage of an unchanged phase and stored intake keys, and leaves out an unpicked List default | as v2.5.39 |
 
 From v2.5.39 the project calls are:
 

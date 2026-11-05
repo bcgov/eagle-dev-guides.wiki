@@ -120,7 +120,7 @@ In test and prod the bundle is served from Azure Storage behind Front Door. See
 Angular 22 on Node.js 24. Staff portal for projects, documents and users. Fetches runtime
 configuration from `/api/config`. Comment periods that ENGAGE owns are read-only here.
 
-Test runs v2.5.41 and prod runs v2.5.32 (measured 2026-11-05).
+Test runs v2.5.42 and prod runs v2.5.32 (measured 2026-11-05).
 
 From v2.5.38, every list and detail read goes to DEMI's native routes under `DEMI_API_PATH`
 (`/demi/api` when empty), through `DemiApiService`. That includes the full-project resolver on the

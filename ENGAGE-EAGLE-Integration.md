@@ -163,7 +163,7 @@ banner, opens that ENGAGE admin URL in a new tab instead of the eagle-admin deta
 ENGAGE-managed periods out of eagle-admin's editor; its create, edit and delete calls carry no
 `isMet` check.
 
-The released tags publish and unpublish through `PUT /api/commentperiod/{id}/publish` and
+Tags before v2.5.39 publish and unpublish through `PUT /api/commentperiod/{id}/publish` and
 `PUT /api/commentperiod/{id}/unpublish`. [[Architecture Overview|Architecture-Overview]] lists the
 eagle-admin builds that write periods to DEMI instead. Those builds get a 409 from DEMI on a
 period ENGAGE owns (`sourceSystem: 'engage'`).

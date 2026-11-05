@@ -164,8 +164,9 @@ ENGAGE-managed periods out of eagle-admin's editor; its create, edit and delete 
 `isMet` check.
 
 The released tags publish and unpublish through `PUT /api/commentperiod/{id}/publish` and
-`PUT /api/commentperiod/{id}/unpublish`. DEMI answers 409 to a staff write on a period ENGAGE owns
-(`sourceSystem: 'engage'`). [[Architecture Overview|Architecture-Overview]] lists the eagle-admin writes that go to DEMI.
+`PUT /api/commentperiod/{id}/unpublish`. [[Architecture Overview|Architecture-Overview]] lists the
+eagle-admin builds that write periods to DEMI instead. Those builds get a 409 from DEMI on a
+period ENGAGE owns (`sourceSystem: 'engage'`).
 
 ## eagle-public behaviour
 

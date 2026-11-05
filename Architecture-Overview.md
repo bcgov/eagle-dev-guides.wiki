@@ -121,12 +121,19 @@ Angular 22 on Node.js 24. Staff portal for projects, documents and users. Fetche
 configuration from `/api/config`. Comment periods that ENGAGE owns are read-only here.
 
 Every list and detail read goes to DEMI's native routes under `DEMI_API_PATH` (`/demi/api` when
-empty), through `DemiApiService`. Writes go to eagle-api, which pushes them to DEMI. The remaining eagle-api reads are:
+empty), through `DemiApiService`. That includes the full-project resolver on the project detail,
+archived detail and edit pages. The released tags write to eagle-api, which pushes the record to
+DEMI, and load the project for the edit form from eagle-api.
+
+On `develop`, project edit, project create, project level changes and extension writes go to DEMI
+(`PUT /projects/:id`, `POST /projects`, `PUT /projects/:id/level`, `/projects/:id/extensions`), and
+the edit form loads the project from DEMI. A create takes its id from DEMI, so a new project needs
+no Track id. Documents and project groups still write to eagle-api. No test or prod tag includes
+this change.
+
+The remaining eagle-api reads are:
 
 - `/api/config`
-- the project load for the edit form
-- the full-project resolver on the project detail and archived detail pages
-  (`search?dataset=Project&...&projectLegislation=all`)
 - document fetch (`/api/document/<id>/fetch/<name>`), which opens documents and feeds the update image picker
 
 Test and prod serve it from an Azure storage static website behind Front Door. Dev has no admin

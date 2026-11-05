@@ -259,8 +259,9 @@ Used by `CertificatesComponent`, `ApplicationComponent`, `AmendmentsComponent`, 
 eagle-admin splits services in two. Domain services own business logic, loading state, toasts, and
 caching: `ProjectService`, `DocumentService`, `CommentPeriodService`, `CommentService`,
 `DecisionService`, `OrgService`. A single `ApiService` handles raw HTTP and `buildValues()` for query
-strings. `DemiApiService` (`src/app/services/demi-api.service.ts`) wraps it for reads: `list`, `get`
-and `byIds` call DEMI's native routes under `DEMI_API_PATH`.
+strings. `DemiApiService` (`src/app/services/demi-api.service.ts`) wraps it for DEMI's native routes under
+`DEMI_API_PATH`. Reads use `list`, `get` and `byIds`. Writes use `create`, `update`, `remove`, `action`,
+`addGroupMembers` and `removeGroupMember`.
 
 ```
 Component → DomainService → DemiApiService → ApiService → DEMI (reads)
@@ -268,9 +269,8 @@ Component → DomainService → DemiApiService → ApiService → DEMI (reads)
          LoadingStateService / ToastService
 ```
 
-The diagram shows the released tags. On `develop`, the domain services write projects, extensions, pins,
-organizations, comment periods, comments, updates, users, groups and project notifications to DEMI
-through `DemiApiService` (`create`, `update`, `remove`, `action`). Document writes stay on eagle-api.
+The diagram shows the default write path. [[Architecture Overview|Architecture-Overview]] lists the writes
+that go to DEMI.
 
 Components inject domain services, never `ApiService`. List screens also inject `DemiApiService` for reads.
 

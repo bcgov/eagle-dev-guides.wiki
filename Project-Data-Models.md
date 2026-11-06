@@ -200,6 +200,11 @@ have no Eagle counterpart). Eagle wins `projectState`; `SOURCE_FIRST` names each
 source fills a gap. The map in `TRACK_PRECEDENCE` is explicit, not a spread, because
 `{...eagle, ...track}` would let an empty Track field blank a populated Eagle one.
 
+A field staff saved with `PUT /projects/:id` keeps its stored value over both sources. The save is stamped
+in `staffEditedAt`. The held fields are the 12 above plus `centroid`, `currentPhaseName` and
+`phaseHistory`. See
+[Sync Architecture](https://github.com/digitalspace/eagle-demi/wiki/Sync-Architecture).
+
 An Eagle project with no Track counterpart is kept, not dropped. It takes `id` of
 `eagle-<eagleId>`, a null `trackProjectId` and `sourceSystem: 'eagle'`, which is what flags it for
 follow-up.

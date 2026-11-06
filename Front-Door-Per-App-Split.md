@@ -21,13 +21,15 @@ On `/demi/api/*` the `rulesdemi` rule set lets `GET`, `HEAD` and `OPTIONS` throu
 
 `POST`, `PUT` and `DELETE` pass only on the prefixes in the `demiApiWritePrefixes` param of `main.<env>.bicepparam`, through `demiapiwrite` (order 19, `BeginsWith`) and `demiapiwrite2` (order 20, `Equal` on each entry without its trailing `/`). The param is `[]` on test and prod, so both rules match nothing and every non-`GET` request goes to `/edge-blocked`. Later rules: `demiapimethod` 21, `demiapiread` 22, `demiapiread2` 23, `demiapime` 24, `demiapirefuse` 25. The rule table and the write-list checks are in the eagle-edge `README.md`, section DEMI read API.
 
-Front Door rule sets carry the path rewrites for these routes: `rulesdemi` rewrites
-`/demi-search/search` to `/api/search`, `/demi-projects/<id>` to `/api/projects/<id>`, and `/s/` to
-`/api/s/`; `rulesusage` rewrites `/api/usage/` to `/analytics/` and `/api/analytics` to `/analytics`;
-`ruleseagleapi` carries the `/api/v2/projects` to `/api/public/project` alias. `rulesadmin`
-holds the `adminslash` redirect rule and `ruleseagleapi` also holds the `ssdfactsheet`
-redirect rule, both carried over from the retired `rulesbackend` set (source:
-`eagle-edge/azure/modules/front-door.bicep` lines ~956-959).
+Front Door rule sets carry the path rewrites for these routes. `rulesdemi` rewrites `/demi-search/search` to `/api/search`, `/demi-projects/<id>` to `/api/projects/<id>`, and `/s/<code>` (one segment) to `/api/s/<code>`. `rulesusage` rewrites `/api/usage/events` and `/api/usage/health` to `/analytics/`, and `/api/analytics` to `/analytics`. `ruleseagleapi` carries the `/api/v2/projects` to `/api/public/project` alias.
+
+`rulesadmin` holds the `adminslash` redirect rule. `ruleseagleapi` also holds the `ssdfactsheet` redirect rule. Both are carried over from the retired `rulesbackend` set (source: `eagle-edge/azure/modules/front-door.bicep` lines ~956-959).
+
+The last rule of `rulesdemi`, `rulesdemidocs` and `rulesusage` has no condition. It refuses any path or method that no earlier rule names. The three are `demiprefixrefuse` (order 31), `documentrefuse` (order 9) and `usagerefuse` (order 3).
+
+`rulesanalytics` holds `analyticsbackslashrefuse`, which refuses a path with a backslash.
+
+A refused request is rewritten to `/edge-blocked`, so APIM answers `404`. On the `analytics` route the rewrite lands on `/analytics/edge-blocked`, because that route keeps its prefix. The answer is the same `404`.
 
 ## eagle-admin origin
 

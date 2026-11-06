@@ -13,8 +13,8 @@ where it lives.
 |---|---|
 | Route per app: `/api*`, `/eguide*`, DEMI paths, analytics paths | Front Door routes and origin groups |
 | `/admin`, `/admin/*` | Front Door route `admin`, origin group `og-eagle-admin-static` (Azure storage) on test and prod; rproxy has no `/admin` location |
-| DEMI path rewrites (`/demi-search/search`, `/demi-projects/<id>`, `/s/`) | Rule set `rulesdemi` |
-| `/api/usage/` and `/api/analytics` rewrites to `/analytics` | Rule set `rulesusage` |
+| DEMI path rewrites (`/demi-search/search`, `/demi-projects/<id>`, `/s/<code>`) | Rule set `rulesdemi` |
+| `/api/usage/events`, `/api/usage/health` and `/api/analytics` rewrites to `/analytics` | Rule set `rulesusage` |
 | `/api/v2/projects*` aliases, PRGT fact sheet redirect | Rule set `ruleseagleapi` |
 | `/admin` redirect to `/admin/` | Rule set `rulesadmin` |
 | `Authorization` header strip on DEMI paths | Front Door rule sets |

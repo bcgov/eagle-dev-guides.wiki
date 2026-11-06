@@ -187,7 +187,7 @@ merged project
    ├── identity     id · trackProjectId · eagleId · sourceSystem · updatedAt
    ├── visibility   read[] resolved from Eagle's ACL
    │                isPublished = read.includes('public')
-   ├── 12 fields    Track wins, but only where Track has a value
+   ├── 12 fields    Track wins where it has a value, Eagle wins projectState
    ├── Eagle only   EA process, contacts, CAC
    ├── Track only   phases · works · legislationTransitions
    ├── centroid     GeoJSON Point, from Track lat/lng or Eagle centroid
@@ -195,10 +195,10 @@ merged project
 ```
 
 Track wins for `name`, `description`, `projectType`, `projectSubType`, `proponentName`,
-`projectState`, `abbreviation`, `address`, `isActive`, `eaCertificate`, `eacSigned` and `eacExpires`
-(`TRACK_PRECEDENCE`). The last three have no Eagle counterpart. Written as an
-explicit map, not a spread — `{...eagle, ...track}` would let an empty Track field blank a populated
-Eagle one.
+`abbreviation`, `address`, `isActive`, `eaCertificate`, `eacSigned` and `eacExpires` (the last three
+have no Eagle counterpart). Eagle wins `projectState`; `SOURCE_FIRST` names each winner, and the other
+source fills a gap. The map in `TRACK_PRECEDENCE` is explicit, not a spread, because
+`{...eagle, ...track}` would let an empty Track field blank a populated Eagle one.
 
 An Eagle project with no Track counterpart is kept, not dropped. It takes `id` of
 `eagle-<eagleId>`, a null `trackProjectId` and `sourceSystem: 'eagle'`, which is what flags it for

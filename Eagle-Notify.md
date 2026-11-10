@@ -26,12 +26,12 @@ flowchart LR
 ```
 
 The service has two parts: a static React site and a Function App. In test, both sit behind one
-Azure Front Door host, `notify-web-test-baamfngugpgmg5hg.a02.azurefd.net` (profile
-`eagle-edge-test`, site `notify-web`). The route `/*` goes to the storage `$web` origin and
-`/api/*` goes to `notify-api-test`. The site calls the API on the same origin, so it needs no CORS
-entry. The other frontends that call the API are in the CORS allow-list, `frontendHostNames` in
-`azure/main.test.bicepparam`: the DEMI frontend, DEMI admin, eagle-public-next and test.projects
-(the project-page subscribe form on eagle-public-next and test.projects).
+Azure Front Door host, `test.notify.eao.gov.bc.ca` (profile `eagle-edge-test`, site `notify-web`).
+The route `/*` goes to the storage `$web` origin and `/api/*` goes to `notify-api-test`.
+
+The site calls the API on the same origin, so it needs no CORS entry. Other frontends that call the
+API are listed in `frontendHostNames` in `azure/main.test.bicepparam`, the CORS allow-list. They are
+the DEMI frontend, DEMI admin, and the project-page subscribe form on eagle-public-next and test.projects.
 
 ## Parts
 
@@ -242,7 +242,7 @@ external template id counts under an `ext-<id>` day row.
 
 | Environment | State |
 |-------------|-------|
-| test (staging) | Site at `https://notify-web-test-baamfngugpgmg5hg.a02.azurefd.net`, which reaches the API through `/api/*`. `SITE_BASE_URL` on the Function App is that URL, set from `siteBaseUrl` in `azure/main.test.bicepparam`. `PUBLIC_BASE_URL` is `https://notify-api-test.azurewebsites.net`: confirm and undo links in mail, the one-click `List-Unsubscribe` header URL, the project-page subscribe form, DEMI and ENGAGE call that host directly. The storage static site is the Front Door origin. Links in mail already sent still land there and are redirected to `SITE_URL`. Cosmos account `notify-cosmos-test`. Email through an Azure Communication Services resource. |
+| test (staging) | Site at `https://test.notify.eao.gov.bc.ca`, which reaches the API through `/api/*`. `SITE_BASE_URL` on the Function App is that URL, set from `siteBaseUrl` in `azure/main.test.bicepparam`. The Front Door default host `https://notify-web-test-baamfngugpgmg5hg.a02.azurefd.net` still serves the same site, so site links in mail already sent keep working. `PUBLIC_BASE_URL` is `https://notify-api-test.azurewebsites.net`: confirm and undo links in mail, the one-click `List-Unsubscribe` header URL, the project-page subscribe form, DEMI and ENGAGE call that host directly. The storage static site is the Front Door origin. Links in mail already sent still land there and are redirected to `SITE_URL`. Cosmos account `notify-cosmos-test`. Email through an Azure Communication Services resource. |
 | prod | None. |
 
 Staging is spelled `test` in Azure and in the GitHub environment name.

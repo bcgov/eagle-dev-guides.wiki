@@ -58,6 +58,10 @@ the post-logout URI.
 
 The staff routes accept the clients in `SSO_ALLOWED_CLIENTS` and the roles in `STAFF_ROLES`.
 
+Automated staff jobs, such as the GC Notify template import, sign in with the service-account client
+`eagle-notify-agent-<env>`. It holds the `epic-notify` client role `notify-admin`, and
+`SSO_ALLOWED_CLIENTS` lists it.
+
 ENGAGE (met-api and met-cron) sends mail through `POST /api/messages` on test, from the epic-engage
 branch `feat-eagle-notify-mail`. The branch is not merged: epic-engage `main` (0aba7501) has no call
 to eagle-notify, and prod ENGAGE sends through GC Notify.
@@ -129,6 +133,10 @@ whole link address. The rules and size caps are in the eagle-notify README, "Des
 
 Each save keeps the replaced version, and staff can view, restore or delete a template. The markup
 and the field list are in the eagle-notify README.
+
+ENGAGE's GC Notify templates sit in the folder "EPIC.engage (from GC Notify)" on test and prod. The
+eagle-notify README section "Import templates from GC Notify" explains how to re-run or check the
+import.
 
 Markup link rules: a link must start with `https://`, and its address cannot hold `(`, `)` or `@`
 before the path. A line that holds only a yes/no condition, such as `((has_profanity??text))`,

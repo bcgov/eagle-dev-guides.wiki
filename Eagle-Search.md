@@ -29,7 +29,7 @@ Empty always resolves to the DEMI paths, on the Angular `develop` line and the R
 |---|---|---|
 | prod | `/demi-search` | Front Door route `demi` sends `/demi-search/*` to `demi-apim-prod.azure-api.net`; demi-api reads `demi-cosmos-prod` |
 | test | `/demi-search` | Front Door route `demi` sends `/demi-search/*` to `demi-apim-test.azure-api.net`; demi-api reads Cosmos |
-| dev | empty (resolves to `/demi-search`) | no DEMI origin behind the dev host: `/demi-search/config` returns 502 (measured 2026-10-20) |
+| dev | empty (resolves to `/demi-search`) | rproxy `demi` value is the test APIM host `https://demi-apim-test.azure-api.net`, so dev `/demi-search`, `/s/` and `/demi-projects` reach test DEMI; `/demi-search/config` returns 200 (measured 2026-11-12) |
 
 ## Routes eagle-public calls
 

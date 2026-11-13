@@ -94,7 +94,8 @@ to eagle-notify. When the key is empty, it sends through GC Notify (kill switch)
 | `bodyType` | `html`. |
 | `subject` | Subject line. |
 | `body` | HTML body. |
-| `template_id` | Optional. The sender's own template id, used for the send log. |
+| `template_id` | Optional. A GC Notify template id. A match with an imported template of the sender's app sends that template; no match sends `body`. |
+| `args` | Optional. Values for the template's fields. |
 
 | Status | Meaning |
 |--------|---------|

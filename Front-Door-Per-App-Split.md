@@ -19,7 +19,20 @@ eagle-admin from `og-eagle-admin-static`:
 
 On `/demi/api/*` the `rulesdemi` rule set lets `GET`, `HEAD` and `OPTIONS` through on the read prefixes `projects`, `project-records`, `documents`, `users`, `groups`, `inspections`, `lists`, `organizations`, `comment-periods`, `comments`, `updates`, `notifications`, `counts`, `config` and `reports` under `/demi/api/`. `/demi/api/me` and `/demi/api/suggest` are matched exactly by their own rule (`demiapime`, order 24). Other requests go to `/edge-blocked` (`azure/modules/front-door.bicep`, eagle-edge).
 
-`POST`, `PUT` and `DELETE` pass only on the prefixes in the `demiApiWritePrefixes` param of `main.<env>.bicepparam`, through `demiapiwrite` (order 19, `BeginsWith`) and `demiapiwrite2` (order 20, `Equal` on each entry without its trailing `/`). The param is `[]` on test and prod, so both rules match nothing and every non-`GET` request goes to `/edge-blocked`. Later rules: `demiapimethod` 21, `demiapiread` 22, `demiapiread2` 23, `demiapime` 24, `demiapirefuse` 25. The rule table and the write-list checks are in the eagle-edge `README.md`, section DEMI read API.
+`POST`, `PUT` and `DELETE` pass only on the prefixes in the `demiApiWritePrefixes` param of `main.<env>.bicepparam`, through `demiapiwrite` (order 19, `BeginsWith`) and `demiapiwrite2` (order 20, `Equal` on each entry without its trailing `/`). Test and prod list the same eight entries:
+
+- `/demi/api/projects/`
+- `/demi/api/organizations/`
+- `/demi/api/comment-periods/`
+- `/demi/api/comments/`
+- `/demi/api/groups/`
+- `/demi/api/updates/`
+- `/demi/api/notifications/`
+- `/demi/api/users/`
+
+A write under a listed entry, or on the bare `/demi/api/<name>`, reaches DEMI, which checks the token and role. Any other non-`GET` request under `/demi/api/` goes to `/edge-blocked`, and APIM answers `404` "Resource not found". An app that starts writing to a new DEMI path needs its prefix added to the list on both environments before it ships, or its saves fail with that `404`.
+
+Later rules: `demiapimethod` 21, `demiapiread` 22, `demiapiread2` 23, `demiapime` 24, `demiapirefuse` 25. The rule table and the write-list checks are in the eagle-edge `README.md`, section DEMI read API.
 
 Front Door rule sets carry the path rewrites for these routes. `rulesdemi` rewrites `/demi-search/search` to `/api/search`, `/demi-projects/<id>` to `/api/projects/<id>`, and `/s/<code>` (one segment) to `/api/s/<code>`. `rulesusage` rewrites `/api/usage/events` and `/api/usage/health` to `/analytics/`, and `/api/analytics` to `/analytics`. `ruleseagleapi` carries the `/api/v2/projects` to `/api/public/project` alias.
 

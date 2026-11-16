@@ -115,6 +115,15 @@ Page size is capped to limit bulk extraction. Default is 25.
 | Unauthenticated, `dataset=Document` | 100 |
 | Everything else | 1000 |
 
+With no `sortBy` and no `keywords`, results are in `_id` ascending order (oldest first). Requests at
+or under the cap keep `_id` ascending, so readers that page at 100 (the DEMI seed and reconcile)
+get stable pages.
+
+An unauthenticated `dataset=Document` search with no `sortBy`, no `keywords` and a `pageSize` above
+the 100 cap is sorted `_id` descending. It returns the newest 100 rows. Callers that ask for
+everything and never page (the NRPTI EPIC import) would otherwise get the same oldest rows every
+time.
+
 A negative `pageSize` is rejected with `400 {"message":"pageSize must be a positive integer"}`
 before the aggregation runs. Constants are at module level in `api/controllers/search.js`.
 

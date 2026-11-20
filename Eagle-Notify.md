@@ -40,7 +40,7 @@ the DEMI frontend, DEMI admin, and the project-page subscribe form on eagle-publ
 | API | `api/` | Azure Functions v4, Node 22. HTTP routes for the subscriber flow, event ingest, external sends, health and staff screens. An Event Grid trigger handles delivery reports. One timer, `campaignSlice`, sends mail. |
 | Web | `web/` | React 19 and Vite 8, built with Node 24. Public subscribe and manage screens plus the staff screens. Its own package, not part of the root Yarn workspace. |
 | Infrastructure | `azure/` | Bicep: Cosmos account, Function App, static site, identity. Email is a separate deployment, `azure/email.bicep`. |
-| CI and deploy | `.github/workflows/` | `pr.yaml` and `deploy-staging.yaml`. |
+| CI and deploy | `.github/workflows/` | `pr.yaml` runs the checks. `deploy-staging.yaml` and `deploy-prod.yaml` deploy by hand. `dependabot-automerge.yaml` squash-merges a Dependabot minor or patch PR once the required checks (`Lint, test, compile`, `Web`, `Contrast`) pass. It holds majors, minor bumps from a 0.x version such as grapesjs, and PRs that edit `.github/workflows/`. A merge deploys nothing. |
 
 ## How it works
 

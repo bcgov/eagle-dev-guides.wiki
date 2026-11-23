@@ -14,9 +14,9 @@ How to set up and run the Eagle applications on your own machine. The default se
 | eagle-api | 24.15.0 (`.nvmrc`) | 4.12, Corepack | Docker with Compose v2 (`yarn db:up` uses `--wait`) |
 | eagle-admin | 24.15.0 | 4.12, Corepack | Chrome or Chromium for `yarn test-ci` |
 | eagle-public | 24.15.0 | 4.12, Corepack | Playwright browsers for the e2e suite |
-| eagle-notify | API 22 or later, `web/` 24 | 4.12, Corepack | Azure Functions Core Tools v4, Azurite (Docker) |
-| eagle-demi | 22.12 or later | 4.12, Corepack | Azure Functions Core Tools 4, Azurite |
-| eagle-analytics | 22 (`>=22 <23`) | 4.12, Corepack | Azure Functions Core Tools v4 |
+| eagle-notify | 24.15 or later (API and `web/`) | 4.12, Corepack | Azure Functions Core Tools v4, Azurite (Docker) |
+| eagle-demi | 24.15 or later | 4.12, Corepack | Azure Functions Core Tools 4, Azurite |
+| eagle-analytics | 24.15 or later (`>=24.15.0 <25`) | 4.12, Corepack | Azure Functions Core Tools v4 |
 | eagle-demi-admin | no pin | 4.18, Corepack | none |
 
 You also need Git.

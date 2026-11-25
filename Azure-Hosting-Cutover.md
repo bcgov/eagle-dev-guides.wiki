@@ -50,7 +50,7 @@ no dev estate: each Azure repo has a staging workflow and a tag-driven prod work
 | eagle-admin storage (`$web/admin/`) | `eagleadmtestvymaysch2agd` | `eagleadmprodrhj3zycszo6j` |
 | Also on this profile | DEMI frontend + DEMI admin endpoints (own storage, own CSP); eagle-notify endpoints `notify-web-test` (site `notify-web`: `/*` to its `$web` storage, `/api/*` to `notify-api-test`) and `notify-assets-test` (email images) | nothing else |
 | Backend origin | per-app origins, see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] | per-app origins, see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] |
-| Custom domains | `test.projects.eao.gov.bc.ca`, `www.test.projects.eao.gov.bc.ca`, `test.notify.eao.gov.bc.ca`; Pending until DNS validates: `demi-admin-test.eao.gov.bc.ca`, `assets-test.notify.eao.gov.bc.ca` | `projects.eao.gov.bc.ca`, `www.projects.eao.gov.bc.ca`, `notify.eao.gov.bc.ca` |
+| Custom domains | `test.projects.eao.gov.bc.ca`, `www.test.projects.eao.gov.bc.ca`, `test.notify.eao.gov.bc.ca` | `projects.eao.gov.bc.ca`, `www.projects.eao.gov.bc.ca`, `notify.eao.gov.bc.ca` |
 | WAF / security policy | `eagleedgetestwaf` / `sp-test` | `eagleedgeprodwaf` / `sp-prod` |
 | Shared identity, Log Analytics, App Insights | `eagle-search-identity-test`, `eagle-search-logs-test`, `eagle-search-insights-test` (misnamed, shared with demi-api and eagle-search-api — never rename) | none (another subscription); prod's own Log Analytics/App Insights pair belongs to the availability test |
 

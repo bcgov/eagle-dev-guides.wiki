@@ -151,7 +151,7 @@ There is no eagle-api public endpoint for a notification; the detail page reads 
 
 - Filters are `and[key]=value`, not bare query params.
 - `top` and `docIds` are the exception: sent bare, not wrapped in `and[]`.
-- `docIds=a|b` lookups go 50 ids per request. The Azure edge returns 404 for a query string over about 1900 characters.
+- `docIds=a|b` lookups go 50 ids per request. The Azure edge returns 404 for a query string over 2048 characters (measured 2026-11-25).
 - `pageSize` on a filtered search caps at 500.
 - A single-record read filters on `and[_id]=<id>`. A bare `_id=<id>` is silently ignored by
   eagle-api's `/api/search`, so it only works against `/demi-search`.

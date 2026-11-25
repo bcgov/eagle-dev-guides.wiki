@@ -262,6 +262,8 @@ caching: `ProjectService`, `DocumentService`, `CommentPeriodService`, `CommentSe
 strings. `DemiApiService` (`src/app/services/demi-api.service.ts`) calls DEMI's native routes under
 `DEMI_API_PATH`. Reads use `list`, `get` and `byIds`. Writes use `create`, `update`, `remove`,
 `action`, `addGroupMembers` and `removeGroupMember`.
+`byIds` splits ids into requests of at most 100 ids and at most 1800 characters of ids, so each query
+stays under the edge limit ([[Eagle Search|Eagle-Search]], query-shape gotchas).
 
 ```
 Component → DomainService ─┬→ DemiApiService → DEMI (reads, every write except documents)

@@ -70,8 +70,7 @@ A route that declares `security: - Bearer: []` in `swagger.yaml` rejects an unau
 with two exceptions: anything under `/public`, and an operation that also declares
 `x-anonymous-read: true`. `api/helpers/auth.js` decides on that declaration.
 
-Callers that cannot send a token: eagle-admin opens documents with `window.open`, and the DEMI admin
-panel reads eagle-api across an origin it deliberately withholds its token from. These operations
+Callers that cannot send a token: eagle-admin opens documents with `window.open`. These operations
 carry the flag:
 
 | Operation | Why |
@@ -82,7 +81,7 @@ carry the flag:
 | `GET /document/{docId}/fetch`, `GET /document/{docId}/fetch/{filename}` | eagle-admin opens these with `window.open`, which cannot attach a bearer. At the Front Door edge, `GET` and `HEAD` requests without an `Authorization` header are redirected to DEMI ([[Eagle Search|Eagle-Search]]) |
 | `GET /commentperiod`, `GET /commentperiod/{commentPeriodId}` | Comment period pages |
 | `GET /organization` | Proponent names |
-| `GET /materialized-views/status` | DEMI admin's Uptime screen |
+| `GET /materialized-views/status` | Materialized-view run lock status, see [[BCGW Project Export\|BCGW-Project-Export]] |
 
 The flag changes nothing when a token is sent: it is still verified, and `x-security-scopes` still
 applies, so staff get their elevated results on the same route. It only decides what happens when no

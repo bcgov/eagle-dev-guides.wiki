@@ -14,7 +14,7 @@ Both are backed by a Log Analytics workspace (`eagle-logs-test`, `eagle-logs-pro
 eagle-edge `azure/modules/observability.bicep`.
 
 `eagle-public`, `eagle-admin` and `eagle-demi-frontend` report here on both environments.
-`eagle-demi-admin` reports on test only, because it has no prod deployment. `eagle-api` reports here
+`eagle-api` reports here
 on test and prod via OpenTelemetry (secret `eagle-api-appinsights`), not on dev. The `AppRoleName` column tells products apart.
 
 `eagle-demi` (the API) and `eagle-notify` report to `demi-insights-<env>` and `notify-insights-<env>`.
@@ -120,7 +120,7 @@ The connection string lives in eagle-api's `Config` document, read at startup, n
 An empty string turns browser telemetry off. [[Configuration Management|Configuration-Management]]
 covers how `/api/config` serves this key.
 
-## Connect the DEMI frontend or DEMI admin
+## Connect the DEMI frontend
 
 Set `APPINSIGHTS_CONNECTION_STRING` in the app's `env.js`.
 

@@ -9,7 +9,6 @@ Copy the product's `.env.example` to `.env.local` and restart the dev server. ea
 | Product | Start command | Reads |
 |---------|---------------|-------|
 | eagle-admin | `yarn start` | Keycloak, `EAGLE_API_TARGET`, `DEMI_API_TARGET` |
-| eagle-demi-admin | `yarn dev` | Keycloak, `DEMI_API_TARGET`, `NOTIFY_API_TARGET` |
 | eagle-notify web | `yarn dev` | Keycloak, `NOTIFY_API_TARGET` |
 | eagle-public | `yarn start` | `DEMI_API_TARGET`, `NOTIFY_API_TARGET`, `API_LOCATION` |
 
@@ -46,7 +45,7 @@ DEMI has no dev instance, so eagle-admin cannot run fully on dev. Its `/demi/api
 
 Prod is live data, and writes are real. A prod token with prod targets edits real DEMI records and sends real notify mail.
 
-The prod `eagle-admin-console` client, used by eagle-admin, lists no localhost redirect. eagle-demi-admin has no prod deployment and uses the test realm only. Sign-in from a dev server fails until a Keycloak admin adds `http://localhost:4200/*` to it. The prod `epic-notify` client lists no localhost redirect either. The dev and test `eagle-admin-console` clients accept `http://localhost:4200/*`.
+The prod `eagle-admin-console` client, used by eagle-admin, lists no localhost redirect. Sign-in from a dev server fails until a Keycloak admin adds `http://localhost:4200/*` to it. The prod `epic-notify` client lists no localhost redirect either. The dev and test `eagle-admin-console` clients accept `http://localhost:4200/*`.
 
 Every `.env.example` carries the prod lines commented out.
 
@@ -54,7 +53,7 @@ Every `.env.example` carries the prod lines commented out.
 
 Keycloak and API lines name the same environment. A token from one realm gets 401 from another environment's API.
 
-Sign-in needs `http://localhost:4200/*` as a redirect URI on the client in the realm you choose. See [[Keycloak Configuration|Keycloak-Configuration]] for the clients. All four dev servers use port 4200, so run one at a time.
+Sign-in needs `http://localhost:4200/*` as a redirect URI on the client in the realm you choose. See [[Keycloak Configuration|Keycloak-Configuration]] for the clients. All three dev servers use port 4200, so run one at a time.
 
 A local backend must trust the realm you sign in with.
 
@@ -71,8 +70,6 @@ Each dev server sends the paths below to the matching target.
 |---------|------|--------|---------|
 | eagle-admin | `/api`, `/analytics` | `EAGLE_API_TARGET` | none |
 | eagle-admin | `/demi/api` | `DEMI_API_TARGET` | to `/api` |
-| eagle-demi-admin | `/api` | `DEMI_API_TARGET` | none |
-| eagle-demi-admin | `/notify-api` | `NOTIFY_API_TARGET` | prefix removed |
 | eagle-notify web | `/api` | `NOTIFY_API_TARGET` | none |
 | eagle-public | `/notify-api` | `NOTIFY_API_TARGET` | prefix removed |
 | eagle-public | `/demi-projects` | `DEMI_API_TARGET` | to `/api/projects` |

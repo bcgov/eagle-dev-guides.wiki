@@ -3,7 +3,7 @@
 How EPIC captures product and audit events. The service is
 [eagle-analytics](https://github.com/digitalspace/eagle-analytics), a serverless Azure Functions app.
 It receives events from the frontends and server-side apps, stores them in Log Analytics and serves
-the dashboard screens in eagle-demi-admin.
+the staff query API. The staff dashboard UI is retired; EPIC.centre 2 (planned) will host it.
 
 ## Flow
 
@@ -23,7 +23,7 @@ Dashboards read through the same Function.
 
 ```mermaid
 flowchart LR
-    Explorer["eagle-demi-admin"] -->|query| Func["Function"]
+    Explorer["Staff dashboards (EPIC.centre 2, planned)"] -->|query| Func["Function"]
     Func --> WS[("Log Analytics")]
     Func --> Tables[("Table Storage")]
 ```
@@ -66,7 +66,7 @@ Function, using its own managed identity.
 The Function writes events into `EagleEvents_CL` and audit rows into `EagleAudit_CL`, both in the
 `analytics-logs-<env>` Log Analytics workspace. A summary rule rolls `EagleEvents_CL` into
 `EagleEventsDaily_CL` every 24 hours. The same Function answers query requests from
-eagle-demi-admin's Analytics Explorer screens, compiling a JSON builder request into KQL rather than
+staff dashboards, compiling a JSON builder request into KQL rather than
 accepting KQL from the browser. Saved dashboards are entities in Table Storage, not a database.
 
 Full schema, endpoints and limits: [eagle-analytics
@@ -78,7 +78,7 @@ Full schema, endpoints and limits: [eagle-analytics
   and gone when the tab closes.
 - No IP address is stored on product events. The caller's address resolves country, region and city
   once, in memory, and is then dropped.
-- The Keycloak `sub` user id is attached to events from the two admin apps, eagle-admin and eagle-demi-admin.
+- The Keycloak `sub` user id is attached to events from the staff app eagle-admin.
 - It also goes on eagle-api server events made on an authenticated request, such as a signed-in document download.
 - Every audit row carries it, because audit rows exist to be attributable.
 - Anonymous events, such as a public document download, carry no user id.
@@ -111,8 +111,9 @@ Front Door. It takes three settings from its own environment, not from Mongo.
 
 ## Querying
 
-Staff query through the Analytics Explorer and Dashboards screens in eagle-demi-admin. The screens
-build a request from measure, dimension and filter pickers and never accept typed KQL. For anything
+The query API serves the staff dashboards. The Analytics Explorer and Dashboards screens are retired,
+and EPIC.centre 2 (planned) will host them. A client builds a request from measure, dimension and
+filter pickers and never sends typed KQL. For anything
 the builder cannot express, query the workspace directly.
 
 The builder can optionally union in eagle-demi's own events. It reads them cross-workspace from

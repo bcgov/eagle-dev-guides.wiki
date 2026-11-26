@@ -74,7 +74,7 @@ An Application Insights availability test, `eagle-bcgw-availability-prod`, probe
 
 Alerting is armed only when `AVAILABILITY_ALERT_EMAIL` is set on the eagle-edge `prod` GitHub environment. With it empty the test records results and notifies nobody.
 
-No availability test sees stale data. If `eagle-cron-hot` stops, the export keeps returning 200 with the last built rows and every probe passes. The DEMI admin panel's Uptime screen shows the age of the source view for this reason: it reads `GET /api/materialized-views/status` and reports the export as Current, Stale or Build failed.
+No availability test sees stale data. If `eagle-cron-hot` stops, the export keeps returning 200 with the last built rows and every probe passes. `GET /api/materialized-views/status` shows the age of the source view for this reason: it returns `running`, `stale`, `startedAt` and `lastRun` for the hot, cold and all views.
 
 When the data looks old, check `eagle-cron-hot` in `6cdc9e-prod` or the `mat_view_hot` document in the `_system_locks` collection.
 

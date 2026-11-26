@@ -2,7 +2,7 @@
 
 How to set up and run the Eagle applications on your own machine. The default setup:
 
-- The frontends (eagle-admin, eagle-public, eagle-demi-admin) run from their own dev servers against the test environment.
+- The frontends (eagle-admin, eagle-public) run from their own dev servers against the test environment.
 - You run eagle-api locally only for API work.
 - The Functions apps (eagle-notify, eagle-demi, eagle-analytics) run offline with no data.
 - eao-nginx (rproxy) runs on the dev namespace only and plays no part locally.
@@ -17,7 +17,6 @@ How to set up and run the Eagle applications on your own machine. The default se
 | eagle-notify | 24.15 or later (API and `web/`) | 4.12, Corepack | Azure Functions Core Tools v4, Azurite (Docker) |
 | eagle-demi | 24.15 or later | 4.12, Corepack | Azure Functions Core Tools 4, Azurite |
 | eagle-analytics | 24.15 or later (`>=24.15.0 <25`) | 4.12, Corepack | Azure Functions Core Tools v4 |
-| eagle-demi-admin | no pin | 4.18, Corepack | none |
 
 You also need Git.
 
@@ -158,22 +157,6 @@ curl http://localhost:7071/health
 
 `/health` answers 200. With no data collection rule set, ingest logs a warning and drops events. `/query` and `/dashboards` answer 401 until `KEYCLOAK_URL` is set, then need Azure AD access. `/query` answers 503 without `ANALYTICS_WORKSPACE_CUSTOMER_ID`.
 
-### eagle-demi-admin
-
-```bash
-git clone https://github.com/digitalspace/eagle-demi-admin.git
-cd eagle-demi-admin
-corepack enable
-yarn install
-yarn dev
-```
-
-The app runs on http://localhost:4200 only (`strictPort`). Keycloak accepts sign-in redirects to that port only, so run one of eagle-admin, eagle-demi-admin or the eagle-notify web app at a time.
-
-The dev server sends `/api` to `demi-apim-test` and `/notify-api` to `notify-api-test`. It sets Keycloak from `.env.local` (test by default) and ignores the Keycloak keys in DEMI `/config`, so you sign in with a test IDIR account. You do not edit `public/env.js`.
-
-To run without sign-in, set both `configEndpoint = false` and `KEYCLOAK_ENABLED = false` in `public/env.js`. Do not commit the change; `KEYCLOAK_ENABLED = false` alone does nothing.
-
 ## Where data stops
 
 | Product | Works offline | Real data comes from |
@@ -184,7 +167,6 @@ To run without sign-in, set both `configEndpoint = false` and `KEYCLOAK_ENABLED 
 | eagle-notify | `/api/health` 200; data routes fail | Test Cosmos through `scripts/cosmos-query.sh`; staff pages use the test API |
 | eagle-demi | `/api/health` 200; `/api/health/db` 503; data routes return `[]` | The devbox only |
 | eagle-analytics | `/health` 200; ingest drops events | A deployed environment |
-| eagle-demi-admin | Whole UI | `demi-apim-test` and `notify-api-test` |
 
 ### Read test data
 
@@ -272,8 +254,6 @@ eagle-public's dev server does not reach the gateway. Its `vite.config.ts` has n
 
 eagle-admin's `/analytics` rule forwards to `EAGLE_API_TARGET` ([[Frontend Environment Targets|Frontend-Environment-Targets]]). The `eagle-dev` and `eagle-test` hosts have no analytics route: `/analytics` returns 410 on dev and 503 on test (measured 2026-10-20). eagle-admin's committed `env.js` leaves `EAGLE_ANALYTICS_URL` empty, which turns its analytics client off.
 
-eagle-demi-admin has no analytics proxy rule. It calls the absolute `ANALYTICS_API_URL` (`src/api/analytics.ts`) directly, and an empty value turns the analytics screens off.
-
 See [[Front Door Per-App Split|Front-Door-Per-App-Split]] for the routes and [[Analytics Architecture|Analytics-Architecture]] for what eagle-analytics does with the traffic.
 
 ## If search returns nothing
@@ -298,7 +278,7 @@ WebStorm and IntelliJ: enable the Angular plugin, wire up ESLint, set the Node i
 - OpenShift: request access through [Platform Services](https://digital.gov.bc.ca/cloud/private/team/),
   ask to be added to the `6cdc9e` project set, then
   `oc login --token=<token> --server=https://api.silver.devops.gov.bc.ca:6443`.
-- Test sign-in: sign in once at http://localhost:4200/admin/ with your IDIR account, which creates your user in the test `eao-epic` realm. Then ask the EPIC team lead for a realm role. eagle-admin needs `sysadmin`. eagle-demi-admin accepts `sysadmin`, `staff` or `demi-admin`. [[Keycloak Configuration|Keycloak-Configuration#eagle-authorization]] lists what each role allows.
+- Test sign-in: sign in once at http://localhost:4200/admin/ with your IDIR account, which creates your user in the test `eao-epic` realm. Then ask the EPIC team lead for a realm role. eagle-admin needs `sysadmin`. [[Keycloak Configuration|Keycloak-Configuration#eagle-authorization]] lists what each role allows.
 - eagle-notify staff pages: ask the EPIC team lead for the `notify-admin` client role on `epic-notify`.
 - Devbox and test data: ask the EPIC team lead for Virtual Machine Contributor on `demi-devbox-test` in `c4b0a8-test-rg`. The devbox's managed output mode also needs Storage Blob Data Contributor on the `devbox-run-output` container and Storage Blob Delegator on its storage account.
 

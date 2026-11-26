@@ -31,7 +31,7 @@ The route `/*` goes to the storage `$web` origin and `/api/*` goes to `notify-ap
 
 The site calls the API on the same origin, so it needs no CORS entry. Other frontends that call the
 API are listed in `frontendHostNames` in `azure/main.test.bicepparam`, the CORS allow-list. They are
-the DEMI frontend, DEMI admin, and the project-page subscribe form on eagle-public-next and test.projects.
+the DEMI frontend and the project-page subscribe form on eagle-public-next and test.projects.
 
 ## Parts
 
@@ -245,7 +245,7 @@ external template id counts under an `ext-<id>` day row.
 - The Dashboard reads `GET /api/staff/stats?period=today|7d|30d&year=`. Fields, errors and settings
   are in
   [docs/api/stats.md](https://github.com/digitalspace/eagle-notify/blob/main/docs/api/stats.md). The
-  first seven fields of the response do not change, because DEMI admin reads them.
+  first seven fields of the response are the original payload and do not change.
 
 ## Environments
 

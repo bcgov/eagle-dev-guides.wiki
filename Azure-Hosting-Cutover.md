@@ -48,7 +48,7 @@ no dev estate: each Azure repo has a staging workflow and a tag-driven prod work
 | eagle-public endpoint | `eagle-public-test-dbg8ghh8gjd0bscx.a02.azurefd.net` | `eagle-public-prod-aafug4ahavgzbvh9.a01.azurefd.net` |
 | Storage (`$web`) | `eaglepubtestvymaysch2agd` | `eaglepubprodrhj3zycszo6j` (`.z9.web.core.windows.net`) |
 | eagle-admin storage (`$web/admin/`) | `eagleadmtestvymaysch2agd` | `eagleadmprodrhj3zycszo6j` |
-| Also on this profile | DEMI frontend + DEMI admin endpoints (own storage, own CSP); eagle-notify endpoints `notify-web-test` (site `notify-web`: `/*` to its `$web` storage, `/api/*` to `notify-api-test`) and `notify-assets-test` (email images) | nothing else |
+| Also on this profile | DEMI frontend endpoint (own storage, own CSP); eagle-notify endpoints `notify-web-test` (site `notify-web`: `/*` to its `$web` storage, `/api/*` to `notify-api-test`) and `notify-assets-test` (email images) | nothing else |
 | Backend origin | per-app origins, see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] | per-app origins, see [[Front Door Per-App Split\|Front-Door-Per-App-Split]] |
 | Custom domains | `test.projects.eao.gov.bc.ca`, `www.test.projects.eao.gov.bc.ca`, `test.notify.eao.gov.bc.ca` | `projects.eao.gov.bc.ca`, `www.projects.eao.gov.bc.ca`, `notify.eao.gov.bc.ca` |
 | WAF / security policy | `eagleedgetestwaf` / `sp-test` | `eagleedgeprodwaf` / `sp-prod` |

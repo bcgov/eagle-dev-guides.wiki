@@ -190,7 +190,7 @@ When an update (`RecentActivity`) it holds becomes published, demi-api pushes th
 
 Azure Functions app behind `demi-apim-<env>` at `/analytics`. Receives batched events from
 eagle-public, eagle-admin and eagle-api, writes them to Log Analytics, and serves the query API
-behind the dashboard screens in eagle-demi-admin.
+behind the staff dashboards. EPIC.centre 2 (planned) will host the dashboard screens.
 
 See [[Analytics Architecture|Analytics-Architecture]].
 

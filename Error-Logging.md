@@ -13,9 +13,9 @@ Both are backed by a Log Analytics workspace (`eagle-logs-test`, `eagle-logs-pro
 `canadacentral`, 30-day retention, daily ingestion cap 0.15 GB test / 0.25 GB prod), defined in
 eagle-edge `azure/modules/observability.bicep`.
 
-`eagle-public`, `eagle-admin`, `eagle-demi-frontend` and `eagle-demi-admin` report here on both
-environments. `eagle-api` reports here on test and prod via OpenTelemetry (secret
-`eagle-api-appinsights`), not on dev. The `AppRoleName` column tells products apart.
+`eagle-public`, `eagle-admin` and `eagle-demi-frontend` report here on both environments.
+`eagle-demi-admin` reports on test only, because it has no prod deployment. `eagle-api` reports here
+on test and prod via OpenTelemetry (secret `eagle-api-appinsights`), not on dev. The `AppRoleName` column tells products apart.
 
 `eagle-demi` (the API) and `eagle-notify` report to `demi-insights-<env>` and `notify-insights-<env>`.
 

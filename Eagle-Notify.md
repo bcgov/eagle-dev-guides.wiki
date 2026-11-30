@@ -62,9 +62,9 @@ Automated staff jobs, such as the GC Notify template import, sign in with the se
 `eagle-notify-agent-<env>`. It holds the `epic-notify` client role `notify-admin`, and
 `SSO_ALLOWED_CLIENTS` lists it.
 
-ENGAGE (met-api and met-cron) sends mail through `POST /api/messages` on test, from the epic-engage
-branch `feat-eagle-notify-mail`. The branch is not merged: epic-engage `main` (0aba7501) has no call
-to eagle-notify, and prod ENGAGE sends through GC Notify.
+ENGAGE (met-api and met-cron) sends mail through `POST /api/messages` on test. The switch is in
+epic-engage `main`: the ConfigMaps `met-api` and `met-cron` carry `EAGLE_NOTIFY_EMAIL_ENDPOINT`, and
+test sets it to the eagle-notify test API. Prod ENGAGE does not set it and sends through GC Notify.
 
 The call sends a Keycloak service-account bearer token. The API accepts only an exact (`azp`, `preferred_username`) pair
 listed in the setting `SEND_CLIENTS`, and attributes the send to that entry's id (`engage-mail`).
@@ -78,12 +78,13 @@ Mail goes out in two ways:
 - Transactional mail from ENGAGE: met-api and met-cron post one email per request to
   `POST /api/messages`.
 
-The branch sends these emails through eagle-notify: engagement access link, subscription confirmation,
-comment rejected, feedback receipt, staff access request, close-out, `closing soon` and published. GC
-Notify is unavailable from 1 December 2026.
+With the key set, ENGAGE sends these emails through eagle-notify: engagement access link,
+subscription confirmation, comment rejected, feedback receipt, staff access request, close-out,
+`closing soon` and published. GC Notify is unavailable from 1 December 2026.
 
 ENGAGE keeps one send function. When its config key `EAGLE_NOTIFY_EMAIL_ENDPOINT` is set, it posts
-to eagle-notify. When the key is empty, it sends through GC Notify (kill switch).
+to that URL with an EPIC Keycloak service-account token. When the key is empty, it sends through GC
+Notify (kill switch).
 
 `POST /api/messages` takes a JSON body. The contract is in the README section
 [Service senders](https://github.com/digitalspace/eagle-notify#service-senders).

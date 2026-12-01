@@ -100,7 +100,7 @@ Notify (kill switch).
 
 | Status | Meaning |
 |--------|---------|
-| 202 | Accepted. The body is `{"status":"accepted"}` when the mail provider took the email, or `{"status":"queued"}` when the outbox holds it and sends it later. |
+| 202 | Accepted. The body is `{"status":"accepted","id":"<id>"}` when the mail provider took the email, or `{"status":"queued"}` when the outbox holds it and sends it later. |
 | 400 | Invalid body. A malformed `to` gets `invalid_recipient`. |
 | 413 | Body too large. |
 | 429 | `messages_rate_limited`: the sender passed its hourly cap (`SEND_CLIENT_HOURLY_BUDGET`). `outbox_full`: the outbox is full, so the email is not stored. `send_budget_exhausted`: the service slice is 0, so the outbox could never send the email. |
@@ -110,14 +110,19 @@ A service send is queued, not refused, when the service slice or the shared budg
 spent. It is also queued when the mail provider throttles it or gives no answer in 20 seconds, and
 when its `template_id` is listed in `SERVICE_QUEUED_TEMPLATES`.
 
-The hourly send budget has four parts. `HOURLY_SEND_BUDGET` is the ceiling for all mail.
+`HOURLY_SEND_BUDGET` is the ceiling for all mail in one UTC hour. Sign-up mail has a counter of its
+own. Every other send counts in a shared counter, and each kind stops at its own limit.
 
-| Part | Share of `HOURLY_SEND_BUDGET` | Test (10) |
-|------|-------------------------------|-----------|
-| Sign-up mail (confirmations, unsubscribe notices) | A quarter, at least 1, counted apart | 2 |
-| Staff sends | Half | 5 |
-| Campaigns | One less than staff | 4 |
-| Service sends (`SERVICE_BUDGET`) | The rest of the shared budget after the staff half, at least 0 | 3 |
+| Kind | Stops at | Test (10) |
+|------|----------|-----------|
+| Sign-up mail (confirmations, unsubscribe notices) | A quarter of the budget, at least 1 | 2 |
+| All other sends | The budget less the sign-up limit | 8 |
+| Staff sends | Half the budget, in the shared counter | 5 |
+| Campaigns | One less than staff, in the shared counter | 4 |
+| Service sends (`SERVICE_BUDGET`) | The shared limit less the staff limit, at least 0, in a counter of their own | 3 |
+
+A service send also counts in the shared counter. The limits overlap, so the test column does not
+add up to 10.
 
 `HOURLY_SEND_BUDGET` is 10 on test, so service senders get 3 emails an hour there.
 

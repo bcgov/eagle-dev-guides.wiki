@@ -38,7 +38,7 @@ the DEMI frontend and the project-page subscribe form on eagle-public-next and t
 | Part | Where | What it is |
 |------|-------|-----------|
 | API | `api/` | Azure Functions v4, Node 24. HTTP routes for the subscriber flow, event ingest, external sends, health and staff screens. An Event Grid trigger handles delivery reports. One timer, `campaignSlice`, sends mail. |
-| Web | `web/` | React 19 and Vite 8, built with Node 24. Public subscribe and manage screens plus the staff screens. Its own package, not part of the root Yarn workspace. |
+| Web | `web/` | React 19 and Vite 8, built with Node 24. Public subscribe and manage screens plus the staff screens. With `STAFF_ONLY` on, the subscribe screen is not served and `/` goes to /admin (see Web app). Its own package, not part of the root Yarn workspace. |
 | Infrastructure | `azure/` | Bicep: Cosmos account, Function App, static site, identity. Email is a separate deployment, `azure/email.bicep`. |
 | CI and deploy | `.github/workflows/` | `pr.yaml` runs the checks. `deploy-staging.yaml` and `deploy-prod.yaml` deploy by hand. `dependabot-automerge.yaml` squash-merges a Dependabot minor or patch PR once the required checks (`Lint, test, compile`, `Web`, `Contrast`) pass. It holds majors, minor bumps from a 0.x version such as grapesjs, and PRs that edit `.github/workflows/`. A merge deploys nothing. |
 
@@ -245,9 +245,15 @@ external template id counts under an `ext-<id>` day row.
   `POST /api/subscriptions/manage`.
 - The SPA turns a `#/` link into the matching path route. On the storage host it redirects the link
   to `SITE_URL` (`web/src/core/legacy-url.ts`).
-- The runtime config file `env.js` holds `SITE_URL`, `ENVIRONMENT` and the `KEYCLOAK_*` keys. It
-  sets no API URL: calls go to the same origin, and `web/src/core/config.ts` reads `NOTIFY_API` as
-  an optional base.
+- The runtime config file `env.js` holds `SITE_URL`, `ENVIRONMENT`, `STAFF_ONLY` and the `KEYCLOAK_*`
+  keys. It sets no API URL: calls go to the same origin, and `web/src/core/config.ts` reads
+  `NOTIFY_API` as an optional base.
+- `STAFF_ONLY` is optional and off by default. Only the value `on` turns it on. With it on, the
+  subscribe screen is not served, and `/` and unknown paths go to `/admin`. The manage screen at
+  `/manage` stays, so mailed manage links keep working, and its header logo points to `/manage`.
+  The sign-up API (`POST /api/subscriptions`) is not affected. It is set as a GitHub environment
+  variable `STAFF_ONLY` on the `eagle-notify-epic` repo, the repo that runs the EAO deploy, and the
+  deploy writes it into `env.js`. EAO has it on in prod and off on test.
 - Staff screens are lazy-loaded, so a citizen who opens an unsubscribe link downloads no staff code.
 - Styling vendors the eagle-design-kit CSS.
 - The staff landing page is the Dashboard. It shows emails sent and failed for Today, the last 7 days

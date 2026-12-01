@@ -125,7 +125,7 @@ yarn install
 yarn dev
 ```
 
-`yarn dev` serves http://localhost:4200 and sends `/api` to the test API, not to your local one. Sign-in uses the `epic-notify` client in the test Keycloak realm, which allows only the `localhost:4200` redirect. Staff pages need the `notify-admin` client role.
+`yarn dev` serves http://localhost:4200 and sends `/api` to the test API, not to your local one. Sign-in uses the `epic-notify` client in the test Keycloak realm, which allows only the `localhost:4200` redirect. Staff pages need membership in a child group of `/NOTIFY` in that realm; ask the EPIC team lead to add you.
 
 To read test data, see [Read test data](#read-test-data).
 
@@ -279,7 +279,7 @@ WebStorm and IntelliJ: enable the Angular plugin, wire up ESLint, set the Node i
   ask to be added to the `6cdc9e` project set, then
   `oc login --token=<token> --server=https://api.silver.devops.gov.bc.ca:6443`.
 - Test sign-in: sign in once at http://localhost:4200/admin/ with your IDIR account, which creates your user in the test `eao-epic` realm. Then ask the EPIC team lead for a realm role. eagle-admin needs `sysadmin`. [[Keycloak Configuration|Keycloak-Configuration#eagle-authorization]] lists what each role allows.
-- eagle-notify staff pages: ask the EPIC team lead for the `notify-admin` client role on `epic-notify`.
+- eagle-notify staff pages: ask the EPIC team lead to add you to a child group of `/NOTIFY`.
 - Devbox and test data: ask the EPIC team lead for Virtual Machine Contributor on `demi-devbox-test` in `c4b0a8-test-rg`. The devbox's managed output mode also needs Storage Blob Data Contributor on the `devbox-run-output` container and Storage Blob Delegator on its storage account.
 
 ## Related Documentation

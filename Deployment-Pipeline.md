@@ -1,8 +1,9 @@
 # Deployment Pipeline
 
 CI/CD for the OpenShift-hosted repo `eagle-api` and a summary of the Azure-hosted ones
-(`eagle-public` and `eagle-admin` among them). Rollbacks: [[Rollback Procedures|Rollback-Procedures]]. Chart
-details: [[Helm Charts|Helm-Charts]].
+(`eagle-public` and `eagle-admin` among them). The EPIC.track web frontend on test is published to
+both OpenShift and Azure. Rollbacks: [[Rollback Procedures|Rollback-Procedures]]; chart details:
+[[Helm Charts|Helm-Charts]].
 
 ## Quick reference
 
@@ -107,19 +108,45 @@ environment. Steps: [[Eagle DEMI Re-Push and Backfill|Eagle-DEMI-Re-Push-And-Bac
 
 ## Azure-hosted deploys
 
-No image, no registry, no `oc`. OIDC federated credentials into a user-assigned identity. Two
-stages: staging in `c4b0a8-test` (`-test` resource names), prod in `c4b0a8-prod`. There is no
-Azure dev.
+These deploys use no image, no registry and no `oc`, except the EPIC.track web publish (below).
+They sign in with OIDC federated credentials into a user-assigned identity. Staging runs in
+`c4b0a8-test` (`-test` resource names), prod in `c4b0a8-prod`, and there is no Azure dev.
 
 | Repository | Staging | Prod |
 |---|---|---|
 | `eagle-public` | `Deploy eagle-public to Azure staging`, dispatch with `version`; the `react` branch workflow also takes `target` (`test` or `next`) | `Deploy eagle-public to Azure production (LIVE SITE)`, dispatch with `version`, environment `azure-prod` approval, concurrency `deploy-azure-prod` |
 | `eagle-demi` | `Deploy DEMI API to Azure staging` and `Deploy DEMI Frontend to Azure staging`, push to `main` (path-filtered); `Tag and draft release` cuts a tag per push | `Deploy DEMI to Azure production`, dispatch with a tag; publishes the draft after a green deploy |
 | `eagle-admin` | `Deploy to Azure Test`, dispatch with `version` and `smoke`, environment `azure-test` | `Deploy to Azure Production` (`deploy-azure-prod.yaml`), dispatch with `version`, environment `azure-prod` |
+| `EPIC.track` (web) | `Deploy web to Azure test`, starts after each `Deploy to Test` and mirrors image `epictrack-web:test`, environment `azure-test` | none; prod stays on OpenShift |
 | `eagle-edge` | `Deploy edge`, what-if on pull request, deploy on push to `main` | `Deploy edge`, `gh workflow run deploy.yaml --ref vX.Y.Z`, environment `prod` (`v*` tags only, no reviewer gate), concurrency `deploy-prod` |
 | `eagle-search` | archived; see [[Eagle Search Archive|Eagle-Search-Archive]] | frozen |
 
 Prod users are served the Azure bundle through Front Door. See [[Azure Hosting|Azure-Hosting-Cutover]].
+
+### EPIC.track web on Azure test
+
+Track test serves the web frontend from OpenShift and from Azure. The OpenShift workflows are
+unchanged. Dev and prod are OpenShift only.
+
+`Deploy web to Azure test` (`bcgov/EPIC.track`, `.github/workflows/deploy-web-azure-test.yml`) starts
+when `Deploy to Test` finishes and its `deployment` job succeeded. You can also run it by hand.
+
+1. Read the digest of `epictrack-web:test` and copy the static files out of that image. Nothing is rebuilt.
+2. Copy `config.js` from the test ConfigMap `epictrack-web` and set `VITE_APP_URL` to the Azure host.
+3. Upload to storage account `trackwebtestvymaysch2agd` under `$web/track/`, plus a root `index.html` copy.
+4. Check that `index.html` on Azure matches the OpenShift copy.
+
+The job runs in GitHub environment `azure-test` (branch `develop` only) and signs in through OIDC as
+identity `track-web-cicd-test`. The Azure side is the `track-web` entry in `sites` of eagle-edge, on
+Front Door profile `eagle-edge-test`.
+
+| Copy | Test URL |
+|---|---|
+| OpenShift | `https://eao-test.apps.gold.devops.gov.bc.ca/track/` |
+| Azure | `https://track-web-test-h0b6g5fgeahcdedx.a02.azurefd.net/track/` |
+
+Variables, secrets and the manual run are in the
+[EPIC.track README](https://github.com/bcgov/EPIC.track#deploy).
 
 ### eagle-public release lines
 

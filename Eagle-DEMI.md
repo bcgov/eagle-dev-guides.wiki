@@ -61,6 +61,20 @@ been seeded rather than a default payload. See [[Configuration Management|Config
 for the fetch order and push mechanism, and the eagle-demi wiki `Seeding` page for the bootstrap
 command.
 
+### Infrastructure deploy
+
+The `Infrastructure` workflow (`infra.yaml`) deploys `azure/main.bicep`.
+
+| Trigger | Environment | What runs |
+|---|---|---|
+| Pull request that touches `azure/` | test | What-if |
+| Push to `main` | test | What-if, then apply when the `test-infra` variable `INFRA_APPLY` is `true` |
+| Manual run on `main` | test | What-if, then apply |
+| Manual run on a `v*` tag | prod | What-if, then apply |
+
+A manual run with `what-if-only` stops after the what-if. The eagle-demi README, "Infrastructure deploy",
+owns the inputs and the commands.
+
 ## API
 
 `demi-api` mounts its router at both `/api` and `/`. Reads are open and filtered by ACL; every
@@ -269,8 +283,8 @@ Unpublishing or deleting the update pushes the same `idempotencyKey` with `cance
 of the content fields. A failed push releases the claim, so the next push retries.
 
 The push needs both `NOTIFY_API_BASE` and `NOTIFY_API_KEY` app settings set; either unset means
-pushes are dark. `NOTIFY_API_KEY` comes from Key Vault secret `notify-api-key`, sourced from the
-OpenShift secret `demi-app-secrets` by `scripts/deploy-infra.sh`.
+pushes are dark. `NOTIFY_API_KEY` comes from Key Vault secret `notify-api-key` in the environment's
+vault. The eagle-demi README lists the vault secrets under "Secrets live in Key Vault".
 
 eagle-notify turns the event into a paced campaign after a 10-minute recall window. See the
 [[Eagle Notify|Eagle-Notify]] page for that side.

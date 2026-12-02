@@ -40,7 +40,7 @@ the DEMI frontend and the project-page subscribe form on eagle-public-next and t
 | API | `api/` | Azure Functions v4, Node 24. HTTP routes for the subscriber flow, event ingest, external sends, health and staff screens. An Event Grid trigger handles delivery reports. One timer, `campaignSlice`, sends mail. |
 | Web | `web/` | React 19 and Vite 8, built with Node 24. Public subscribe and manage screens plus the staff screens. With `STAFF_ONLY` on, the subscribe screen is not served and `/` goes to /admin (see Web app). Its own package, not part of the root Yarn workspace. |
 | Infrastructure | `azure/` | Bicep: Cosmos account, Function App, static site, identity. Email is a separate deployment, `azure/email.bicep`. |
-| CI and deploy | `.github/workflows/` | `pr.yaml` runs the checks. `deploy-staging.yaml` and `deploy-prod.yaml` deploy by hand. `dependabot-automerge.yaml` squash-merges a Dependabot minor or patch PR once the required checks (`Lint, test, compile`, `Web`, `Contrast`) pass. It holds majors, minor bumps from a 0.x version such as grapesjs, and PRs that edit `.github/workflows/`. A merge deploys nothing. |
+| CI and deploy | `.github/workflows/` | `pr.yaml` runs the checks. `deploy-staging.yaml` and `deploy-prod.yaml` deploy the app on a manual run. `deploy-infra.yaml` deploys the infrastructure (see Infrastructure). `dependabot-automerge.yaml` squash-merges a Dependabot minor or patch PR once the required checks (`Lint, test, compile`, `Web`, `Contrast`) pass. It holds majors, minor bumps from a 0.x version such as grapesjs, and PRs that edit `.github/workflows/`. A merge deploys the app never, and the test infrastructure when it touches `azure/`. |
 
 ## How it works
 
@@ -294,9 +294,22 @@ manual trigger and uses the GitHub environment `test`. The job:
 5. Saves a copy of the `$web` container as the `web-rollback-<run id>` artifact (kept 30 days).
 6. Uploads the pages, `index.html` last, then checks the site serves the new entry file.
 
-To roll back the pages, put the old `index.html` back from the saved copy. Infrastructure is deployed
-by hand with Bicep; the steps are in the README under Publishing. Every PR runs lint, tests, the Bicep
-compile and a contrast check (`pr.yaml`).
+To roll back the pages, put the old `index.html` back from the saved copy. Every PR runs lint, tests,
+the Bicep compile and a contrast check (`pr.yaml`).
+
+### Infrastructure
+
+The `Deploy infrastructure` workflow (`deploy-infra.yaml`) deploys `azure/email.bicep`, then `azure/main.bicep`.
+
+| Trigger | Environment | What runs |
+|---|---|---|
+| Pull request that touches `azure/` | test | What-if as a read-only identity |
+| Merge to `main` | test | What-if, then deploy |
+| Manual run, `apply` off | test from `main` or a tag, prod from a tag | What-if |
+| Manual run, `apply` on, `what-if-run` set | same | Deploy, only if the named run is a passed what-if of the same commit |
+
+Prod always takes two runs. The README, "Publishing", and `docs/deploy.md` own the identities and the
+steps that need an Owner.
 
 ## Where to look
 

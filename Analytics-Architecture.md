@@ -48,8 +48,10 @@ Front Door routes that path to the gateway and rewrites it to `/analytics/`. See
 The Function checks the request's `Origin` header against `ALLOWED_ORIGINS` (bicep param
 `allowedOrigins`, set in `azure/main.test.bicepparam`) and returns 403 for a host not on the list.
 Every frontend host that posts events must be on it, including the eagle-public `react` line's Azure
-site. After adding a host, redeploy the infra by hand with `scripts/deploy-infra.sh test`; events
-are accepted only after that.
+site. After adding a host, deploy the infrastructure to test through the `infra.yaml` workflow; events
+are accepted only after that. A pull request that changes `azure/**` runs a what-if on test, and a
+push to `main` applies it. The eagle-analytics README, "Deploy", owns the trigger table and the prod
+steps.
 
 eagle-api posts server-side events and staff audit rows through the same gateway, on two separate
 APIM APIs: an anonymous one for events, a keyed one for audit. Server rows carry no session id,

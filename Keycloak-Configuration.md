@@ -9,7 +9,7 @@ Government's Common Sign-In Service (CSS).
 |-------------|-----------|----------------|
 | eagle-api | `eagle-api-console` | Backend JWT validation |
 | eagle-admin | `eagle-admin-console` | Staff sign-in (IDIR/BCeID) |
-| eagle-centre (planned) | `eagle-admin-console` | Staff sign-in, same client as eagle-admin |
+| eagle-centre (test only) | `eagle-admin-console` | Staff sign-in, same client as eagle-admin |
 | eagle-public | none | Public website, no authentication |
 | epictrack-web | `epictrack-web` | Staff sign-in, public SPA client |
 
@@ -68,17 +68,20 @@ realm's default client scopes from dropping roles from the token.
 
 eagle-centre is the staff app in `digitalspace/eagle-centre` (renamed from `eagle-demi-admin`). It
 signs in with the existing client `eagle-admin-console` in realm `eao-epic`. It uses PKCE (`S256`),
-`check-sso` and scope `openid roles`, and sends no IDP hint.
+`check-sso` and scope `openid roles`.
 
 No new client is created for test, and nothing on `eagle-admin-console` is removed.
 
 DEMI already accepts the client (`DEMI_ALLOWED_CLIENTS`) and its tokens carry the audience
 `demi-api`. eagle-analytics lists it in `keycloakAllowedClients`.
 
-Planned for test only: the `eagle-centre-test` endpoint host
-([[Front Door per-app split|Front-Door-Per-App-Split]]) becomes a redirect URI and a web origin on
-`eagle-admin-console`. Neither is added yet, and the host is known after the eagle-edge deploy.
-Redirect URIs are added by asking CSS, so this may be a ticket.
+eagle-centre is deployed on test only. Its endpoint host is
+`eagle-centre-test-cubshzbydzescra2.a02.azurefd.net`
+([[Front Door per-app split|Front-Door-Per-App-Split]]). Still to add on `eagle-admin-console`:
+the redirect URI `https://eagle-centre-test-cubshzbydzescra2.a02.azurefd.net/*`. It is not added
+yet. Redirect URIs are added by asking CSS, so this may be a ticket.
+
+The app sends no IDP hint today. Sending `kc_idp_hint=idir` is planned for a later phase.
 
 Prod is added with the prod rollout.
 

@@ -9,6 +9,7 @@ Government's Common Sign-In Service (CSS).
 |-------------|-----------|----------------|
 | eagle-api | `eagle-api-console` | Backend JWT validation |
 | eagle-admin | `eagle-admin-console` | Staff sign-in (IDIR/BCeID) |
+| eagle-centre (planned) | `eagle-admin-console` | Staff sign-in (IDIR), same client as eagle-admin |
 | eagle-public | none | Public website, no authentication |
 | epictrack-web | `epictrack-web` | Staff sign-in, public SPA client |
 
@@ -62,6 +63,22 @@ The Azure deploy workflow stamps them into `env.js` before upload
 `keycloak.service.ts` initializes keycloak-js with `onLoad: 'login-required'`, `pkceMethod: 'S256'`,
 `checkLoginIframe: false` and `scope: 'openid roles'`. The explicit scope keeps a change to the
 realm's default client scopes from dropping roles from the token.
+
+## eagle-centre
+
+eagle-centre is the staff app in `digitalspace/eagle-centre` (renamed from `eagle-demi-admin`). It
+signs in with the existing client `eagle-admin-console` in realm `eao-epic`: PKCE, IDP hint `idir`.
+No new client is created for test, and nothing on `eagle-admin-console` is removed.
+
+DEMI already accepts the client (`DEMI_ALLOWED_CLIENTS`) and its tokens carry the audience
+`demi-api`. eagle-analytics lists it in `keycloakAllowedClients`.
+
+Planned for test only: the `eagle-centre-test` endpoint host
+([[Front Door per-app split|Front-Door-Per-App-Split]]) becomes a redirect URI and a web origin on
+`eagle-admin-console`. Neither is added yet, and the host is known after the eagle-edge deploy.
+Redirect URIs are added by asking CSS, so this may be a ticket.
+
+Prod is added with the prod rollout.
 
 ## Eagle authorization
 
@@ -141,7 +158,7 @@ signed-in user has no permission on.
 | "Page not found on Red Hat Single Sign-On" | Realm missing, or wrong URL | `curl https://dev.loginproxy.gov.bc.ca/auth/realms/eao-epic/.well-known/openid-configuration` |
 | Token validation fails | JWKS unreachable, or issuer mismatch | `oc logs -n 6cdc9e-dev deployment/eagle-api \| grep -i jwt`, then `curl <keycloak-url>/realms/eao-epic/protocol/openid-connect/certs` |
 | Every staff user lands on `/not-authorized` | JWT has no `realm_access.roles`, so `isAuthorized()` is always false | Decode the token. If `realm_access` is absent, confirm `scope: 'openid roles'` is in `keycloakAuth.init()` and the `roles` scope exists on the realm; if the realm lost it, contact CSS |
-| Redirect URI mismatch | Client has no matching redirect URI | Ask CSS to add it: test `https://test.projects.eao.gov.bc.ca/admin/*`, prod `https://projects.eao.gov.bc.ca/admin/*` |
+| Redirect URI mismatch | Client has no matching redirect URI | Ask CSS to add it: test `https://test.projects.eao.gov.bc.ca/admin/*`, prod `https://projects.eao.gov.bc.ca/admin/*`. For eagle-centre, see [eagle-centre](#eagle-centre) |
 
 ## Related Pages
 

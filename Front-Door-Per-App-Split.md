@@ -80,6 +80,19 @@ start with `/`.
 Rollback for test and prod: [[Rollback Procedures|Rollback-Procedures]]. Full parameter notes: "eagle-admin
 static origin" in the `eagle-edge` README.
 
+## eagle-centre origin (planned, test only)
+
+eagle-centre is the staff app in `digitalspace/eagle-centre`. It is planned as a `sites[]` entry named `eagle-centre` in eagle-edge, on its own endpoint `eagle-centre-test` in profile `eagle-edge-test`. The endpoint is not deployed yet.
+
+| Item | Value |
+|---|---|
+| Endpoint | `eagle-centre-test` |
+| Storage account | Static website, name prefix `eaglectr`; the full name comes from the deploy output |
+| `/api/*` | Same-origin route to `demi-apim-test.azure-api.net` |
+| Sign-in | Client `eagle-admin-console`; its redirect URI is planned, see [[Keycloak Configuration|Keycloak-Configuration]] |
+
+eagle-edge owns the storage account, as it does for eagle-admin and EPIC.track web. Prod stays unchanged until the prod rollout, which uses a tag deploy.
+
 ## Origin gates
 
 The origins refuse requests that skip Front Door. Both gates ship off on prod until the rollout; test has them on (eagle-api) or in log mode (DEMI).

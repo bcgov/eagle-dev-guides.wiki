@@ -90,7 +90,7 @@ eagle-centre is the staff app in `digitalspace/eagle-centre`. It is a `sites[]` 
 | Host | `eagle-centre-test-cubshzbydzescra2.a02.azurefd.net` |
 | Storage account | `eaglectrtestvymaysch2agd` (static website, resource group `c4b0a8-test-rg`) |
 | `/api/*` | Same-origin route to `demi-apim-test.azure-api.net` |
-| Sign-in | Client `eagle-admin-console`; its redirect URI for the host above is not added yet, see [[Keycloak Configuration|Keycloak-Configuration]] |
+| Sign-in | Client `eagle-admin-console`; its redirect URI for the host above is set on test, see [[Keycloak Configuration|Keycloak-Configuration]] |
 
 eagle-edge owns the storage account, as it does for eagle-admin and EPIC.track web. Prod stays unchanged until the prod rollout, which uses a tag deploy.
 

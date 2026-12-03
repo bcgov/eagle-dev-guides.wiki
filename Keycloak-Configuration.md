@@ -77,12 +77,13 @@ DEMI already accepts the client (`DEMI_ALLOWED_CLIENTS`) and its tokens carry th
 
 eagle-centre is deployed on test only. Its endpoint host is
 `eagle-centre-test-cubshzbydzescra2.a02.azurefd.net`
-([[Front Door per-app split|Front-Door-Per-App-Split]]). Still to add on `eagle-admin-console` on test:
-the redirect URI `https://eagle-centre-test-cubshzbydzescra2.a02.azurefd.net/*` and the web origin
+([[Front Door per-app split|Front-Door-Per-App-Split]]).
+
+On test, `eagle-admin-console` has the redirect URI
+`https://eagle-centre-test-cubshzbydzescra2.a02.azurefd.net/*` and the web origin
 `https://eagle-centre-test-cubshzbydzescra2.a02.azurefd.net`. The app is a browser client using
-keycloak-js with PKCE, so its token request is cross-origin and needs the web origin. Neither is
-added yet. The web origin may already be covered if the client's Web Origins holds `+`; this is
-not checked. Redirect URIs are added by asking CSS, so this may be a ticket.
+keycloak-js with PKCE, so its token request is cross-origin and needs the web origin. The client's
+web origins on test also hold `*`.
 
 The app sends no IDP hint today. Sending `kc_idp_hint=idir` is planned for a later phase.
 

@@ -69,6 +69,9 @@ test sets it to the eagle-notify test API. Prod ENGAGE does not set it and sends
 The call sends a Keycloak service-account bearer token. The API accepts only an exact (`azp`, `preferred_username`) pair
 listed in the setting `SEND_CLIENTS`, and attributes the send to that entry's id (`engage-mail`).
 
+An entry can also set `replyTo`, an address that goes on every mail from that sender as Reply-To.
+Without it, the mail has no Reply-To header.
+
 An unlisted client gets 401. A listed client with another user gets 403.
 
 Mail goes out in two ways:
@@ -103,7 +106,7 @@ Notify (kill switch).
 | 202 | Accepted. The body is `{"status":"accepted","id":"<id>"}` when the mail provider took the email, or `{"status":"queued"}` when the outbox holds it and sends it later. |
 | 400 | Invalid body. A malformed `to` gets `invalid_recipient`. |
 | 413 | Body too large. |
-| 429 | `messages_rate_limited`: the sender passed its hourly cap (`SEND_CLIENT_HOURLY_BUDGET`). `outbox_full`: the outbox is full, so the email is not stored. `send_budget_exhausted`: the service slice is 0, so the outbox could never send the email. |
+| 429 | `messages_rate_limited`: the sender passed its hourly cap. A call with a `template_id` in `SERVICE_QUEUED_TEMPLATES` has its own cap per sender, the outbox cap. Every other call counts against `SEND_CLIENT_HOURLY_BUDGET`. `outbox_full`: the outbox is full, so the email is not stored. When the outbox already holds mail, it can answer before `messages_rate_limited`. `send_budget_exhausted`: the service slice is 0, so the outbox could never send the email. |
 | 502 | The mail provider returned an error. |
 
 A service send is queued, not refused, when the service slice or the shared budget for the hour is

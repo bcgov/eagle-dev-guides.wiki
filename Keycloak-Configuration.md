@@ -9,7 +9,7 @@ Government's Common Sign-In Service (CSS).
 |-------------|-----------|----------------|
 | eagle-api | `eagle-api-console` | Backend JWT validation |
 | eagle-admin | `eagle-admin-console` | Staff sign-in (IDIR/BCeID) |
-| eagle-centre (planned) | `eagle-admin-console` | Staff sign-in (IDIR), same client as eagle-admin |
+| eagle-centre (planned) | `eagle-admin-console` | Staff sign-in, same client as eagle-admin |
 | eagle-public | none | Public website, no authentication |
 | epictrack-web | `epictrack-web` | Staff sign-in, public SPA client |
 
@@ -67,7 +67,9 @@ realm's default client scopes from dropping roles from the token.
 ## eagle-centre
 
 eagle-centre is the staff app in `digitalspace/eagle-centre` (renamed from `eagle-demi-admin`). It
-signs in with the existing client `eagle-admin-console` in realm `eao-epic`: PKCE, IDP hint `idir`.
+signs in with the existing client `eagle-admin-console` in realm `eao-epic`. It uses PKCE (`S256`),
+`check-sso` and scope `openid roles`, and sends no IDP hint.
+
 No new client is created for test, and nothing on `eagle-admin-console` is removed.
 
 DEMI already accepts the client (`DEMI_ALLOWED_CLIENTS`) and its tokens carry the audience

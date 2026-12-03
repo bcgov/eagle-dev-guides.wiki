@@ -77,10 +77,14 @@ mutation is gated.
 | `/projects`, `/projects/:id` | POST, PUT, DELETE | Write |
 | `/documents`, `/documents/:id` | GET | ACL-filtered |
 | `/documents/:id/download` | GET | ACL-filtered, presigned URL |
-| `/documents`, `/documents/:id` | POST, PUT, DELETE | Write |
-| `/documents/extract` | POST | Write |
-| `/documents/:id/published` | PUT | Write |
+| `/documents/:id` | PUT | Write |
+| `/documents/:id` | DELETE | Write; flags the row, `?purge=true` removes it (sysadmin only) |
+| `/documents/:id/level` | PUT | Write; staff pull a document back from level 4 with a `reason` |
+| `/documents/:id/published` | PUT | Write; deprecated alias of `/level` |
 | `/documents/:id/chunks` | POST | Write |
+| `/intake/uploads` | POST, GET | Write |
+| `/intake/uploads/:id` | GET | Signed in; a pending or rejected row follows its parent's ACL, a released row its own `read[]` |
+| `/intake/uploads/:id/abandon` | POST | Write |
 | `/boundaries`, `/boundaries/:id` | GET | ACL-filtered |
 | `/boundaries`, `/boundaries/:id` | POST, PUT, DELETE | Write |
 | `/eagle/projects/:eagleId`, `/eagle/documents/:eagleId` | PUT | Write |
@@ -88,6 +92,8 @@ mutation is gated.
 | `/db/stats`, `/admin/index-progress` | GET | Privileged |
 | `/admin/sync/wildfires` | POST | Write |
 | `/admin/api-keys`, `/admin/api-keys/:id` | GET, POST, DELETE | Write |
+
+A new file reaches DEMI through `POST /intake/uploads`: it answers a write-only link to a scanned storage account, and the document stays hidden until the malware scan clears. The parent is a project or a project notification. The routes answer `503` where intake is not deployed (`deployDocumentIntake` is false, as in the prod parameter file). Multipart bodies to `demi-api` get `415`.
 
 ACL-filtered reads run passive authentication: a valid credential populates the caller's identity,
 anything else continues as anonymous, and visibility is decided by the record's `read[]` array
